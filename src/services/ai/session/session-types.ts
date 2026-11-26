@@ -13,7 +13,8 @@ export type AIProviderType =
   | "standardcompute"
   | "uberllm"
   | "aigrow"
-  | "teamorouter";
+  | "teamorouter"
+  | "onomeo";
 
 export interface AIMessage {
   id?: number;
