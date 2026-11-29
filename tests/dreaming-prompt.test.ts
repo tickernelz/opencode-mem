@@ -6,7 +6,11 @@ import {
   normalizeDreamingTrashRetentionDays,
 } from "../src/config.js";
 import { mergeBoth, applyProjectBoost } from "../src/services/memory-recall.js";
-import { buildMergePrompt, type DreamingNearDupGroup } from "../src/services/dreaming-service.js";
+import {
+  buildMergePrompt,
+  resolveDreamingDropIds,
+  type DreamingNearDupGroup,
+} from "../src/services/dreaming-service.js";
 
 describe("dreaming config helpers", () => {
   it("normalizes dreaming numeric knobs", () => {
@@ -48,6 +52,31 @@ describe("dreaming prompt actions", () => {
     expect(prompt).toContain("update");
     expect(prompt).toContain("flag");
     expect(prompt).toContain("keep");
+    expect(prompt).toContain("never empty");
+  });
+});
+
+describe("resolveDreamingDropIds (issue #530)", () => {
+  const members = new Set(["A", "B", "C"]);
+
+  it("returns null for empty dropIds", () => {
+    expect(resolveDreamingDropIds(members, "A", [])).toBeNull();
+  });
+
+  it("returns null when dropIds is omitted", () => {
+    expect(resolveDreamingDropIds(members, "A", undefined)).toBeNull();
+  });
+
+  it("returns null when every dropId is invalid", () => {
+    expect(resolveDreamingDropIds(members, "A", ["A", "Z", "missing"])).toBeNull();
+  });
+
+  it("keeps only valid peers and preserves unlisted members", () => {
+    expect(resolveDreamingDropIds(members, "A", ["B", "B", "Z"])).toEqual(["B"]);
+  });
+
+  it("accepts a full explicit drop list", () => {
+    expect(resolveDreamingDropIds(members, "A", ["B", "C"])).toEqual(["B", "C"]);
   });
 });
 

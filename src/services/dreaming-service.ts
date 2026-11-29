@@ -15,6 +15,22 @@ import { tryAcquireDreamingLock } from "./dreaming-lock.js";
 
 export const DREAMING_MAX_GROUP_SIZE = 5;
 
+/**
+ * Resolve explicit soft-delete targets for a dreaming merge/update/supersede.
+ * Empty, omitted, or entirely invalid dropIds never expand to "everyone else".
+ * Returns null when there is nothing safe to drop (caller must skip mutation).
+ */
+export function resolveDreamingDropIds(
+  memberIds: Set<string>,
+  keepId: string,
+  dropIds: string[] | undefined
+): string[] | null {
+  const resolved = (dropIds || [])
+    .filter((id) => memberIds.has(id) && id !== keepId)
+    .filter((id, idx, arr) => arr.indexOf(id) === idx);
+  return resolved.length > 0 ? resolved : null;
+}
+
 export interface DreamingNearDupGroup {
   representative: {
     id: string;
@@ -409,8 +425,8 @@ Rules:
 - Prefer the newest correct fact when one clearly supersedes another.
 - Merged/updated content MUST retain important details, including why something failed when present.
 - Do NOT invent facts. Do NOT drop unique constraints, commands, paths, or error messages.
-- keepId must be one of the input ids. dropIds lists every other id when merging/updating/superseding.
-- Use "keep" when memories are only loosely related.
+- keepId must be one of the input ids. dropIds must explicitly list every id to soft-delete (never empty for merge/update/supersede).
+- Use "keep" when memories are only loosely related, or when you cannot name specific dropIds.
 
 Return JSON matching the schema.
 
@@ -535,13 +551,11 @@ export class DreamingService {
             decision.keepId && memberIds.has(decision.keepId)
               ? decision.keepId
               : group.representative.id;
-          const dropIds = (decision.dropIds || [])
-            .filter((id) => memberIds.has(id) && id !== keepId)
-            .filter((id, idx, arr) => arr.indexOf(id) === idx);
-          const finalDrop =
-            dropIds.length > 0 ? dropIds : [...memberIds].filter((id) => id !== keepId);
+          // Never invent drop targets: empty/omitted/invalid dropIds skip the group
+          // instead of soft-deleting every peer (issue #530).
+          const finalDrop = resolveDreamingDropIds(memberIds, keepId, decision.dropIds);
 
-          if (finalDrop.length === 0) {
+          if (!finalDrop) {
             result.groupsSkipped++;
             continue;
           }

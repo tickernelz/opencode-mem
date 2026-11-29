@@ -450,6 +450,138 @@ console.log(JSON.stringify({ decision, calls }));
     expect(parsed.calls).toEqual([{ variant: "low" }, { variant: null }]);
   });
 
+  it("skips update when dropIds is empty instead of soft-deleting peers (issue #530)", () => {
+    const storageDir = mkdtempSync(join(tmpdir(), "dream-empty-drop-"));
+    tempDirs.push(storageDir);
+    const vecA = JSON.stringify([1, 0, 0, 0]);
+    const vecB = JSON.stringify([0.99, 0.01, 0, 0]);
+    const vecC = JSON.stringify([0.98, 0.02, 0, 0]);
+    const result = runFixture(`
+import { mock } from "bun:test";
+import { mkdirSync } from "node:fs";
+
+const storagePath = ${JSON.stringify(storageDir)};
+mkdirSync(storagePath, { recursive: true });
+
+const softDeleteCalls = [];
+
+mock.module(${JSON.stringify(configUrl)}, () => ({
+  CONFIG: {
+    storagePath,
+    opencodeProvider: "openai",
+    opencodeModel: "gpt-test",
+    dreaming: {
+      enabled: true,
+      maxGroupsPerRun: 5,
+      relatedThreshold: 0.5,
+      crossProject: false,
+      trashRetentionDays: 30,
+      intervalHours: 24,
+    },
+    memory: { defaultScope: "project" },
+  },
+}));
+mock.module(${JSON.stringify(loggerUrl)}, () => ({
+  log: () => {},
+  safeLog: () => {},
+  serializeError: (e) => ({ error: String(e) }),
+}));
+mock.module(${JSON.stringify(readyUrl)}, () => ({
+  ensureTursoReady: async () => {},
+}));
+mock.module(${JSON.stringify(dreamingLockUrl)}, () => ({
+  tryAcquireDreamingLock: () => () => {},
+}));
+mock.module(${JSON.stringify(embeddingUrl)}, () => ({
+  embeddingService: {
+    warmup: async () => {},
+    embedWithTimeout: async () => new Float32Array([1, 0, 0, 0]),
+  },
+}));
+mock.module(${JSON.stringify(shardManagerUrl)}, () => ({
+  tursoShardManager: {
+    getAllShards: async (kind) =>
+      kind === "project" ? [{ id: "p1", dbPath: "/tmp/p1.db" }] : [],
+  },
+}));
+mock.module(${JSON.stringify(connectionManagerUrl)}, () => ({
+  tursoConnectionManager: {
+    getConnection: async () => ({}),
+  },
+}));
+mock.module(${JSON.stringify(vectorUtilsUrl)}, () => ({
+  parseExtractedVector: (json) => new Float32Array(JSON.parse(String(json))),
+  formatTagsForEmbedding: (t) => t,
+}));
+mock.module(${JSON.stringify(vectorSearchUrl)}, () => ({
+  tursoVectorSearch: {
+    getAllMemoriesWithExtractedVectors: async () => [
+      {
+        id: "A",
+        content: "schedule audit for Friday",
+        container_tag: "proj_x",
+        created_at: 1,
+        is_pinned: 0,
+        vector_json: ${JSON.stringify(vecA)},
+      },
+      {
+        id: "B",
+        content: "audit completed with findings",
+        container_tag: "proj_x",
+        created_at: 2,
+        is_pinned: 0,
+        vector_json: ${JSON.stringify(vecB)},
+      },
+      {
+        id: "C",
+        content: "audit follow-up notes",
+        container_tag: "proj_x",
+        created_at: 3,
+        is_pinned: 0,
+        vector_json: ${JSON.stringify(vecC)},
+      },
+    ],
+    getMemoryById: async () => null,
+    softDeleteVector: async (_db, id) => {
+      softDeleteCalls.push(id);
+      return true;
+    },
+    patchMemoryMetadata: async () => true,
+  },
+}));
+mock.module(${JSON.stringify(opencodeProviderUrl)}, () => ({
+  getV2Client: () => ({ session: {} }),
+  generateStructuredOutput: async () => ({
+    action: "update",
+    keepId: "A",
+    dropIds: [],
+    content: "Audit completed; see B for the detailed findings.",
+  }),
+}));
+
+const { DreamingService } = await import(${JSON.stringify(dreamingServiceUrl)});
+const service = new DreamingService();
+const out = await service.run();
+console.log(JSON.stringify({ out, softDeleteCalls }));
+`);
+    expect(result.stderr).toBe("");
+    expect(result.exitCode).toBe(0);
+    const parsed = result.parsed as {
+      out: {
+        groupsConsidered: number;
+        groupsMerged: number;
+        groupsSkipped: number;
+        memoriesSoftDeleted: number;
+      };
+      softDeleteCalls: string[];
+    };
+    expect(parsed.out.groupsConsidered).toBeGreaterThanOrEqual(1);
+    expect(parsed.out.groupsMerged).toBe(0);
+    expect(parsed.out.groupsSkipped).toBeGreaterThanOrEqual(1);
+    expect(parsed.out.memoriesSoftDeleted).toBe(0);
+    expect(parsed.softDeleteCalls).toEqual([]);
+  });
+
   it("throws when already running", () => {
     const storageDir = mkdtempSync(join(tmpdir(), "dream-busy-"));
     tempDirs.push(storageDir);
