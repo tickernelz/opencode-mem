@@ -14,7 +14,8 @@ export type AIProviderType =
   | "uberllm"
   | "aigrow"
   | "teamorouter"
-  | "onomeo";
+  | "onomeo"
+  | "llmtr";
 
 export interface AIMessage {
   id?: number;

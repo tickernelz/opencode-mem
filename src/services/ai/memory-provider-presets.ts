@@ -17,7 +17,8 @@ export type MemoryProviderPresetId =
   | "uberllm"
   | "aigrow"
   | "teamorouter"
-  | "onomeo";
+  | "onomeo"
+  | "llmtr";
 
 export interface MemoryProviderPresetDefaults {
   apiUrl: string;
@@ -72,6 +73,10 @@ export const MEMORY_PROVIDER_PRESET_DEFAULTS: Record<
     apiUrl: "https://onomeo.com/v1",
     model: "deepseek-v4.1-flash",
   },
+  llmtr: {
+    apiUrl: "https://llmtr.com/v1",
+    model: "qwen/qwen3.8-flash",
+  },
 };
 
 export function isMemoryProviderPreset(
@@ -88,7 +93,8 @@ export function isMemoryProviderPreset(
     provider === "uberllm" ||
     provider === "aigrow" ||
     provider === "teamorouter" ||
-    provider === "onomeo"
+    provider === "onomeo" ||
+    provider === "llmtr"
   );
 }
 

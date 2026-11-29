@@ -33,4 +33,5 @@ export type AIProviderType =
   | "uberllm"
   | "aigrow"
   | "teamorouter"
-  | "onomeo";
+  | "onomeo"
+  | "llmtr";
