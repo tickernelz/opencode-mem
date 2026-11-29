@@ -140,12 +140,6 @@ export function setMemoryProviderUserRegistry(
   userMemoryProviderRegistry = registry ?? {};
 }
 
-export function getMemoryProviderUserRegistry(): Readonly<
-  Record<string, MemoryProviderRegistryEntry>
-> {
-  return userMemoryProviderRegistry;
-}
-
 export function isMemoryProviderPreset(
   provider: string | undefined
 ): provider is MemoryProviderPresetId {

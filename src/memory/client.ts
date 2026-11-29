@@ -547,6 +547,7 @@ export class LocalMemoryClient {
         summary: r.content,
         createdAt: safeToISOString(r.created_at),
         metadata: safeJSONParse(r.metadata),
+        sessionId: r.session_id ? String(r.session_id) : undefined,
         displayName: r.display_name,
         userName: r.user_name,
         userEmail: r.user_email,

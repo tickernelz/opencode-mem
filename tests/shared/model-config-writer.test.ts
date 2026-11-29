@@ -17,7 +17,7 @@ function parse(content: string): Record<string, unknown> {
 describe("applyModelOverride", () => {
   it("replaces existing values and keeps comments and sibling keys", () => {
     const content = `{
-  // Structured-output provider for tag migration
+  // Structured-output provider for background LLM tasks
   "opencodeProvider": "magpie",
   /* model selection */
   "opencodeModel": "inherit",
@@ -31,7 +31,7 @@ describe("applyModelOverride", () => {
       opencodeModel: "deepseek-v4",
       storagePath: "~/.opencode-mem/data",
     });
-    expect(next).toContain("// Structured-output provider for tag migration");
+    expect(next).toContain("// Structured-output provider for background LLM tasks");
     expect(next).toContain("/* model selection */");
   });
 

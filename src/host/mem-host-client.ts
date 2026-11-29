@@ -4,9 +4,9 @@ import { resolve } from "node:path";
 import { isCaptureEvidenceEvent } from "../capture/capture-evidence-events.js";
 import type { MemToastPayload } from "./toast-rpc.js";
 
-type LegacyPart = { type?: string; text?: string; metadata?: unknown };
+type TextPart = { type?: string; text?: string; metadata?: unknown };
 
-function textFromParts(parts: LegacyPart[] = []): string {
+function textFromParts(parts: TextPart[] = []): string {
   return parts
     .filter((part) => part.type === "text")
     .map((part) => part.text ?? "")
@@ -417,7 +417,6 @@ export async function eventBelongsToLocation(
   const data = event.properties;
   const sessionID =
     data?.sessionID ??
-    data?.part?.sessionID ??
     data?.info?.sessionID ??
     data?.session?.id ??
     (event.type.startsWith("session.") ? data?.info?.id : undefined);

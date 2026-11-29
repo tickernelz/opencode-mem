@@ -57,16 +57,3 @@ export const stripProfileEmbeddings = <T>(data: T): T => {
 export const toPublicProfileData = <T>(data: T): T => {
   return stripProfileEmbeddings(structuredClone(data));
 };
-
-export const safeObject = <T extends object>(obj: any, fallback: T): T => {
-  if (!obj) return fallback;
-  let result = obj;
-  if (typeof result === "string") {
-    try {
-      result = JSON.parse(result);
-    } catch {
-      return fallback;
-    }
-  }
-  return result && typeof result === "object" && !Array.isArray(result) ? (result as T) : fallback;
-};

@@ -1,4 +1,3 @@
-import { z } from "zod";
 import type { ProviderDirectoryEntry } from "../server/api-handlers.js";
 
 /** Minimal message part shape used by memory hooks (replaces SDK Part). */
@@ -66,30 +65,3 @@ export type MemOpencodeClient = {
     abort?(parameters: Record<string, unknown>): Promise<unknown>;
   };
 };
-
-export type MemoryToolArgs = Record<string, z.ZodTypeAny>;
-
-export type MemoryToolDefinition<TArgs extends MemoryToolArgs = MemoryToolArgs> = {
-  description: string;
-  args: TArgs;
-  execute: (args: z.infer<z.ZodObject<TArgs>>, ctx?: unknown) => Promise<unknown>;
-};
-
-export const memoryToolSchema = {
-  string: () => z.string(),
-  number: () => z.number(),
-  boolean: () => z.boolean(),
-  enum: <const T extends [string, ...string[]]>(values: T) => z.enum(values),
-};
-
-export function defineMemoryTool<TArgs extends MemoryToolArgs>(def: {
-  description: string;
-  args: TArgs;
-  execute: (args: z.infer<z.ZodObject<TArgs>>, ctx?: unknown) => Promise<unknown>;
-}): MemoryToolDefinition<TArgs> {
-  return {
-    description: def.description,
-    args: def.args,
-    execute: def.execute,
-  };
-}

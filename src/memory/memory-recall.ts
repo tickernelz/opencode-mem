@@ -54,10 +54,7 @@ export function filterRecallResults(
 ): RecallMemory[] {
   return results.filter((r) => {
     if (filters.excludeSessionId) {
-      const sid =
-        r.sessionId ??
-        (typeof r.metadata?.sessionID === "string" ? r.metadata.sessionID : undefined);
-      if (sid === filters.excludeSessionId) return false;
+      if (r.sessionId === filters.excludeSessionId) return false;
     }
     if (filters.createdAfter !== undefined) {
       const t = typeof r.createdAt === "string" ? Date.parse(r.createdAt) : Number(r.createdAt);
@@ -90,13 +87,6 @@ export function mergeBoth(
 }
 
 function searchResultToRecall(r: SearchResult): RecallMemory {
-  const meta = r.metadata;
-  const sessionId =
-    typeof (r as { sessionId?: string }).sessionId === "string"
-      ? (r as { sessionId?: string }).sessionId
-      : typeof meta?.sessionID === "string"
-        ? meta.sessionID
-        : undefined;
   return {
     id: r.id,
     memory: r.memory,
@@ -105,8 +95,11 @@ function searchResultToRecall(r: SearchResult): RecallMemory {
     createdAt: r.createdAt,
     projectName: r.projectName,
     containerTag: (r as { containerTag?: string }).containerTag,
-    metadata: meta,
-    sessionId,
+    metadata: r.metadata,
+    sessionId:
+      typeof (r as { sessionId?: string }).sessionId === "string"
+        ? (r as { sessionId?: string }).sessionId
+        : undefined,
   };
 }
 
@@ -116,8 +109,8 @@ function listRowToRecall(m: {
   createdAt?: string;
   projectName?: string;
   metadata?: Record<string, unknown>;
+  sessionId?: string;
 }): RecallMemory {
-  const sessionId = typeof m.metadata?.sessionID === "string" ? m.metadata.sessionID : undefined;
   return {
     id: m.id,
     memory: m.summary,
@@ -125,7 +118,7 @@ function listRowToRecall(m: {
     createdAt: m.createdAt,
     projectName: m.projectName,
     metadata: m.metadata,
-    sessionId,
+    sessionId: typeof m.sessionId === "string" ? m.sessionId : undefined,
   };
 }
 

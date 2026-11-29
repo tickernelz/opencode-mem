@@ -8,10 +8,11 @@
  * connectivity snapshot on those events (and on gate misses) instead of
  * trusting the init-time snapshot forever.
  *
- * Runs the real plugin (src/index.js), the real v2 adapter/legacy-client
- * event path, and the real opencode-provider module state. Only peripheral
- * services are mocked. Spawned by tests/v2-provider-refresh.test.ts with
- * HOME/XDG redirected to an isolated sandbox; scenario via argv[2].
+ * Runs the real plugin (src/index.js), the real host adapter /
+ * normalizeHostEvent path, and the real opencode-provider module state.
+ * Only peripheral services are mocked. Spawned by
+ * tests/host/v2-provider-refresh.test.ts with HOME/XDG redirected to an
+ * isolated sandbox; scenario via argv[2].
  */
 import { mock } from "bun:test";
 

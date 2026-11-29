@@ -37,7 +37,7 @@ export function extractToolOutcome(state: any): Pick<ToolCallInfo, "status" | "o
     return { status: knownStatus };
   }
   const parts: string[] = [];
-  if (typeof state?.output === "string") parts.push(state.output); // v1
+  if (typeof state?.output === "string") parts.push(state.output);
   if (Array.isArray(state?.content)) {
     // Join V2 text without inventing separators: a host can split a private
     // delimiter or credential inside a block boundary. Preserve source newlines

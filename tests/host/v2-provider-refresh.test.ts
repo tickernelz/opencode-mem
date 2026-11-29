@@ -16,9 +16,9 @@ const fixturePath = fileURLToPath(new URL("../fixtures/v2-provider-refresh.mjs",
 
 /**
  * Spawns the fixture in an isolated process (real src/index.js plugin, real
- * v2 adapter → normalizeHostEvent → legacy.event path, real opencode-provider
- * module state) with HOME/XDG redirected under the OS temp sandbox so no
- * real auth, memory DB, or log file is touched.
+ * host adapter → normalizeHostEvent path, real opencode-provider module state)
+ * with HOME/XDG redirected under the OS temp sandbox so no real auth, memory
+ * DB, or log file is touched.
  */
 function runScenario(scenario: string) {
   const dir = mkdtempSync(join(tmpdir(), "opencode-mem-provider-refresh-"));

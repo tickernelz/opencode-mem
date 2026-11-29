@@ -42,7 +42,7 @@ import { createLazyV2Client, type HostTransport } from "./opencode-sdk-client.js
 export const STRUCTURED_OUTPUT_AGENT = "opencode-mem-structured";
 
 /** Hard ceiling for a single internal structured-output prompt. */
-export const STRUCTURED_OUTPUT_TIMEOUT_MS = 90_000;
+const STRUCTURED_OUTPUT_TIMEOUT_MS = 90_000;
 
 /**
  * Soft agent step budget. OpenCode only injects a last-step warning for

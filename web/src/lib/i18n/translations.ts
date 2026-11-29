@@ -101,7 +101,6 @@ export const translations = {
     "opt-analysis": "analysis",
     "opt-configuration": "configuration",
     "modal-edit-title": "Edit Memory",
-    "modal-migration-title": "Memory Tagging Migration",
     "modal-changelog-title": "Profile Version History",
     "btn-cancel": "Cancel",
     "btn-save": "Save Changes",
@@ -122,8 +121,6 @@ export const translations = {
       "I understand this operation is irreversible and will affect all stored memories",
     "btn-fresh-start": "Fresh Start (Delete All)",
     "btn-reembed": "Re-embed (Preserve Data)",
-    "migration-note":
-      "Please don't close the browser. This will re-vectorize your memories with technical tags to improve search accuracy.",
     "placeholder-filter": "Filter…",
     "placeholder-search": "Search memories…",
     "placeholder-search-skills": "Search skills…",
@@ -146,9 +143,6 @@ export const translations = {
     "toast-bulk-delete-failed": "Failed to delete selected memories",
     "toast-migration-success": "Migration completed successfully",
     "toast-migration-failed": "Migration failed",
-    "toast-migration-tag-failures": "Migration failed: {count} memory tag generation failure(s)",
-    "toast-fresh-start-success": "Fresh start completed successfully",
-    "toast-fresh-start-failed": "Fresh start failed",
     "confirm-delete": "Delete this memory?",
     "confirm-delete-title": "Confirm Delete",
     "confirm-delete-pair": "Delete this memory AND its linked prompt?",
@@ -169,7 +163,6 @@ export const translations = {
     "status-cleanup": "Running cleanup…",
     "status-dedup": "Running deduplication…",
     "status-migration-init": "Initializing migration…",
-    "status-migration-progress": "Migrating… {current}/{total}",
     "profile-version": "Version",
     "profile-prompts": "Prompts",
     "profile-updated": "Last Updated",
@@ -225,8 +218,6 @@ export const translations = {
     "label-ai-cleanup-select-same-cat": "Same Category Pairs",
     "label-ai-cleanup-analyze": "Analyze Selected",
     "label-ai-cleanup-selected": "{count} selected",
-    "migration-found-tags": "Found {count} memories needing technical tags.",
-    "migration-stopped": "Migration stopped: maximum attempts reached",
     "migration-shards-mismatch": "{count} shard(s) have different dimensions",
     "migration-dimension-mismatch": "dimension mismatch detected",
     "migration-mismatch-details":
@@ -381,7 +372,6 @@ export const translations = {
     "opt-analysis": "Analyse (analysis)",
     "opt-configuration": "Konfiguration (configuration)",
     "modal-edit-title": "Memory bearbeiten",
-    "modal-migration-title": "Memory-Tag-Migration",
     "modal-changelog-title": "Profil-Versionsverlauf",
     "btn-cancel": "Abbrechen",
     "btn-save": "Änderungen speichern",
@@ -391,7 +381,7 @@ export const translations = {
     "migration-model-unavailable":
       "Anbieterliste nicht verfügbar ({reason}). Setze stattdessen opencodeProvider/opencodeModel in deiner Konfigurationsdatei.",
     "migration-model-required":
-      "Die Tag-Migration benötigt ein explizites Modell: „inherit“ funktioniert nur mit einer aktiven Sitzung. Wähle Anbieter und Modell und speichere.",
+      "Hintergrund-LLM-Aufgaben benötigen ein explizites Modell: „inherit“ funktioniert nur mit einer aktiven Sitzung. Wähle Anbieter und Modell und speichere.",
     "toast-model-saved": "Modell gespeichert.",
     "toast-model-save-failed": "Modell konnte nicht gespeichert werden.",
     "loading-init": "Wird initialisiert…",
@@ -402,8 +392,6 @@ export const translations = {
       "Ich verstehe, dass dieser Vorgang nicht rückgängig gemacht werden kann und alle gespeicherten Memories betrifft",
     "btn-fresh-start": "Neustart (Alles löschen)",
     "btn-reembed": "Neu einbetten (Daten behalten)",
-    "migration-note":
-      "Bitte den Browser nicht schließen. Deine Memories werden mit technischen Tags neu vektorisiert, um die Suchgenauigkeit zu verbessern.",
     "placeholder-filter": "Filtern…",
     "placeholder-search": "Memories suchen…",
     "placeholder-search-skills": "Skills suchen…",
@@ -426,10 +414,6 @@ export const translations = {
     "toast-bulk-delete-failed": "Ausgewählte Memories konnten nicht gelöscht werden",
     "toast-migration-success": "Migration erfolgreich abgeschlossen",
     "toast-migration-failed": "Migration fehlgeschlagen",
-    "toast-migration-tag-failures":
-      "Migration fehlgeschlagen: {count} Fehler bei der Tag-Generierung",
-    "toast-fresh-start-success": "Neustart erfolgreich abgeschlossen",
-    "toast-fresh-start-failed": "Neustart fehlgeschlagen",
     "confirm-delete": "Dieses Memory löschen?",
     "confirm-delete-title": "Löschen bestätigen",
     "confirm-delete-pair": "Dieses Memory UND den verknüpften Prompt löschen?",
@@ -452,7 +436,6 @@ export const translations = {
     "status-cleanup": "Aufräumen läuft…",
     "status-dedup": "Duplikatentfernung läuft…",
     "status-migration-init": "Migration wird initialisiert…",
-    "status-migration-progress": "Migration… {current}/{total}",
     "profile-version": "Version",
     "profile-prompts": "Prompts",
     "profile-updated": "Zuletzt aktualisiert",
@@ -508,8 +491,6 @@ export const translations = {
     "label-ai-cleanup-select-same-cat": "Paare derselben Kategorie",
     "label-ai-cleanup-analyze": "Auswahl analysieren",
     "label-ai-cleanup-selected": "{count} ausgewählt",
-    "migration-found-tags": "{count} Memories benötigen technische Tags.",
-    "migration-stopped": "Migration gestoppt: Maximale Anzahl Versuche erreicht",
     "migration-shards-mismatch": "{count} Shard(s) haben unterschiedliche Dimensionen",
     "migration-dimension-mismatch": "Dimensionsabweichung erkannt",
     "migration-mismatch-details":
@@ -565,7 +546,8 @@ export const translations = {
   },
   zh: {
     "tab-model": "模型",
-    "model-settings-note": "这两个键是共用的：自动捕获与标签迁移使用同一个服务商与模型。",
+    "model-settings-note":
+      "opencodeProvider 和 opencodeModel 用于自动捕获、画像学习及其他后台 LLM 任务。",
     "tab-stats": "统计",
     "stats-overview": "概览",
     "stats-total-memories": "记忆总数",
@@ -663,7 +645,6 @@ export const translations = {
     "opt-analysis": "分析 (analysis)",
     "opt-configuration": "配置 (configuration)",
     "modal-edit-title": "编辑记忆",
-    "modal-migration-title": "记忆标签迁移",
     "modal-changelog-title": "画像版本历史",
     "btn-cancel": "取消",
     "btn-save": "保存更改",
@@ -673,7 +654,7 @@ export const translations = {
     "migration-model-unavailable":
       "无法获取模型列表（{reason}）。请改为在配置文件中手动设置 opencodeProvider/opencodeModel。",
     "migration-model-required":
-      "标签迁移需要一个明确的模型：“inherit” 只能在存在活动会话时使用。请选择提供方和模型后保存。",
+      "后台 LLM 任务需要一个明确的模型：“inherit” 只能在存在活动会话时使用。请选择提供方和模型后保存。",
     "toast-model-saved": "模型已保存。",
     "toast-model-save-failed": "模型保存失败。",
     "loading-init": "初始化中...",
@@ -683,7 +664,6 @@ export const translations = {
     "migration-understand": "我了解此操作不可逆，并将影响所有存储的记忆",
     "btn-fresh-start": "重新开始 (删除所有)",
     "btn-reembed": "重新向量化 (保留数据)",
-    "migration-note": "请不要关闭浏览器。这将使用技术标签重新向量化您的记忆，以提高搜索准确性。",
     "placeholder-filter": "筛选…",
     "placeholder-search": "搜索记忆...",
     "placeholder-search-skills": "搜索技能…",
@@ -706,9 +686,6 @@ export const translations = {
     "toast-bulk-delete-failed": "删除选中的记忆失败",
     "toast-migration-success": "迁移完成",
     "toast-migration-failed": "迁移失败",
-    "toast-migration-tag-failures": "迁移失败：{count} 条记忆标签生成失败",
-    "toast-fresh-start-success": "重新开始完成",
-    "toast-fresh-start-failed": "重新开始失败",
     "confirm-delete": "删除这条记忆？",
     "confirm-delete-title": "确认删除",
     "confirm-delete-pair": "删除这条记忆及其关联的提示词？",
@@ -729,7 +706,6 @@ export const translations = {
     "status-cleanup": "正在运行清理...",
     "status-dedup": "正在运行去重...",
     "status-migration-init": "正在初始化迁移...",
-    "status-migration-progress": "迁移中... {current}/{total}",
     "profile-version": "版本",
     "profile-prompts": "提示词数",
     "profile-updated": "最后更新",
@@ -785,8 +761,6 @@ export const translations = {
     "label-ai-cleanup-select-same-cat": "同分类多条目",
     "label-ai-cleanup-analyze": "分析选中项",
     "label-ai-cleanup-selected": "已选 {count} 项",
-    "migration-found-tags": "发现 {count} 条需要技术标签的记忆。",
-    "migration-stopped": "迁移已停止：达到最大尝试次数",
     "migration-shards-mismatch": "{count} 个分片具有不同的维度",
     "migration-dimension-mismatch": "检测到维度不匹配",
     "migration-mismatch-details":
@@ -842,7 +816,7 @@ export const translations = {
   ar: {
     "tab-model": "النموذج",
     "model-settings-note":
-      "المفتاحان مشتركان: يستخدم الالتقاط التلقائي وترحيل الوسوم المزوّد والنموذج نفسيهما.",
+      "يُستخدَم opencodeProvider و opencodeModel للالتقاط التلقائي وتعلّم الملف الشخصي ومهام LLM الخلفية الأخرى.",
     "tab-stats": "الإحصائيات",
     "stats-overview": "نظرة عامة",
     "stats-total-memories": "إجمالي الذكريات",
@@ -946,7 +920,6 @@ export const translations = {
     "opt-configuration": "إعدادات",
 
     "modal-edit-title": "تعديل الذكرى",
-    "modal-migration-title": "ترحيل وسوم الذكريات",
     "modal-changelog-title": "سجل إصدارات الملف الشخصي",
 
     "btn-cancel": "إلغاء",
@@ -957,7 +930,7 @@ export const translations = {
     "migration-model-unavailable":
       "قائمة المزوّدين غير متاحة ({reason}). عيّن opencodeProvider/opencodeModel في ملف الإعدادات بدلاً من ذلك.",
     "migration-model-required":
-      'تتطلب هجرة الوسوم نموذجًا صريحًا: "inherit" يعمل فقط مع جلسة نشطة. اختر المزوّد والنموذج ثم احفظ.',
+      'تتطلب مهام LLM الخلفية نموذجًا صريحًا: "inherit" يعمل فقط مع جلسة نشطة. اختر المزوّد والنموذج ثم احفظ.',
     "toast-model-saved": "تم حفظ النموذج.",
     "toast-model-save-failed": "تعذّر حفظ النموذج.",
 
@@ -971,9 +944,6 @@ export const translations = {
 
     "btn-fresh-start": "بداية جديدة (حذف الكل)",
     "btn-reembed": "إعادة إنشاء المتجهات (مع الاحتفاظ بالبيانات)",
-
-    "migration-note":
-      "يرجى عدم إغلاق المتصفح. سيتم إعادة فهرسة الذكريات باستخدام وسوم تقنية لتحسين دقة البحث.",
 
     "placeholder-filter": "تصفية…",
     "placeholder-search": "ابحث في الذكريات...",
@@ -1004,10 +974,6 @@ export const translations = {
 
     "toast-migration-success": "اكتملت عملية الترحيل بنجاح",
     "toast-migration-failed": "فشلت عملية الترحيل",
-    "toast-migration-tag-failures": "فشلت عملية الترحيل: {count} من حالات فشل توليد الوسوم",
-
-    "toast-fresh-start-success": "تمت البداية الجديدة بنجاح",
-    "toast-fresh-start-failed": "فشلت البداية الجديدة",
 
     "confirm-delete": "هل تريد حذف هذه الذكرى؟",
     "confirm-delete-title": "تأكيد الحذف",
@@ -1035,7 +1001,6 @@ export const translations = {
     "status-cleanup": "جاري التنظيف...",
     "status-dedup": "جاري إزالة التكرار...",
     "status-migration-init": "جاري تهيئة الترحيل...",
-    "status-migration-progress": "جاري الترحيل... {current}/{total}",
 
     "profile-version": "الإصدار",
     "profile-prompts": "الموجهات",
@@ -1099,10 +1064,6 @@ export const translations = {
     "label-ai-cleanup-analyze": "تحليل المحدد",
     "label-ai-cleanup-selected": "{count} محدد",
 
-    "migration-found-tags": "تم العثور على {count} من الذكريات التي تحتاج إلى وسوم تقنية.",
-
-    "migration-stopped": "تم إيقاف الترحيل: تم الوصول إلى الحد الأقصى للمحاولات",
-
     "migration-shards-mismatch": "{count} من الأجزاء تحتوي على أبعاد مختلفة",
 
     "migration-dimension-mismatch": "تم اكتشاف عدم تطابق في الأبعاد",
@@ -1161,7 +1122,7 @@ export const translations = {
   tr: {
     "tab-model": "Model",
     "model-settings-note":
-      "Bu iki anahtar ortaktır: otomatik yakalama ve etiket geçişi aynı sağlayıcıyı ve modeli kullanır.",
+      "opencodeProvider ve opencodeModel otomatik yakalama, profil öğrenme ve diğer arka plan LLM görevleri için kullanılır.",
     "tab-stats": "İstatistikler",
     "stats-overview": "Genel bakış",
     "stats-total-memories": "Toplam anı",
@@ -1260,7 +1221,6 @@ export const translations = {
     "opt-analysis": "analiz (analysis)",
     "opt-configuration": "yapılandırma (configuration)",
     "modal-edit-title": "Hafızayı düzenle",
-    "modal-migration-title": "Hafıza etiketleme geçişi",
     "modal-changelog-title": "Profil sürüm geçmişi",
     "btn-cancel": "İptal",
     "btn-save": "Değişiklikleri kaydet",
@@ -1270,7 +1230,7 @@ export const translations = {
     "migration-model-unavailable":
       "Sağlayıcı listesi kullanılamıyor ({reason}). Bunun yerine yapılandırma dosyanızda opencodeProvider/opencodeModel ayarlayın.",
     "migration-model-required":
-      'Etiket geçişi açık bir model gerektirir: "inherit" yalnızca etkin bir oturumla çalışır. Bir sağlayıcı ve model seçip kaydedin.',
+      'Arka plan LLM görevleri açık bir model gerektirir: "inherit" yalnızca etkin bir oturumla çalışır. Bir sağlayıcı ve model seçip kaydedin.',
     "toast-model-saved": "Model kaydedildi.",
     "toast-model-save-failed": "Model kaydedilemedi.",
     "loading-init": "Başlatılıyor...",
@@ -1281,8 +1241,6 @@ export const translations = {
       "Bu işlemin geri alınamaz olduğunu ve saklanan tüm hafızaları etkileyeceğini anlıyorum",
     "btn-fresh-start": "Yeni başlangıç (tümünü sil)",
     "btn-reembed": "Yeniden gömme (verileri koru)",
-    "migration-note":
-      "Lütfen tarayıcıyı kapatmayın. Hafızalarınız arama doğruluğunu artırmak için teknik etiketlerle yeniden vektörlenecek.",
     "placeholder-filter": "Filtrele…",
     "placeholder-search": "Hafızalarda ara...",
     "placeholder-search-skills": "Becerilerde ara…",
@@ -1305,9 +1263,6 @@ export const translations = {
     "toast-bulk-delete-failed": "Seçilen hafızalar silinemedi",
     "toast-migration-success": "Geçiş başarıyla tamamlandı",
     "toast-migration-failed": "Geçiş başarısız oldu",
-    "toast-migration-tag-failures": "Geçiş başarısız: {count} hafıza etiketi oluşturma hatası",
-    "toast-fresh-start-success": "Yeni başlangıç başarıyla tamamlandı",
-    "toast-fresh-start-failed": "Yeni başlangıç başarısız oldu",
     "confirm-delete": "Bu hafıza silinsin mi?",
     "confirm-delete-title": "Silmeyi onayla",
     "confirm-delete-pair": "Bu hafıza VE bağlı olduğu istem silinsin mi?",
@@ -1329,7 +1284,6 @@ export const translations = {
     "status-cleanup": "Temizleme çalışıyor...",
     "status-dedup": "Yinelenenleri kaldırma çalışıyor...",
     "status-migration-init": "Geçiş hazırlanıyor...",
-    "status-migration-progress": "Geçiş sürüyor... {current}/{total}",
     "profile-version": "Sürüm",
     "profile-prompts": "İstemler",
     "profile-updated": "Son Güncelleme",
@@ -1385,8 +1339,6 @@ export const translations = {
     "label-ai-cleanup-select-same-cat": "Aynı kategoridekiler",
     "label-ai-cleanup-analyze": "Seçilenleri analiz et",
     "label-ai-cleanup-selected": "{count} seçili",
-    "migration-found-tags": "Teknik etiket gerektiren {count} hafıza bulundu.",
-    "migration-stopped": "Geçiş durduruldu: maksimum deneme sayısına ulaşıldı",
     "migration-shards-mismatch": "{count} parçada farklı boyutlar var",
     "migration-dimension-mismatch": "boyut uyumsuzluğu algılandı",
     "migration-mismatch-details":
@@ -1443,7 +1395,7 @@ export const translations = {
   nl: {
     "tab-model": "Model",
     "model-settings-note":
-      "Beide sleutels worden gedeeld: automatische vastlegging en tag-migratie gebruiken dezelfde provider en hetzelfde model.",
+      "opencodeProvider en opencodeModel worden gebruikt voor auto-capture, profielleren en andere achtergrond-LLM-taken.",
     "tab-stats": "Statistieken",
     "stats-overview": "Overzicht",
     "stats-total-memories": "Totaal aantal herinneringen",
@@ -1542,7 +1494,6 @@ export const translations = {
     "opt-analysis": "analyse (analysis)",
     "opt-configuration": "configuratie (configuration)",
     "modal-edit-title": "Memory bewerken",
-    "modal-migration-title": "Migratie van memory-tags",
     "modal-changelog-title": "Versiegeschiedenis van profiel",
     "btn-cancel": "Annuleren",
     "btn-save": "Wijzigingen opslaan",
@@ -1552,7 +1503,7 @@ export const translations = {
     "migration-model-unavailable":
       "Providerlijst niet beschikbaar ({reason}). Stel in plaats daarvan opencodeProvider/opencodeModel in je configuratiebestand in.",
     "migration-model-required":
-      'Tagmigratie vereist een expliciet model: "inherit" werkt alleen met een actieve sessie. Kies een provider en model en sla op.',
+      'Achtergrond-LLM-taken vereisen een expliciet model: "inherit" werkt alleen met een actieve sessie. Kies een provider en model en sla op.',
     "toast-model-saved": "Model opgeslagen.",
     "toast-model-save-failed": "Model opslaan mislukt.",
     "loading-init": "Initialiseren...",
@@ -1563,8 +1514,6 @@ export const translations = {
       "Ik begrijp dat deze bewerking onomkeerbaar is en alle opgeslagen memories beïnvloedt",
     "btn-fresh-start": "Opnieuw beginnen (alles verwijderen)",
     "btn-reembed": "Opnieuw vectoriseren (data behouden)",
-    "migration-note":
-      "Sluit de browser niet af. Hiermee worden je memories opnieuw gevectoriseerd met technische tags om de zoeknauwkeurigheid te verbeteren.",
     "placeholder-filter": "Filteren…",
     "placeholder-search": "Memories zoeken...",
     "placeholder-search-skills": "Skills zoeken…",
@@ -1587,10 +1536,6 @@ export const translations = {
     "toast-bulk-delete-failed": "Verwijderen van selectie mislukt",
     "toast-migration-success": "Migratie succesvol voltooid",
     "toast-migration-failed": "Migratie mislukt",
-    "toast-migration-tag-failures":
-      "Migratie mislukt: {count} keer mislukt om memory-tags te genereren",
-    "toast-fresh-start-success": "Opnieuw beginnen succesvol voltooid",
-    "toast-fresh-start-failed": "Opnieuw beginnen mislukt",
     "confirm-delete": "Deze memory verwijderen?",
     "confirm-delete-title": "Verwijderen bevestigen",
     "confirm-delete-pair": "Deze memory EN de gekoppelde prompt verwijderen?",
@@ -1613,7 +1558,6 @@ export const translations = {
     "status-cleanup": "Opschonen bezig...",
     "status-dedup": "Dedupliceren bezig...",
     "status-migration-init": "Migratie initialiseren...",
-    "status-migration-progress": "Migreren... {current}/{total}",
     "profile-version": "VERSIE",
     "profile-prompts": "PROMPTS",
     "profile-updated": "LAATST GEWIJZIGD",
@@ -1669,8 +1613,6 @@ export const translations = {
     "label-ai-cleanup-select-same-cat": "Paren in dezelfde categorie",
     "label-ai-cleanup-analyze": "Selectie analyseren",
     "label-ai-cleanup-selected": "{count} geselecteerd",
-    "migration-found-tags": "{count} memories gevonden die technische tags nodig hebben.",
-    "migration-stopped": "Migratie gestopt: maximaal aantal pogingen bereikt",
     "migration-shards-mismatch": "{count} shard(s) hebben afwijkende dimensies",
     "migration-dimension-mismatch": "afwijkende dimensies gedetecteerd",
     "migration-mismatch-details":
@@ -1727,7 +1669,7 @@ export const translations = {
   fr: {
     "tab-model": "Modèle",
     "model-settings-note":
-      "Ces deux clés sont partagées : la capture automatique et la migration des tags utilisent le même fournisseur et le même modèle.",
+      "opencodeProvider et opencodeModel sont utilisés pour la capture automatique, l'apprentissage du profil et d'autres tâches LLM en arrière-plan.",
     "tab-stats": "Stats",
     "stats-overview": "Vue d'ensemble",
     "stats-total-memories": "Total des mémoires",
@@ -1826,7 +1768,6 @@ export const translations = {
     "opt-analysis": "analyse (analysis)",
     "opt-configuration": "configuration (configuration)",
     "modal-edit-title": "Modifier la mémoire",
-    "modal-migration-title": "Migration des tags de mémoires",
     "modal-changelog-title": "Historique des versions du profil",
     "btn-cancel": "Annuler",
     "btn-save": "Enregistrer les modifications",
@@ -1836,7 +1777,7 @@ export const translations = {
     "migration-model-unavailable":
       "Liste des fournisseurs indisponible ({reason}). Définissez plutôt opencodeProvider/opencodeModel dans votre fichier de configuration.",
     "migration-model-required":
-      "La migration des tags nécessite un modèle explicite : « inherit » ne fonctionne qu'avec une session active. Choisissez un fournisseur et un modèle, puis enregistrez.",
+      "Les tâches LLM en arrière-plan nécessitent un modèle explicite : « inherit » ne fonctionne qu'avec une session active. Choisissez un fournisseur et un modèle, puis enregistrez.",
     "toast-model-saved": "Modèle enregistré.",
     "toast-model-save-failed": "Impossible d'enregistrer le modèle.",
     "loading-init": "Initialisation…",
@@ -1847,8 +1788,6 @@ export const translations = {
       "Je comprends que cette opération est irréversible et affectera toutes les mémoires stockées",
     "btn-fresh-start": "Repartir de zéro (tout supprimer)",
     "btn-reembed": "Re-vectoriser (données conservées)",
-    "migration-note":
-      "Ne fermez pas le navigateur. Vos mémoires seront re-vectorisées avec des tags techniques pour améliorer la précision de la recherche.",
     "placeholder-filter": "Filtrer…",
     "placeholder-search": "Rechercher des mémoires…",
     "placeholder-search-skills": "Rechercher des skills…",
@@ -1871,10 +1810,6 @@ export const translations = {
     "toast-bulk-delete-failed": "Échec de la suppression des mémoires sélectionnées",
     "toast-migration-success": "Migration terminée avec succès",
     "toast-migration-failed": "Échec de la migration",
-    "toast-migration-tag-failures":
-      "Échec de la migration : {count} échec(s) de génération de tags de mémoires",
-    "toast-fresh-start-success": "Remise à zéro terminée avec succès",
-    "toast-fresh-start-failed": "Échec de la remise à zéro",
     "confirm-delete": "Supprimer cette mémoire ?",
     "confirm-delete-title": "Confirmer la suppression",
     "confirm-delete-pair": "Supprimer cette mémoire ET son prompt associé ?",
@@ -1896,7 +1831,6 @@ export const translations = {
     "status-cleanup": "Nettoyage en cours…",
     "status-dedup": "Déduplication en cours…",
     "status-migration-init": "Initialisation de la migration…",
-    "status-migration-progress": "Migration… {current}/{total}",
     "profile-version": "Version",
     "profile-prompts": "Prompts",
     "profile-updated": "Dernière mise à jour",
@@ -1952,8 +1886,6 @@ export const translations = {
     "label-ai-cleanup-select-same-cat": "Paires de même catégorie",
     "label-ai-cleanup-analyze": "Analyser la sélection",
     "label-ai-cleanup-selected": "{count} sélectionné(s)",
-    "migration-found-tags": "{count} mémoires trouvées nécessitant des tags techniques.",
-    "migration-stopped": "Migration arrêtée : nombre maximal de tentatives atteint",
     "migration-shards-mismatch": "{count} shard(s) ont des dimensions différentes",
     "migration-dimension-mismatch": "différence de dimensions détectée",
     "migration-mismatch-details":
