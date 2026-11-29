@@ -21,7 +21,7 @@ const seen = [];
 let updates = 0;
 if (process.env.REWRITE === "true")
   raw.run("INSERT INTO captured VALUES (?,?)", ["existing", "Original auth finding"]);
-mock.module(src + "services/client.js", () => ({
+mock.module(src + "memory/client.js", () => ({
   memoryClient: {
     listMemories: async () => ({ success: true, memories: [] }),
     searchMemories: async () => ({
@@ -44,15 +44,15 @@ mock.module(src + "services/client.js", () => ({
     close() {},
   },
 }));
-mock.module(src + "services/tags.js", () => ({
+mock.module(src + "memory/tags.js", () => ({
   getTags: () => ({ project: { tag: "synthetic", projectPath: "/synthetic" } }),
 }));
-mock.module(src + "services/logger.js", () => ({
+mock.module(src + "shared/logger.js", () => ({
   log() {},
   safeLog() {},
   serializeError: (e) => ({ error: String(e) }),
 }));
-mock.module(src + "services/ai/opencode-provider-loader.js", () => ({
+mock.module(src + "ai/opencode-provider-loader.js", () => ({
   loadOpencodeProvider: async () => ({
     ensureProviderConnected: async () => true,
     getV2Client: () => ({}),
@@ -71,11 +71,9 @@ mock.module(src + "services/ai/opencode-provider-loader.js", () => ({
     },
   }),
 }));
-const { userPromptManager: mgr } = await import(
-  src + "services/user-prompt/user-prompt-manager.js"
-);
-const { tursoConnectionManager } = await import(src + "services/turso/connection-manager.js");
-const { performAutoCapture } = await import(src + "services/auto-capture.js");
+const { userPromptManager: mgr } = await import(src + "profile/user-prompt/user-prompt-manager.js");
+const { tursoConnectionManager } = await import(src + "storage/turso/connection-manager.js");
+const { performAutoCapture } = await import(src + "capture/auto-capture.js");
 const id = await mgr.savePrompt("s", "u", "/synthetic", "Fix auth and verify it");
 const ctx = {
   client: {

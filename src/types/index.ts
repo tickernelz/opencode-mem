@@ -17,21 +17,4 @@ export interface MemoryMetadata {
   [key: string]: unknown;
 }
 
-export type AIProviderType =
-  | "atlas-cloud"
-  | "api-route"
-  | "cheaper-inference"
-  | "openai-chat"
-  | "openai-responses"
-  | "anthropic"
-  | "minimax"
-  | "google-gemini"
-  | "orcarouter"
-  | "runcrate"
-  | "cloudgpu"
-  | "standardcompute"
-  | "uberllm"
-  | "aigrow"
-  | "teamorouter"
-  | "onomeo"
-  | "llmtr";
+export type { AIProviderType } from "../ai/ai-provider-type.js";

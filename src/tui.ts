@@ -1,5 +1,5 @@
 import { define } from "@opencode/plugin/tui/plugin";
-import { MemToast, type MemToastPayload } from "./v2/toast-rpc.js";
+import { MemToast, type MemToastPayload } from "./host/toast-rpc.js";
 
 /**
  * TUI companion for opencode-mem. Subscribes to server-emitted toast RPC

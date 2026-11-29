@@ -5,9 +5,9 @@ Guidance for coding agents working on **opencode-mem** — a persistent memory p
 ## Stack & layout
 
 - Runtime / package manager: **Bun**
-- Language: TypeScript (`src/`), Svelte web UI (`web/`)
+- Language: TypeScript (`src/` by domain: `host`, `memory`, `capture`, `profile`, `embedding`, `storage`, `ai`, `server`, `skills`, `shared`), Svelte UI (`web/` → `dist/web`)
 - Tests: `tests/` via `bun test`
-- Plugin entrypoints: `src/plugin.ts`, `src/v2/`, exports in `package.json`
+- Plugin entrypoints: `src/plugin.ts`, `src/host/`, exports in `package.json` (`./tags` → `dist/memory/tags.js`)
 
 ## Commands
 

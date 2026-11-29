@@ -60,29 +60,19 @@ Bovenstaande platformbeperkingen blijven gelden (geen Intel Mac `darwin/x64`; ge
 
 ### Upgraden vanaf legacy SQLite-shards
 
-Bij opstarten herstelt de plugin onderbroken re-embed-swaps, zet libSQL DiskANN-indexen om naar de huidige Turso-engine, en verifieert of upgradeert daarna het legacy shard-schema. Engineconversie draait ook wanneer een store al een voltooide legacy-migratiemarker heeft, en behoudt opgeslagen vectoren zonder opnieuw te embedden. Elke geconverteerde database wordt geback-upt als `<database>.pre-tursodb-<timestamp>.bak`.
+**opencode-mem 3.0 migreert of detecteert geen legacy libSQL/DiskANN-stores.** Start vóór een upgrade naar 3.x één keer de **nieuwste 2.x**-release tegen je bestaande `storagePath`, zodat engineconversie en shard-migratie daar afronden. Verse 3.x-stores en al gemigreerde Turso-stores hebben geen upgradestap nodig; bij opstarten herstelt de plugin alleen onderbroken re-embed-swaps, encryption-migratie en shard-pad-swaps.
+
+Volledige 2.x→3.0-checklist: [docs/MIGRATION-3.0.md](../../docs/MIGRATION-3.0.md).
 
 Op macOS en Linux kunnen meerdere OpenCode-sessies hetzelfde `storagePath` delen via Turso’s experimentele `multiprocess_wal` (elk proces moet dezelfde modus gebruiken — herstart alle sessies na een upgrade). Op Windows weigert de engine die flag, dus slechts één OpenCode-sessie kan tegelijk de geheugendatabases bezitten.
 
 `tursoMultiprocessWal: false` opent in single-owner-modus: andere processen falen dan met `database is locked` in plaats van de store te delen. Dat is veiliger als niet-plugin-tools dezelfde bestanden aanraken, omdat een _schrijvend_ vreemd SQLite-proces de WAL-index van Turso stale maakt en de eigen volgende write stil verloren gaat. `tursoAutoHeal` (standaard `true`) verplaatst de index-sidecars `-shm`/`-tshm` van een store naar `storagePath/recovery/<db>-<timestamp>/` en probeert één keer opnieuw wanneer een open faalt door een stale WAL-index, na verificatie van een kopie van de hoofddatabase. Een niet-lege `-wal` wordt nooit verplaatst, zodat gecommitte maar nog niet gecheckpointte transacties overleven; alleen een ontbrekende of 0-byte `-wal` wordt verwijderd. Gelijktijdige sessies serialiseren healing via `storagePath/recovery/<db>.lock`.
 
-Bij de eerste start na een upgrade migreert opencode-mem bestaande memory-shard-databases automatisch naar het native Turso/libSQL-vectorformaat:
-
-- Elke shard wordt vóór herschrijven geback-upt als `<shard>.db.legacy.bak`
-- Voortgang wordt per shard bijgehouden in `<shard>.db.turso-migrate.json`
-- Een globale marker `.turso-migrated` wordt pas geschreven nadat alle shards succesvol zijn geverifieerd
-- Normale inserts en deletes maken een voltooide shard-migratie niet ongeldig; bij opstarten controleert de plugin nog steeds of vectoren leesbaar zijn en bij de opgeslagen dimensies passen
-- Draai geen meerdere OpenCode-instanties tegen hetzelfde `storagePath` tijdens migratie; een lockbestand (`.turso-migrate.lock`) voorkomt gelijktijdige migratie
-- Handmatige dimensiemigraties gebruiken `.turso-operation.lock`; andere pluginprocessen weigeren nieuwe memory-writes tot de migratie klaar is
-- Locks verlopen na 30 minuten zonder voortgangs-timestamp-update (of bestandswijzigingstijd als die timestamp ontbreekt), ook als het bezittende proces nog leeft. Deze lease gebruikt wandkloktijd: een voorwaartse kloksprong groter dan 30 minuten kan een lopende operatie vroeg laten verlopen; een achterwaartse stap of toekomstgedateerde lock kan een inerte lock verlengen. Locks dragen een unieke acquisition-id, en stale cleanup verwijdert alleen het precies geïnspecteerde bestand. Migraties sturen heartbeats en breken af als ze merken dat ownership verloren is. Stale-lock-cleanup wordt gelogd voor diagnose.
-
-Als migratie wordt onderbroken, hervat de volgende start automatisch vanuit de backup.
-
-Als een shard incompatibel wordt (bijvoorbeeld na wijziging van `embeddingDimensions`), worden writes geblokkeerd en blijft de originele database onaangeroerd. Gebruik de re-embed-migratie in de web-UI om een vervanging te bouwen en te verifiëren voordat deze wordt omgewisseld. De vorige shard blijft beschikbaar als `<shard>.db.pre-reembed-<pid>-<timestamp>.bak`.
+Als een shard incompatibel wordt (bijvoorbeeld na wijziging van `embeddingDimensions`), worden writes geblokkeerd en blijft de originele database onaangeroerd. Gebruik de re-embed-migratie in de web-UI om een vervanging te bouwen en te verifiëren voordat deze wordt omgewisseld. De vorige shard blijft beschikbaar als `<shard>.db.pre-reembed-<pid>-<timestamp>.bak`. Handmatige dimensiemigraties gebruiken `.turso-operation.lock`; andere pluginprocessen weigeren nieuwe memory-writes tot de migratie klaar is.
 
 ## Schemamigraties
 
-Lokale Turso-shards en huldatabases (`metadata.db`, `user-prompts.db`, `user-profiles.db`, `ai-sessions.db`) worden geüpgraded met geordende `PRAGMA user_version`-migraties in `src/services/turso/schema-migrations.ts`. Migraties zijn idempotent: bij starten van de plugin worden alleen openstaande versies toegepast.
+Lokale Turso-shards en huldatabases (`metadata.db`, `user-prompts.db`, `user-profiles.db`, `ai-sessions.db`) worden geüpgraded met geordende `PRAGMA user_version`-migraties in `src/storage/turso/schema-migrations.ts`. Migraties zijn idempotent: bij starten van de plugin worden alleen openstaande versies toegepast.
 
 ## Aan de slag
 
@@ -101,24 +91,14 @@ kunnen `ui.toast` niet rechtstreeks aanroepen). Je hebt geen tweede entry in
 draait, registreer `opencode-mem/tui` in de pluginlijst van die CLI (bijvoorbeeld
 `cli.json`) zodat de companion kan inschrijven op toast-RPC-events.
 
-Voor OpenCode v1 voeg je de standaard entrypoint toe aan je configuratie op
-`~/.config/opencode/opencode.json`:
-
-```jsonc
-{
-  "plugin": ["opencode-mem@latest"],
-}
-```
-
 Met `@latest` (of een semver-bereik) en `autoUpdate: true` in `opencode-mem.jsonc` (standaard) wist de plugin de gecachte OpenCode-installatie wanneer een nieuwere npm-release beschikbaar is en vraagt je om te herstarten. Vastgezette versies zoals `opencode-mem@2.26.0` worden nooit automatisch bijgewerkt.
 
 ### Automatische geheugencontext op OpenCode v2
 
 De v2-plugin levert automatische geheugencontext via de systeemcontext van het model.
 Deze blokken worden niet toegevoegd aan de geschreven gebruikersprompt en niet opgeslagen in het chattranscript.
-Met `chatMessage.injectOn: "first"` (de standaard) blijft de initiële context van de sessie
-behouden over gebruikersbeurten en modelstappen. Met `"always"` wordt deze bij elke
-geschreven gebruikersbeurt vernieuwd.
+Automatische geheugencontext wordt bij elke geschreven gebruikersbeurt ververst zodat
+recall bij de huidige prompt blijft (`recall: "relevant"` / `"both"`, issue #460).
 
 Na een host- of pluginherstart bouwt een hervatte sessie bij het volgende modelverzoek
 zijn context opnieuw op vanuit de huidige memory store, ook als er geen nieuwe gebruikersprompt binnenkomt.
@@ -192,11 +172,11 @@ Vuistregel: blijvende always-on projectinstructies → `AGENTS.md`; groeiende we
 - Opgeslagen in `skills.db` onder het plugin-opslagpad (niet als geheugenvectoren).
 - Op OpenCode **V2** registreert de plugin ingeschakelde skills via `ctx.skill.transform`, zodat de agent ze met de native `skill`-tool kan laden.
 - Optionele HTTP-catalogus voor andere OpenCode-instanties: `"skills": ["http://127.0.0.1:4747/skills/"]` (serveert `/skills/index.json` en `/skills/<id>/<id>.md` — los van het UI-pad).
-- REST: `GET/POST /api/skills`, `GET/PUT/DELETE /api/skills/:id`.
+- REST: `GET/POST /api/v2/skills`, `GET/PUT/DELETE /api/v2/skills/:id`.
 
 ### Health-stats
 
-De **Stats**-tab van de web-UI (op `/stats`) toont in één oogopslag de gezondheid van het geheugensysteem: totalen per scope, geheugentellingen per shard met waarschuwingen voor stale/ontbrekende shards en een same-tag-duplicatieproxy, de actieve gebruikersprofielversie, en een 14-daagse activiteitsserie (captures, overgeslagen captures, profiel-/compaction-injecties en op message gebucketteerde fouten) uit de gestructureerde pluginlogs in `~/.opencode-mem/`. Alleen-lezen — `GET /api/stats` — en degradeert per sectie als een database ontbreekt, zodat rapportage tijdens incidenten doorgaat.
+De **Stats**-tab van de web-UI (op `/stats`) toont in één oogopslag de gezondheid van het geheugensysteem: totalen per scope, geheugentellingen per shard met waarschuwingen voor stale/ontbrekende shards en een same-tag-duplicatieproxy, de actieve gebruikersprofielversie, en een 14-daagse activiteitsserie (captures, overgeslagen captures, profiel-/compaction-injecties en op message gebucketteerde fouten) uit de gestructureerde pluginlogs in `~/.opencode-mem/`. Alleen-lezen — `GET /api/v2/stats` — en degradeert per sectie als een database ontbreekt, zodat rapportage tijdens incidenten doorgaat.
 
 ### Intelligente promptgebaseerde geheugenextractie
 
@@ -292,8 +272,7 @@ Deze instellingen staan onder de `chatMessage`-sleutel in `~/.config/opencode/op
 | Optie                                                  | Standaard        | Wat het doet                                                                                                                                                                                                                                                                                                                    |
 | ------------------------------------------------------ | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `enabled`                                              | `true`           | Leg geschreven gebruikersprompts vast en injecteer geheugencontext.                                                                                                                                                                                                                                                             |
-| `injectOn`                                             | `"first"`        | Bij `recall: "recent"`: injecteer bij het eerste gebruikersbericht, of bij `"always"` elke geschreven beurt. Met `recall: "relevant"` / `"both"` wordt de context altijd bij elke geschreven beurt ververst (issue #460).                                                                                                       |
-| `recall`                                               | `"relevant"`     | Hoe geïnjecteerde herinneringen worden gekozen: `"relevant"` maakt een embedding van het gebruikersbericht en voert elke beurt een vectorzoekopdracht uit; `"recent"` behoudt de oude lijst van de nieuwste N; `"both"` geeft de voorkeur aan relevante en vult resterende plaatsen aan met recente.                            |
+| `recall`                                               | `"relevant"`     | Hoe geïnjecteerde herinneringen worden gekozen: `"relevant"` embedt het gebruikersbericht en zoekt per beurt; `"both"` vult daarna met Newest-N. Oud `"recent"` mapt naar `"relevant"`. Context wordt bij elke geschreven beurt ververst (issue #460). |
 | `recallScope`                                          | `"default"`      | Bereik voor auto-recall: `"default"` volgt `memory.defaultScope`, of forceer `"project"` / `"all-projects"`. Bij zoeken in alle projecten krijgen treffers uit het huidige project een kleine similarity-boost.                                                                                                                 |
 | `similarityThreshold`                                  | (top-level)      | Optionele ondergrens per injectie; anders wordt de top-level `similarityThreshold` gebruikt.                                                                                                                                                                                                                                    |
 | `maxMemories` / `excludeCurrentSession` / `maxAgeDays` | `3` / `true` / — | Hoeveel herinneringen de geïnjecteerde context bevat, of herinneringen uit de huidige sessie worden uitgesloten, en een optionele leeftijdslimiet in dagen.                                                                                                                                                                     |
@@ -342,7 +321,7 @@ bestaande installaties add-only blijven.
 
 Tip: bij `Xenova/nomic-embed-text-v1` verbetert `embeddingUseTaskPrefixes: true`
 (en eventueel een lagere recall-`similarityThreshold`) vaak de matchkwaliteit voor
-langere herinneringen. Prefixes blijven standaard opt-in.
+langere herinneringen. In 3.0 is de default `true`; na upgrade opnieuw embedden of `embeddingUseTaskPrefixes: false` zetten.
 
 ### Dreaming (optionele geheugenconsolidatie)
 
@@ -375,7 +354,7 @@ Embeddings voeden similarity search voor herinneringen en het gebruikersprofiel.
 | `embeddingPooling`         | Lokale pooling: `"mean"` (standaard), `"cls"`, of `"last_token"`. Unset → klein known-model-preset of `"mean"`                                        |
 | `embeddingQueryPrefix`     | Prefix voor query-task-embeddings. Unset → modelpreset of Nomic wanneer `embeddingUseTaskPrefixes` true is. Expliciete `""` schakelt uit              |
 | `embeddingDocumentPrefix`  | Prefix voor document-task-embeddings (zelfde resolutieregels als `embeddingQueryPrefix`)                                                              |
-| `embeddingUseTaskPrefixes` | Opt-in Nomic `search_query:` / `search_document:`-prefixes wanneer custom/preset-prefixes unset zijn. Standaard `false`                               |
+| `embeddingUseTaskPrefixes` | Opt-in Nomic `search_query:` / `search_document:`-prefixes wanneer custom/preset-prefixes unset zijn. Standaard `true`                               |
 | `embeddingDtype`           | Optionele lokale ONNX-dtype-override (bijv. `"q8"`, `"fp32"`). Indien gezet, doorgegeven aan transformers.js `pipeline({ dtype })`                    |
 | `embeddingIdleTimeoutMs`   | Geef het lokale model vrij na dit aantal inactieve milliseconden (bijv. `600000` voor 10 minuten). `0` (standaard) houdt het geladen zolang het proces draait |
 | `embeddingApiUrl`          | Basis-URL voor een OpenAI-compatibele embeddings-API (geen trailing path voorbij `/v1`)                                                               |
@@ -648,9 +627,9 @@ Handmatige `memoryProvider`-modi:
   "memoryApiKey": "env://STANDARDCOMPUTE_API_KEY",
   ```
   Wanneer deze provider is geselecteerd, worden auto-capture- / profielprompts, modelantwoorden en relevante conversatiecontext verzonden naar `https://api.stdcmpt.com`.
-- `uberllm`: OpenAI-compatibel Chat Completions-preset voor [MartLLM](https://martllm.com). `memoryApiUrl` en `memoryModel` zijn optioneel — ze defaulten naar `https://api.martllm.com/v1` en `deepseek/deepseek-v4-flash`. Als `memoryApiKey` wordt weggelaten, worden `UBERLLM_API_KEY` en daarna `MARTLLM_API_KEY` uit de omgeving gebruikt (maak een key aan via https://martllm.com/signup; API-docs: https://martllm.com/docs/quickstart). Voorbeeld:
+- `martllm`: OpenAI-compatibel Chat Completions-preset voor [MartLLM](https://martllm.com). `memoryApiUrl` en `memoryModel` zijn optioneel — ze defaulten naar `https://api.martllm.com/v1` en `deepseek/deepseek-v4-flash`. Als `memoryApiKey` wordt weggelaten, worden `MARTLLM_API_KEY` uit de omgeving gebruikt (maak een key aan via https://martllm.com/signup; API-docs: https://martllm.com/docs/quickstart). Voorbeeld:
   ```jsonc
-  "memoryProvider": "uberllm",
+  "memoryProvider": "martllm",
   "memoryApiKey": "env://MARTLLM_API_KEY",
   ```
   Wanneer deze provider is geselecteerd, worden auto-capture- / profielprompts, modelantwoorden en relevante conversatiecontext verzonden naar `https://api.martllm.com`.
@@ -702,12 +681,11 @@ Probleemoplossing:
   is capture uit bewijs dat is ontvangen, opgeslagen en door een idle/deleted-event als gereed is gecheckpoint,
   geen reconstructie van ongeziene of eerder verwijderde transcripts. Na dat
   checkpoint wordt de sessie verzegeld tegen late rebinds tot de volgende door de gebruiker geschreven
-  input (V2 `session.inbox.delivered`, V1 user `message.updated`), zodat gebufferde parts
+  input (V2 `session.inbox.delivered`), zodat gebufferde parts
   gereed bewijs niet terug naar niet-gereed kunnen zetten. Een disconnect vóór het terminale
   checkpoint laat het gedeeltelijke bewijs uitgesteld tot een later checkpoint; een herstart
-  gaat er niet van uit dat onvoltooid werk klaar is. V1 gebruikt expliciete parent-ID's van de assistent;
-  V2 bevriest de afgeleverde input bij step-start in plaats van de laatst in de wachtrij geplaatste
-  prompt te raden.
+  gaat er niet van uit dat onvoltooid werk klaar is. Capture bevriest de afgeleverde input bij
+  `session.step.started` in plaats van de laatst in de wachtrij geplaatste prompt te raden.
 - Als de live host `Session.NotFoundError` meldt (of verwijdering/startup-replay geen
   gereed bewijs heeft), logt capture `skipped` / `session_not_found`, geeft zijn claim vrij
   zonder backoff of verbruik van retries, en slaat verdere host-afhankelijke lookups in die
@@ -721,7 +699,7 @@ Probleemoplossing:
 - Als auto-capture meldt dat een provider niet verbonden is, bevestig de providernaam met `opencode providers list` en configureer die provider eerst in opencode.
 - Als een proxy of custom provider platte tekst teruggeeft in plaats van structured/tool-output, kies een ander model/provider of gebruik een van de handmatige providermodi hierboven.
 - Voor modellen die `temperature` weigeren, voeg `"memoryTemperature": false` toe bij handmatige API-configuratie.
-- Voor modellen die geforceerde tool calls weigeren (`tool_choice: "required"`, bijv. sommige thinking-modi), voeg `"forceToolChoice": false` toe bij `openai-chat` / `orcarouter` / `atlas-cloud` / `cheaper-inference` / `api-route` / `runcrate` / `cloudgpu` / `standardcompute` / `uberllm` / `aigrow` / `teamorouter` / `onomeo` / `llmtr`.
+- Voor modellen die geforceerde tool calls weigeren (`tool_choice: "required"`, bijv. sommige thinking-modi), voeg `"forceToolChoice": false` toe bij `openai-chat` / `orcarouter` / `atlas-cloud` / `cheaper-inference` / `api-route` / `runcrate` / `cloudgpu` / `standardcompute` / `martllm` / `aigrow` / `teamorouter` / `onomeo` / `llmtr`.
 - Voor `opencodeProvider` / `opencodeModel` (bijv. DeepSeek V4 thinking) stuurt OpenCode nog steeds geforceerde `tool_choice` voor structured output. opencode-mem schakelt thinking uit op de interne `opencode-mem-structured`-agent (en past dat opnieuw toe in `chat.params` na variant-merge) zodat auto-capture en profiel-leren kunnen voltooien. Je interactieve chatagent blijft ongewijzigd. Als capture nog steeds faalt met een thinking/`tool_choice`-fout, kies een non-thinking model voor `opencodeModel` of configureer een complete handmatige fallback (`memoryModel` + `memoryApiUrl`).
 - **`opencode-claude-auth` / Claude Code:** auto-capture gebruikt OpenCode met je geauthenticeerde `anthropic`-provider. Geforceerde `format: json_schema` loopt vaak vast met Claude-auth, dus opencode-mem gebruikt een auth-behoudend **text-JSON**-pad voor `opencodeProvider: "anthropic"` (geen geforceerde `StructuredOutput`-tools; antwoord wordt met Zod geparsed). Een step-watchdog breekt runaway interne sessies nog steeds af na 2 stappen. Als capture nog steeds faalt, configureer een complete handmatige Anthropic API-key-fallback (`memoryProvider: "anthropic"` + `memoryModel` + `memoryApiUrl` + `memoryApiKey`) — Claude Pro/Max OAuth kan niet buiten OpenCode worden hergebruikt.
 - **Niet-ondersteunde platforms:** Intel Mac (`darwin/x64`) wordt niet ondersteund — `@tursodatabase/database` en vaste `onnxruntime-node`-releases (vastgezet `1.31.1`) leveren geen x64 native binding. Gebruik Apple Silicon, Linux of Windows, of een remote embedding-endpoint via `embeddingApiUrl` + `embeddingApiKey`. MLX wordt niet ondersteund.
@@ -754,10 +732,10 @@ const { user, project } = getTags(process.cwd());
 ```
 
 Tags die deze helpers produceren komen overeen met wat auto-capture schrijft, zodat third-party
-plugins die `POST /api/memories` aanroepen in dezelfde shards belanden die de rest
+plugins die `POST /api/v2/memories` aanroepen in dezelfde shards belanden die de rest
 van het systeem al begrijpt. Handgerolde tags waarvan de substring niet
-`_project_` of `_user_` is, belanden in shadow shards die `/api/stats` en
-`/api/memories` stilzwijgend filteren — deze helpers gebruiken voorkomt die valkuil.
+`_project_` of `_user_` is, belanden in shadow shards die `/api/v2/stats` en
+`/api/v2/memories` stilzwijgend filteren — deze helpers gebruiken voorkomt die valkuil.
 
 ## Ontwikkeling & bijdragen
 

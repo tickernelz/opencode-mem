@@ -38,26 +38,22 @@ async function waitFile(path, timeoutMs = 30_000) {
   if (!existsSync(path)) throw new Error(`worker: handshake file never appeared: ${path}`);
 }
 
-const learningUrl = new URL("../../src/services/user-memory-learning.js", import.meta.url).href;
+const learningUrl = new URL("../../src/profile/user-memory-learning.js", import.meta.url).href;
 const configUrl = new URL("../../src/config.js", import.meta.url).href;
-const tagsUrl = new URL("../../src/services/tags.js", import.meta.url).href;
-const loggerUrl = new URL("../../src/services/logger.js", import.meta.url).href;
+const tagsUrl = new URL("../../src/memory/tags.js", import.meta.url).href;
+const loggerUrl = new URL("../../src/shared/logger.js", import.meta.url).href;
 const promptManagerUrl = new URL(
-  "../../src/services/user-prompt/user-prompt-manager.js",
+  "../../src/profile/user-prompt/user-prompt-manager.js",
   import.meta.url
 ).href;
 const profileManagerUrl = new URL(
-  "../../src/services/user-profile/user-profile-manager.js",
+  "../../src/profile/user-profile/user-profile-manager.js",
   import.meta.url
 ).href;
-const providerLoaderUrl = new URL(
-  "../../src/services/ai/opencode-provider-loader.js",
-  import.meta.url
-).href;
-const llmClientUrl = new URL("../../src/services/ai/profile-llm-client.js", import.meta.url).href;
-const providerFactoryUrl = new URL("../../src/services/ai/ai-provider-factory.js", import.meta.url)
-  .href;
-const providerConfigUrl = new URL("../../src/services/ai/provider-config.js", import.meta.url).href;
+const providerLoaderUrl = new URL("../../src/ai/opencode-provider-loader.js", import.meta.url).href;
+const llmClientUrl = new URL("../../src/ai/profile-llm-client.js", import.meta.url).href;
+const providerFactoryUrl = new URL("../../src/ai/ai-provider-factory.js", import.meta.url).href;
+const providerConfigUrl = new URL("../../src/ai/provider-config.js", import.meta.url).href;
 
 const promptCount = cfg.promptCount ?? 10;
 const prompts = Array.from({ length: promptCount }, (_, i) => ({
@@ -263,7 +259,7 @@ async function collectEvents() {
 try {
   const { performUserProfileLearning } = await import(learningUrl);
   const { tryAcquireProfileLearningLock } =
-    await import("../../src/services/user-profile/learning-lock.js");
+    await import("../../src/profile/user-profile/learning-lock.js");
 
   let error = null;
   try {

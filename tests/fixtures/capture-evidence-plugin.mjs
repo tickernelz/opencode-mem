@@ -10,7 +10,7 @@ const project = join(dir, "project");
 process.env.XDG_CONFIG_HOME = join(dir, "config");
 process.env.HOME = dir;
 process.env.USERPROFILE = dir;
-const { cleanupTursoTestDirectory } = await import("../turso-test-utils.js");
+const { cleanupTursoTestDirectory } = await import("../storage/turso-test-utils.js");
 const { CONFIG } = await import(u("config"));
 Object.assign(CONFIG, {
   storagePath: dir,
@@ -33,20 +33,20 @@ mock.module(u("config"), () => ({ CONFIG, initConfig: () => {}, isConfigured: ()
 const counters = { fetch: 0, summary: 0, persist: 0 };
 const logs = [],
   summaryInputs = [];
-const logger = { ...(await import(u("services/logger"))) };
-mock.module(u("services/logger"), () => ({
+const logger = { ...(await import(u("shared/logger"))) };
+mock.module(u("shared/logger"), () => ({
   ...logger,
   log: (message, data) => logs.push({ message, ...data }),
   safeLog: () => {},
 }));
-mock.module(u("services/language-detector"), () => ({
+mock.module(u("shared/language-detector"), () => ({
   detectLanguage: () => "en",
   getLanguageName: () => "English",
 }));
-mock.module(u("services/tags"), () => ({
+mock.module(u("memory/tags"), () => ({
   getTags: () => ({ project: { tag: "synthetic-project" } }),
 }));
-mock.module(u("services/client"), () => ({
+mock.module(u("memory/client"), () => ({
   memoryClient: {
     warmup: async () => {},
     isReady: async () => true,
@@ -58,7 +58,7 @@ mock.module(u("services/client"), () => ({
     },
   },
 }));
-mock.module(u("services/ai/opencode-provider-loader"), () => ({
+mock.module(u("ai/opencode-provider-loader"), () => ({
   loadOpencodeProvider: async () => ({
     resetHostFetch: () => {},
     setHostFetch: () => {},
@@ -78,15 +78,15 @@ mock.module(u("services/ai/opencode-provider-loader"), () => ({
     },
   }),
 }));
-const { userPromptManager: mgr } = await import(u("services/user-prompt/user-prompt-manager"));
-const { tursoConnectionManager } = await import(u("services/turso/connection-manager"));
+const { userPromptManager: mgr } = await import(u("profile/user-prompt/user-prompt-manager"));
+const { tursoConnectionManager } = await import(u("storage/turso/connection-manager"));
 
-mock.module(u("services/auto-update"), () => ({ startAutoUpdate: () => {} }));
-mock.module(u("services/web-server"), () => ({
+mock.module(u("shared/auto-update"), () => ({ startAutoUpdate: () => {} }));
+mock.module(u("server/web-server"), () => ({
   startWebServer: async () => null,
   WebServer: class {},
 }));
-mock.module(u("services/cleanup-service"), () => ({
+mock.module(u("memory/cleanup-service"), () => ({
   cleanupService: { shouldRunCleanup: async () => false, runCleanup: async () => {} },
 }));
 const armed = [];
@@ -108,8 +108,8 @@ const fire = async () => {
     await t.fn();
   }
 };
-const { OpenCodeMemPlugin } = await import(u("index"));
-const { awaitCaptureDrain } = await import(u("services/auto-capture"));
+const { startMemoryRuntime } = await import(u("index"));
+const { awaitCaptureDrain } = await import(u("capture/auto-capture"));
 let gone = false;
 let hostGets = 0;
 const ctx = {
@@ -129,38 +129,33 @@ const ctx = {
     tui: { showToast: async () => ({}) },
   },
 };
-let plugin = await OpenCodeMemPlugin(ctx);
-const emit = (type, properties) => plugin.event({ event: { type, properties } });
+let runtime = await startMemoryRuntime(ctx);
+const emit = (type, properties) => runtime.handleEvent({ event: { type, properties } });
 const id = await mgr.savePrompt("s", "u", project, "Fix synthetic regression");
 let armedCount,
   savedBefore,
   getsBeforeRestart = 0;
 try {
-  await emit("message.updated", {
-    info: { id: "a", sessionID: "s", role: "assistant", parentID: "u" },
+  await emit("session.inbox.delivered", { sessionID: "s", inboxID: "u" });
+  await emit("session.step.started", { sessionID: "s", assistantMessageID: "a" });
+  await emit("session.text.ended", {
+    sessionID: "s",
+    assistantMessageID: "a",
+    ordinal: 0,
+    text: scenario.fullyPrivate
+      ? "<private>PRIVATE_ONLY</private>"
+      : "Implemented synthetic fix; tests passed",
   });
-  await emit("message.part.updated", {
-    part: {
-      id: "p",
-      sessionID: "s",
-      messageID: "a",
-      type: "text",
-      time: { end: 1 },
-      text: scenario.fullyPrivate
-        ? "<private>PRIVATE_ONLY</private>"
-        : "Implemented synthetic fix; tests passed",
-    },
-  });
-  await emit("session.idle", { sessionID: "s" });
+  await emit("session.execution.succeeded", { sessionID: "s" });
   armedCount = armed.length;
   savedBefore = await mgr.getCaptureEvidence(id, project);
   gone = true;
   if (scenario.restart) {
-    await plugin.dispose();
+    await runtime.dispose();
     await tursoConnectionManager.closeAll();
     mgr.reset();
     getsBeforeRestart = hostGets;
-    plugin = await OpenCodeMemPlugin(ctx);
+    runtime = await startMemoryRuntime(ctx);
     // Startup recovery is intentionally fire-and-forget. Wait for its durable
     // completion rather than bypassing it by calling performAutoCapture.
     for (let i = 0; i < 100 && counters.persist === 0; i++)
@@ -183,7 +178,7 @@ try {
       })
   );
 } finally {
-  await plugin.dispose();
+  await runtime.dispose();
   await tursoConnectionManager.closeAll();
   await cleanupTursoTestDirectory(dir);
 }

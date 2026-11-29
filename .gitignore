@@ -42,3 +42,8 @@ openspec
 .opencode
 .omo
 package/
+
+# local runtime / test artifacts (never commit)
+data/
+.profile-learning-coordination.db
+.profile-learning-coordination.db-*

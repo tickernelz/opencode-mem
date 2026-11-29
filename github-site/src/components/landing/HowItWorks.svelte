@@ -58,37 +58,12 @@
       <p>{copy.install.lede}</p>
     </div>
     <div class="install__body">
-      <div class="tabs" role="tablist" aria-label={copy.install.title} data-tabs="install">
-        <button type="button" role="tab" id="tab-v2" aria-controls="panel-v2" aria-selected="true">
-          {copy.install.v2}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          id="tab-v1"
-          aria-controls="panel-v1"
-          aria-selected="false"
-          tabindex="-1"
-        >
-          {copy.install.v1}
-        </button>
-      </div>
-      <div role="tabpanel" id="panel-v2" aria-labelledby="tab-v2">
-        <CodeBlock
-          file={copy.install.v2File}
-          code={copy.install.v2Code}
-          copyLabel={copy.install.copy}
-          copiedLabel={copy.install.copied}
-        />
-      </div>
-      <div role="tabpanel" id="panel-v1" aria-labelledby="tab-v1" hidden>
-        <CodeBlock
-          file={copy.install.v1File}
-          code={copy.install.v1Code}
-          copyLabel={copy.install.copy}
-          copiedLabel={copy.install.copied}
-        />
-      </div>
+      <CodeBlock
+        file={copy.install.file}
+        code={copy.install.code}
+        copyLabel={copy.install.copy}
+        copiedLabel={copy.install.copied}
+      />
       <p class="install__provider">{copy.install.providerLead}</p>
       <CodeBlock
         file={copy.install.providerFile}

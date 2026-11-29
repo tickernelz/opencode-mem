@@ -55,7 +55,7 @@ export function createSkillsStore() {
 
   async function loadSkills() {
     loading = true;
-    const result = await fetchAPI<{ items: SkillItem[] }>("/api/skills");
+    const result = await fetchAPI<{ items: SkillItem[] }>("/api/v2/skills");
     loading = false;
     if (!result.success || !result.data) {
       await toastApiResult(result, { failKey: "toast-skill-load-failed" });
@@ -100,12 +100,12 @@ export function createSkillsStore() {
     };
 
     const result = editingId
-      ? await fetchAPI<SkillItem>(`/api/skills/${encodeURIComponent(editingId)}`, {
+      ? await fetchAPI<SkillItem>(`/api/v2/skills/${encodeURIComponent(editingId)}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body),
         })
-      : await fetchAPI<SkillItem>("/api/skills", {
+      : await fetchAPI<SkillItem>("/api/v2/skills", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -137,7 +137,7 @@ export function createSkillsStore() {
       tone: "danger",
     });
     if (!ok) return;
-    const result = await fetchAPI(`/api/skills/${encodeURIComponent(id)}`, {
+    const result = await fetchAPI(`/api/v2/skills/${encodeURIComponent(id)}`, {
       method: "DELETE",
     });
     await toastApiResult(result, {

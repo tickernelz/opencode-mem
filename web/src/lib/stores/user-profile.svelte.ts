@@ -10,7 +10,7 @@ export function createUserProfile() {
 
   async function loadUserProfile() {
     loadingProfile = true;
-    const result = await fetchAPI<UserProfile>("/api/user-profile");
+    const result = await fetchAPI<UserProfile>("/api/v2/user-profile");
     loadingProfile = false;
     if (result.success && result.data) {
       userProfile = result.data;
@@ -21,7 +21,7 @@ export function createUserProfile() {
 
   async function refreshProfile() {
     toast.info(t("loading-profile"));
-    const result = await fetchAPI("/api/user-profile/refresh", {
+    const result = await fetchAPI("/api/v2/user-profile/refresh", {
       method: "POST",
       body: JSON.stringify({}),
     });

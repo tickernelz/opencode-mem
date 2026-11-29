@@ -12,11 +12,10 @@ const config = {
   injectProfile: true,
   chatMessage: {
     enabled: true,
-    injectOn: "always",
     maxMemories: 3,
     excludeCurrentSession: true,
     filterInjectedPrompts: true,
-    recall: "recent",
+    recall: "relevant",
     recallScope: "default",
   },
   memory: { defaultScope: "project" },
@@ -27,6 +26,7 @@ const config = {
   autoUpdate: { enabled: false },
   opencodeModel: "inherit",
 };
+let latestPromptText = "fixture query";
 const shards = [0, 1].map((index) => ({
   id: index + 1,
   scope: "project",
@@ -40,7 +40,7 @@ mock.module(moduleUrl("config"), () => ({
   isConfigured: () => true,
 }));
 let failedSearchCalls = 0;
-mock.module(moduleUrl("services/embedding"), () => ({
+mock.module(moduleUrl("embedding/embedding"), () => ({
   EmbeddingService: class {},
   embeddingService: {
     isWarmedUp: true,
@@ -52,11 +52,11 @@ mock.module(moduleUrl("services/embedding"), () => ({
     },
   },
 }));
-mock.module(moduleUrl("services/turso/ready"), () => ({
+mock.module(moduleUrl("storage/turso/ready"), () => ({
   ensureTursoReady: async () => {},
   resetTursoReady() {},
 }));
-mock.module(moduleUrl("services/turso/shard-manager"), () => ({
+mock.module(moduleUrl("storage/turso/shard-manager"), () => ({
   tursoShardManager: {
     getAllShards: async (scope, hash) =>
       scope === "project" && hash === projectHash ? shards : [],
@@ -64,42 +64,42 @@ mock.module(moduleUrl("services/turso/shard-manager"), () => ({
     reset() {},
   },
 }));
-mock.module(moduleUrl("services/tags"), () => ({
+mock.module(moduleUrl("memory/tags"), () => ({
   getTags: () => ({
     project: { tag: projectTag },
     user: { userEmail: "fixture-user" },
   }),
 }));
-mock.module(moduleUrl("services/user-profile/profile-context"), () => ({
+mock.module(moduleUrl("profile/user-profile/profile-context"), () => ({
   getUserProfileContext: async () => "Synthetic profile preference",
 }));
-mock.module(moduleUrl("services/user-prompt/user-prompt-manager"), () => ({
+mock.module(moduleUrl("profile/user-prompt/user-prompt-manager"), () => ({
   userPromptManager: {
     savePrompt: async () => {},
     setPromptModel: async () => {},
-    getLatestPromptTextForSession: async () => "fixture query",
+    getLatestPromptTextForSession: async () => latestPromptText,
     reset() {},
   },
 }));
-mock.module(moduleUrl("services/logger"), () => ({
+mock.module(moduleUrl("shared/logger"), () => ({
   log() {},
   safeLog() {},
   serializeError: (error) => ({ error: String(error) }),
 }));
-mock.module(moduleUrl("services/web-server"), () => ({
+mock.module(moduleUrl("server/web-server"), () => ({
   startWebServer: async () => null,
   WebServer: class {},
 }));
-mock.module(moduleUrl("services/auto-update"), () => ({ startAutoUpdate() {} }));
+mock.module(moduleUrl("shared/auto-update"), () => ({ startAutoUpdate() {} }));
 globalThis.fetch = () => {
   throw new Error("Network access is not allowed in this fixture");
 };
 
-// Exercise the real client, native Turso queries, schema, formatter, and plugin.
+// Exercise the real client, native Turso queries, schema, formatter, and memory runtime.
 // Only host services, provider calls, and shard discovery are replaced.
-const { tursoConnectionManager } = await import(moduleUrl("services/turso/connection-manager"));
+const { tursoConnectionManager } = await import(moduleUrl("storage/turso/connection-manager"));
 const { applySchemaMigrations, memoryShardMigrations } = await import(
-  moduleUrl("services/turso/schema-migrations")
+  moduleUrl("storage/turso/schema-migrations")
 );
 const databases = [];
 const readSizes = [];
@@ -145,9 +145,9 @@ async function clear() {
 }
 for (let i = 0; i < 3; i++) await add("excluded-" + i, i, sessionID);
 for (let i = 0; i < 3; i++) await add("eligible-" + i, 100 + i, "earlier-session");
-const { OpenCodeMemPlugin } = await import(moduleUrl("index"));
-const { memoryClient } = await import(moduleUrl("services/client"));
-const plugin = await OpenCodeMemPlugin({
+const { startMemoryRuntime } = await import(moduleUrl("index"));
+const { memoryClient } = await import(moduleUrl("memory/client"));
+const runtime = await startMemoryRuntime({
   directory: "/fixture-project",
   client: {
     provider: { list: async () => ({ data: { connected: [] } }) },
@@ -159,42 +159,36 @@ const plugin = await OpenCodeMemPlugin({
 });
 const ids = (text) =>
   Array.from(text.matchAll(/<memory\b[^>]*\bid="([^"]+)"/g), (match) => match[1]);
-const loaded = await plugin.memoryContext.load(sessionID);
+const loaded = await runtime.memoryContext.load(sessionID);
 const message = {
   message: { id: "fixture-message" },
   parts: [{ type: "text", text: "A real user request" }],
 };
-await plugin["chat.message"]({ sessionID }, message);
+await runtime.memoryContext.capturePrompt({ sessionID }, message);
+const captured = await runtime.memoryContext.load(sessionID);
 const result = {
   loaded: ids(loaded),
-  v1: ids(
-    message.parts
-      .filter((part) => part.synthetic)
-      .map((part) => part.text)
-      .join("\n")
-  ),
+  captured: ids(captured),
   readSizes: [...readSizes],
 };
-// The real V1 injection and V2 shared loader must both recover via the real
-// client/database recent path when semantic retrieval is unavailable.
+// capturePrompt then load must recover via the real client/database recent
+// path when semantic retrieval is unavailable.
 const originalSearch = memoryClient.searchMemories;
-config.chatMessage.recall = "relevant";
-result.failedRecallLoaded = await plugin.memoryContext.load(sessionID);
+failedSearchCalls = 0;
+result.failedRecallLoaded = await runtime.memoryContext.load(sessionID);
 const failureMessage = {
   message: { id: "fixture-failure-message" },
   parts: [{ type: "text", text: "A fresh real user request" }],
 };
-await plugin["chat.message"]({ sessionID }, failureMessage);
-result.failedRecallV1 = failureMessage.parts
-  .filter((part) => part.synthetic)
-  .map((part) => part.text)
-  .join("\n");
+await runtime.memoryContext.capturePrompt({ sessionID }, failureMessage);
+result.failedRecallCaptured = await runtime.memoryContext.load(sessionID);
 result.failedRecallSearchCalls = failedSearchCalls;
-config.chatMessage.recall = "recent";
+// Force newest-N listing fallback (no query) for eligibility/list assertions.
+latestPromptText = null;
 memoryClient.searchMemories = originalSearch;
 result.ordinaryList = (await memoryClient.listMemories(projectTag, 3)).memories.map((m) => m.id);
 config.chatMessage.excludeCurrentSession = false;
-result.unfiltered = ids(await plugin.memoryContext.load(sessionID));
+result.unfiltered = ids(await runtime.memoryContext.load(sessionID));
 config.chatMessage.excludeCurrentSession = true;
 
 // Eligibility must precede both per-shard limits and the merged result limit.
@@ -207,15 +201,15 @@ await add("eligible-a", 100, undefined);
 await add("eligible-b", 300, "older-session");
 await add("eligible-c", 200, undefined, 1);
 await add("eligible-d", 400, undefined, 1);
-result.multishard = ids(await plugin.memoryContext.load(sessionID));
+result.multishard = ids(await runtime.memoryContext.load(sessionID));
 result.multishardReadSizes = [...readSizes];
-config.chatMessage.recall = "relevant";
+latestPromptText = "fixture query";
 memoryClient.searchMemories = async () => {
   throw new Error("synthetic semantic transport outage");
 };
-result.thrownRecallEligible = ids(await plugin.memoryContext.load(sessionID));
-result.thrownRecallOtherSession = ids(await plugin.memoryContext.load("different-session"));
-config.chatMessage.recall = "recent";
+result.thrownRecallEligible = ids(await runtime.memoryContext.load(sessionID));
+result.thrownRecallOtherSession = ids(await runtime.memoryContext.load("different-session"));
+latestPromptText = null;
 memoryClient.searchMemories = originalSearch;
 
 // Preserve the strict age cutoff, even when an older pinned row is ahead of it.
@@ -223,15 +217,15 @@ await clear();
 await add("too-old-pinned", 86400001, undefined, 0, { pinned: true });
 await add("cutoff", 86400000);
 await add("recent", 100);
-result.ageFiltered = ids(await plugin.memoryContext.load(sessionID));
+result.ageFiltered = ids(await runtime.memoryContext.load(sessionID));
 config.chatMessage.maxAgeDays = 0;
-result.ageDisabled = ids(await plugin.memoryContext.load(sessionID));
+result.ageDisabled = ids(await runtime.memoryContext.load(sessionID));
 
 // Preserve per-shard pinned candidate selection and merged recency ordering.
 await clear();
 await add("pinned", 1000, undefined, 0, { pinned: true });
 for (let i = 0; i < 4; i++) await add("recent-" + i, i);
-result.pinned = ids(await plugin.memoryContext.load(sessionID));
+result.pinned = ids(await runtime.memoryContext.load(sessionID));
 
 // Across shards, pins must survive the merged limit (not only per-shard ORDER BY).
 await clear();
@@ -239,9 +233,9 @@ await add("cross-pinned", 5000, undefined, 0, { pinned: true });
 await add("shard0-recent", 40, undefined, 0);
 await add("shard1-newer", 10, undefined, 1);
 await add("shard1-newest", 0, undefined, 1);
-result.crossPinned = ids(await plugin.memoryContext.load(sessionID));
+result.crossPinned = ids(await runtime.memoryContext.load(sessionID));
 
-// Session exclusion prefers session_id, then metadata.sessionID for legacy rows.
+// Session exclusion uses indexed session_id only (no metadata.sessionID fallback).
 await clear();
 await add("legacy-current", 0, sessionID, 0, { legacy: true });
 await add("malformed", 10, undefined, 0, { metadata: "not-json" });
@@ -251,19 +245,19 @@ await add("session-column-only", 25, undefined, 0, {
   sessionColumn: sessionID,
 });
 await add("different-session", 30, sessionID + "-suffix");
-result.metadata = ids(await plugin.memoryContext.load(sessionID));
+result.metadata = ids(await runtime.memoryContext.load(sessionID));
 
 await clear();
 await add("current", 0, sessionID);
 await add("only-eligible", 100);
-result.fewer = ids(await plugin.memoryContext.load(sessionID));
+result.fewer = ids(await runtime.memoryContext.load(sessionID));
 config.chatMessage.maxMemories = 0;
-result.zero = await plugin.memoryContext.load(sessionID);
+result.zero = await runtime.memoryContext.load(sessionID);
 config.chatMessage.maxMemories = 3;
 await clear();
 await add("current", 0, sessionID);
-result.none = await plugin.memoryContext.load(sessionID);
+result.none = await runtime.memoryContext.load(sessionID);
 Date.now = realNow;
-await plugin.dispose();
+await runtime.dispose();
 await tursoConnectionManager.closeAll();
 console.log(JSON.stringify(result));

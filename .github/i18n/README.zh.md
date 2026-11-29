@@ -60,29 +60,19 @@ opencode-mem **不**需要 GPU。本地嵌入通过 `@huggingface/transformers` 
 
 ### 从旧版 SQLite 分片升级
 
-启动时会恢复中断的重新嵌入交换、将 libSQL DiskANN 索引转换为当前 Turso 引擎，然后验证或升级旧版分片 schema。即使存储已有完成的旧版迁移标记，引擎转换仍会运行，并在不重新嵌入的情况下保留已存储向量。每个转换后的数据库会备份为 `<database>.pre-tursodb-<timestamp>.bak`。
+**opencode-mem 3.0 不会迁移或检测旧版 libSQL/DiskANN 存储。** 升级到 3.x 之前，请先用**最新 2.x** 对现有 `storagePath` 启动一次，以便在那里完成引擎转换与分片迁移。全新的 3.x 存储以及已迁移的 Turso 存储无需升级步骤；启动时仅恢复中断的重新嵌入交换、加密迁移与分片路径交换。
+
+完整 2.x→3.0 清单：[docs/MIGRATION-3.0.md](../../docs/MIGRATION-3.0.md)。
 
 在 macOS 与 Linux 上，多个 OpenCode 会话可通过 Turso 的实验性 `multiprocess_wal` 共享同一 `storagePath`（每个进程必须使用相同模式 — 升级后请重启所有会话）。在 Windows 上引擎会拒绝该标志，因此同一时间只能有一个 OpenCode 会话拥有记忆数据库。
 
 `tursoMultiprocessWal: false` 改为单所有者模式打开：其他进程会以 `database is locked` 失败，而不是共享存储。若非插件工具会触碰相同文件，这更安全——因为_正在写入_的外部 SQLite 进程会使 Turso 的 WAL 索引过期，随后本进程的下一次写入会静默丢失。`tursoAutoHeal`（默认 `true`）在因过期 WAL 索引导致打开失败时，会在验证主数据库副本后，将存储的 `-shm`/`-tshm` 索引旁路文件移到 `storagePath/recovery/<db>-<timestamp>/` 并重试一次。非空 `-wal` 永不移动，因此已提交但未检查点的事务得以保留；仅删除缺失或 0 字节的 `-wal`。并发会话通过 `storagePath/recovery/<db>.lock` 串行化修复。
 
-升级后首次启动时，opencode-mem 会自动将现有记忆分片数据库迁移为原生 Turso/libSQL 向量格式：
-
-- 每个分片在重写前备份为 `<shard>.db.legacy.bak`
-- 进度按分片记录在 `<shard>.db.turso-migrate.json`
-- 仅在所有分片验证成功后才写入全局标记 `.turso-migrated`
-- 普通插入与删除不会使已完成的分片迁移失效；启动时仍会检查向量可读且与已存维度匹配
-- 迁移期间请勿对同一 `storagePath` 运行多个 OpenCode 实例；锁文件（`.turso-migrate.lock`）可防止并发迁移
-- 手动维度迁移使用 `.turso-operation.lock`；在迁移完成前，其他插件进程会拒绝新的记忆写入
-- 若 30 分钟内没有进度时间戳更新（若无时间戳则看文件修改时间），锁会过期，即使持有进程仍在运行。该租约使用挂钟时间：向前拨钟超过 30 分钟可能使进行中的操作过早过期；向后拨钟或未来日期的锁可能延长空闲锁寿命。锁带有唯一获取 id，过期清理只删除其检查过的那个文件。迁移过程会发送心跳，一旦发现所有权丢失即中止。过期锁清理会写入日志以便诊断。
-
-若迁移被中断，下次启动会自动从备份恢复。
-
-若分片变得不兼容（例如更改 `embeddingDimensions` 之后），写入会被阻止，且原始数据库保持不变。请使用 Web UI 的重新嵌入迁移来构建并验证替换项，然后再交换到位。先前的分片仍可作为 `<shard>.db.pre-reembed-<pid>-<timestamp>.bak` 使用。
+若分片变得不兼容（例如更改 `embeddingDimensions` 之后），写入会被阻止，且原始数据库保持不变。请使用 Web UI 的重新嵌入迁移来构建并验证替换项，然后再交换到位。先前的分片仍可作为 `<shard>.db.pre-reembed-<pid>-<timestamp>.bak` 使用。手动维度迁移使用 `.turso-operation.lock`；在迁移完成前，其他插件进程会拒绝新的记忆写入。
 
 ## Schema 迁移
 
-本地 Turso 分片与辅助数据库（`metadata.db`、`user-prompts.db`、`user-profiles.db`、`ai-sessions.db`）通过 `src/services/turso/schema-migrations.ts` 中按序的 `PRAGMA user_version` 迁移进行升级。迁移是幂等的：启动插件时仅应用待处理的版本。
+本地 Turso 分片与辅助数据库（`metadata.db`、`user-prompts.db`、`user-profiles.db`、`ai-sessions.db`）通过 `src/storage/turso/schema-migrations.ts` 中按序的 `PRAGMA user_version` 迁移进行升级。迁移是幂等的：启动插件时仅应用待处理的版本。
 
 ## 快速开始
 
@@ -101,24 +91,13 @@ OpenCode 也会自动加载该包的 `./tui` 配套组件，以便
 请在该 CLI 的插件列表中注册 `opencode-mem/tui`（例如
 `cli.json`），以便配套组件可以订阅 toast RPC 事件。
 
-对于 OpenCode v1，将默认入口点添加到配置
-`~/.config/opencode/opencode.json`：
-
-```jsonc
-{
-  "plugin": ["opencode-mem@latest"],
-}
-```
-
 使用 `@latest`（或 semver 范围）且 `opencode-mem.jsonc` 中 `autoUpdate: true`（默认）时，当有更新的 npm 发布可用时，插件会清除 OpenCode 的缓存安装并提示你重启。像 `opencode-mem@2.26.0` 这样的固定版本永远不会自动更新。
 
 ### OpenCode v2 上的自动记忆上下文
 
 v2 插件通过模型的系统上下文提供自动记忆上下文。
 这些块不会添加到已编写的用户提示中，也不会存储在聊天记录中。
-使用 `chatMessage.injectOn: "first"`（默认）时，会话的初始上下文会
-跨用户轮次与模型步骤保留。使用 `"always"` 时，它会在每次
-已编写的用户轮次上刷新。
+自动记忆上下文会在每次已编写的用户轮次刷新，使召回与当前提示对齐（`recall: "relevant"` / `"both"`，issue #460）。
 
 在主机或插件重启后，已恢复的会话会在其
 下一次模型请求时从当前记忆存储重建上下文，即使没有新的用户提示到达。
@@ -192,11 +171,11 @@ v2 插件通过模型的系统上下文提供自动记忆上下文。
 - 保存在插件存储路径下的 `skills.db`（不是记忆向量）。
 - 在 OpenCode **V2** 上，插件通过 `ctx.skill.transform` 注册已启用的 skills，以便代理用原生 `skill` 工具加载。
 - 供其他 OpenCode 实例使用的可选 HTTP 目录：`"skills": ["http://127.0.0.1:4747/skills/"]`（提供 `/skills/index.json` 与 `/skills/<id>/<id>.md` — 与 UI 路径分开）。
-- REST：`GET/POST /api/skills`，`GET/PUT/DELETE /api/skills/:id`。
+- REST：`GET/POST /api/v2/skills`，`GET/PUT/DELETE /api/v2/skills/:id`。
 
 ### 健康统计
 
-Web UI 的 **Stats** 选项卡（`/stats`）一眼展示记忆系统健康状况：按范围合计、带过期/缺失分片警告与同标签重复代理的每分片记忆计数、当前用户画像版本，以及从 `~/.opencode-mem/` 中插件结构化日志解析出的 14 天活动序列（捕获、跳过的捕获、画像/压缩注入，以及按消息分桶的错误）。只读 — `GET /api/stats` — 若某数据库不可用则按区块降级，以便在事故期间仍能继续报告。
+Web UI 的 **Stats** 选项卡（`/stats`）一眼展示记忆系统健康状况：按范围合计、带过期/缺失分片警告与同标签重复代理的每分片记忆计数、当前用户画像版本，以及从 `~/.opencode-mem/` 中插件结构化日志解析出的 14 天活动序列（捕获、跳过的捕获、画像/压缩注入，以及按消息分桶的错误）。只读 — `GET /api/v2/stats` — 若某数据库不可用则按区块降级，以便在事故期间仍能继续报告。
 
 ### 基于提示的智能记忆提取
 
@@ -292,8 +271,7 @@ memory({ mode: "import", inputPath: "./memories.json" });
 | 选项                                                   | 默认值           | 作用                                                                                                                                                                                            |
 | ------------------------------------------------------ | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `enabled`                                              | `true`           | 捕获已编写的用户提示并注入记忆上下文。                                                                                                                                                          |
-| `injectOn`                                             | `"first"`        | 对于 `recall: "recent"`，在第一条用户消息上注入，或使用 `"always"` 在每次已编写轮次上注入。使用 `recall: "relevant"` / `"both"` 时，上下文总是在每次已编写轮次刷新（issue #460）。             |
-| `recall`                                               | `"relevant"`     | 注入记忆的选择方式：`"relevant"` 在每轮嵌入用户消息并执行向量搜索；`"recent"` 保留旧版的最新 N 条列表；`"both"` 优先选择相关记忆，再用最近记忆填充剩余名额。                                     |
+| `recall`                                               | `"relevant"`     | 注入记忆的选择方式：`"relevant"` 在每轮嵌入用户消息并执行向量搜索；`"both"` 优先相关再用 Newest-N 填充。旧的 `"recent"` 映射为 `"relevant"`。上下文总是在每次已编写轮次刷新（issue #460）。 |
 | `recallScope`                                          | `"default"`      | 自动召回的范围：`"default"` 遵循 `memory.defaultScope`，也可强制使用 `"project"` / `"all-projects"`。搜索所有项目时，来自当前项目的结果会获得少量相似度加成。                                    |
 | `similarityThreshold`                                  | （顶层）         | 可选的注入专用下限；否则使用顶层的 `similarityThreshold`。                                                                                                                                      |
 | `maxMemories` / `excludeCurrentSession` / `maxAgeDays` | `3` / `true` / — | 注入上下文保留多少条记忆、是否排除当前会话中捕获的记忆，以及可选的天数年龄截止。                                                                                                                |
@@ -325,11 +303,11 @@ memory({ mode: "import", inputPath: "./memories.json" });
 "updateOnCaptureMaxCandidates": 5,
 ```
 
-提示：对 `Xenova/nomic-embed-text-v1`，启用 `embeddingUseTaskPrefixes: true`（并可视情况降低召回 `similarityThreshold`）通常能改善较长记忆的匹配质量。前缀默认仍为可选。
+提示：对 `Xenova/nomic-embed-text-v1`，启用 `embeddingUseTaskPrefixes: true`（并可视情况降低召回 `similarityThreshold`）通常能改善较长记忆的匹配质量。3.0 默认 `true`；升级后请重新嵌入，或设置 `embeddingUseTaskPrefixes: false`。
 
 ### Dreaming（可选记忆整合）
 
-可选后台流程，通过 `dreaming.relatedThreshold`（默认 `0.75`，独立于 `deduplicationSimilarityThreshold`）查找**相关**记忆，并由配置的 `opencodeProvider` / `opencodeModel` 执行 `merge` / `update` / `supersede` / `keep` / `flag`（矛盾标记），将过时条目软删除到可恢复回收站。已固定记忆不会被改动。设置 `dreaming.crossProject: true`（或 `memory.defaultScope: "all-projects"`）可跨项目标签分组；用户范围保持分离。在 `opencode-mem.jsonc` 的 `dreaming` 下配置（`enabled` 默认 `false`）。Web UI 提供 **Trash** 与 **Dream**。软删除行在常规清理时于 `dreaming.trashRetentionDays` 后硬清除。
+可选后台流程，通过 `dreaming.relatedThreshold`（默认 `0.75`，独立于 `deduplicationSimilarityThreshold`）查找**相关**记忆，并由配置的 `opencodeProvider` / `opencodeModel` 执行 `merge` / `update` / `supersede` / `keep` / `flag`（矛盾标记），将过时条目软删除到可恢复回收站。已固定记忆不会被改动。设置 `dreaming.crossProject: true`（或 `memory.defaultScope: "all-projects"`）可跨项目标签分组；用户范围保持分离。在 `opencode-mem.jsonc` 的 `dreaming` 下配置（`enabled` 默认 `true`）。Web UI 提供 **Trash** 与 **Dream**。软删除行在常规清理时于 `dreaming.trashRetentionDays` 后硬清除。
 
 ### 选择 / 配置嵌入模型
 
@@ -348,7 +326,7 @@ memory({ mode: "import", inputPath: "./memories.json" });
 | `embeddingPooling`         | 本地池化：`"mean"`（默认）、`"cls"` 或 `"last_token"`。未设置 → 小型已知模型预设或 `"mean"`                 |
 | `embeddingQueryPrefix`     | 查询任务嵌入的前缀。未设置 → 模型预设，或在 `embeddingUseTaskPrefixes` 为 true 时使用 Nomic。显式 `""` 禁用 |
 | `embeddingDocumentPrefix`  | 文档任务嵌入的前缀（与 `embeddingQueryPrefix` 相同的解析规则）                                              |
-| `embeddingUseTaskPrefixes` | 当自定义/预设前缀未设置时，可选启用 Nomic 的 `search_query:` / `search_document:` 前缀。默认 `false`        |
+| `embeddingUseTaskPrefixes` | 当自定义/预设前缀未设置时，可选启用 Nomic 的 `search_query:` / `search_document:` 前缀。默认 `true`        |
 | `embeddingDtype`           | 可选的本地 ONNX dtype 覆盖（例如 `"q8"`、`"fp32"`）。设置后会传给 transformers.js 的 `pipeline({ dtype })`  |
 | `embeddingIdleTimeoutMs`   | 空闲达到该毫秒数后释放本地模型（例如 `600000` 表示 10 分钟）。`0`（默认）在进程生命周期内保持加载          |
 | `embeddingApiUrl`          | OpenAI 兼容嵌入 API 的基础 URL（末尾路径不超过 `/v1`）                                                      |
@@ -617,9 +595,9 @@ memory({ mode: "import", inputPath: "./memories.json" });
   "memoryApiKey": "env://STANDARDCOMPUTE_API_KEY",
   ```
   选择此提供商时，自动捕获 / 画像提示、模型响应与相关对话上下文会传输到 `https://api.stdcmpt.com`。
-- `uberllm`：面向 [MartLLM](https://martllm.com) 的 OpenAI 兼容 Chat Completions 预设。`memoryApiUrl` 与 `memoryModel` 可选 — 它们默认为 `https://api.martllm.com/v1` 与 `deepseek/deepseek-v4-flash`。若省略 `memoryApiKey`，则依次使用环境中的 `UBERLLM_API_KEY`、`MARTLLM_API_KEY`（在 https://martllm.com/signup 创建密钥；API 文档：https://martllm.com/docs/quickstart）。示例：
+- `martllm`：面向 [MartLLM](https://martllm.com) 的 OpenAI 兼容 Chat Completions 预设。`memoryApiUrl` 与 `memoryModel` 可选 — 它们默认为 `https://api.martllm.com/v1` 与 `deepseek/deepseek-v4-flash`。若省略 `memoryApiKey`，则依次使用环境中的 `MARTLLM_API_KEY`（在 https://martllm.com/signup 创建密钥；API 文档：https://martllm.com/docs/quickstart）。示例：
   ```jsonc
-  "memoryProvider": "uberllm",
+  "memoryProvider": "martllm",
   "memoryApiKey": "env://MARTLLM_API_KEY",
   ```
   选择此提供商时，自动捕获 / 画像提示、模型响应与相关对话上下文会传输到 `https://api.martllm.com`。
@@ -653,13 +631,13 @@ memory({ mode: "import", inputPath: "./memories.json" });
 - 自动捕获失败不会阻止手动 `memory` 工具使用。
 - 自动捕获会在延迟摘要运行之前，保留来自已投递 V1/V2 事件的有界最终助手文本与终态工具结果。正常的空闲捕获仍优先使用实时主机记录；当会话已不存在时（删除或启动重放），已就绪的待处理证据作为回退。恢复范围限定于同一项目，并使用正常的捕获提供商与认领队列。它不会仅凭请求推断已完成的工作。删除 OpenCode 会话**不会**删除这些待处理记忆证据或已捕获的记忆。
 - 待处理证据在持久化前会进行私有标签脱敏（包括跨越同一助手消息内多个最终文本部分的标签）；推理内容、附件、原始提供商元数据、流式增量与工具参数均被排除。限制为每部分 16 KiB、每个提示 16 个部分、全局 256 个部分（文本最多 4 MiB），以及每次捕获 64 KiB。截断会被标记；超出预算时淘汰最旧的部分。证据在 24 小时后过期，并在后续存储访问时清理。当捕获完成/跳过，或其提示被现有删除/保留路径移除时，证据会被清除。这些是逻辑保留限制，而非对 SQLite/WAL 备份的安全擦除。
-- V2 事件是易失流：断开/错过的事件、无法解析的提示关联，以及因过期/淘汰而丢失的证据均无法恢复。所保证的是基于已接收、已保存并由空闲/删除事件检查点标记为就绪的证据进行捕获，而非重建未见过或先前已删除的记录。在该检查点之后，会话会被封存以防止迟到的重新绑定，直至下一次用户撰写的输入（V2 `session.inbox.delivered`、V1 用户 `message.updated`），因此缓冲的部分无法将就绪证据翻转回未就绪。在终态检查点之前断开连接会使部分证据延迟到之后的检查点；重启不会假定未完成的工作已完成。V1 使用显式的助手父 ID；V2 在步骤开始时冻结已投递的输入，而非猜测最新排队的提示。
+- V2 事件是易失流：断开/错过的事件、无法解析的提示关联，以及因过期/淘汰而丢失的证据均无法恢复。所保证的是基于已接收、已保存并由空闲/删除事件检查点标记为就绪的证据进行捕获，而非重建未见过或先前已删除的记录。在该检查点之后，会话会被封存以防止迟到的重新绑定，直至下一次用户撰写的输入（V2 `session.inbox.delivered`），因此缓冲的部分无法将就绪证据翻转回未就绪。在终态检查点之前断开连接会使部分证据延迟到之后的检查点；重启不会假定未完成的工作已完成。捕获在 `session.step.started` 时冻结已投递的输入，而非猜测最新排队的提示。
 - 若实时主机报告 `Session.NotFoundError`（或删除/启动重放没有就绪证据），捕获会记录 `skipped` / `session_not_found`，释放其认领而不退避或消耗重试次数，并跳过该批次中后续依赖主机的查找。之后带有已就绪保存证据的提示仍会继续。之后独立的空闲事件可能会重试。已耗尽重试的提示不会被复活。其他失败保留其现有的重试行为。
 - 自动捕获新增使用稳定的按项目/提示 ID，因此顺序的崩溃/重启重放会复用先前的记忆（包括软删除的记录），而不是插入或复活它。这并不声称对可选的语义更新/取代操作或所有多进程崩溃交错提供分布式恰好一次语义。
 - 若自动捕获报告提供商未连接，请用 `opencode providers list` 确认提供商名称，并先在 opencode 中配置该提供商。
 - 若代理或自定义提供商返回纯文本而非结构化/工具输出，请选择另一模型/提供商，或使用上方手动提供商模式之一。
 - 对于拒绝 `temperature` 的模型，在使用手动 API 配置时添加 `"memoryTemperature": false`。
-- 对于拒绝强制工具调用（`tool_choice: "required"`，例如某些思考模式）的模型，在使用 `openai-chat` / `orcarouter` / `atlas-cloud` / `cheaper-inference` / `api-route` / `runcrate` / `cloudgpu` / `standardcompute` / `uberllm` / `aigrow` / `teamorouter` / `onomeo` / `llmtr` 时添加 `"forceToolChoice": false`。
+- 对于拒绝强制工具调用（`tool_choice: "required"`，例如某些思考模式）的模型，在使用 `openai-chat` / `orcarouter` / `atlas-cloud` / `cheaper-inference` / `api-route` / `runcrate` / `cloudgpu` / `standardcompute` / `martllm` / `aigrow` / `teamorouter` / `onomeo` / `llmtr` 时添加 `"forceToolChoice": false`。
 - 对于 `opencodeProvider` / `opencodeModel`（例如 DeepSeek V4 thinking），OpenCode 仍会为结构化输出发送强制的 `tool_choice`。opencode-mem 在内部 `opencode-mem-structured` 代理上禁用思考（并在变体合并后在 `chat.params` 中重新应用），以便自动捕获与画像学习可以完成。你的交互式聊天代理不变。若捕获仍因 thinking/`tool_choice` 错误失败，请为 `opencodeModel` 选择非思考模型，或配置完整的手动回退（`memoryModel` + `memoryApiUrl`）。
 - **`opencode-claude-auth` / Claude Code：** 自动捕获使用带有你已认证 `anthropic` 提供商的 OpenCode。强制的 `format: json_schema` 常与 Claude-auth 循环，因此 opencode-mem 对 `opencodeProvider: "anthropic"` 使用保留认证的 **text-JSON** 路径（无强制 `StructuredOutput` 工具；用 Zod 解析回复）。步骤看门狗仍会在 2 步后中止失控的内部会话。若捕获仍失败，请配置完整的手动 Anthropic API 密钥回退（`memoryProvider: "anthropic"` + `memoryModel` + `memoryApiUrl` + `memoryApiKey`）— Claude Pro/Max OAuth 无法在 OpenCode 外重用。
 - **不支持的平台：** 不支持 Intel Mac（`darwin/x64`） — `@tursodatabase/database` 与固定版本的 `onnxruntime-node` 发行版（固定 `1.31.1`）不提供 x64 原生绑定。请使用 Apple Silicon、Linux 或 Windows，或通过 `embeddingApiUrl` + `embeddingApiKey` 使用远程嵌入端点。不支持 MLX。
@@ -690,10 +668,10 @@ const userTag = getUserTagInfo().tag;
 const { user, project } = getTags(process.cwd());
 ```
 
-这些辅助函数产生的标签与自动捕获写入的匹配，因此调用 `POST /api/memories` 的第三方
+这些辅助函数产生的标签与自动捕获写入的匹配，因此调用 `POST /api/v2/memories` 的第三方
 插件会落入系统其余部分已理解的同一分片。手工制作的标签若子串不是
-`_project_` 或 `_user_`，会落入 `/api/stats` 与
-`/api/memories` 静默过滤掉的影子分片 — 使用这些辅助函数可避免该陷阱。
+`_project_` 或 `_user_`，会落入 `/api/v2/stats` 与
+`/api/v2/memories` 静默过滤掉的影子分片 — 使用这些辅助函数可避免该陷阱。
 
 ## 开发与贡献
 

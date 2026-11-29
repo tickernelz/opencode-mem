@@ -79,7 +79,7 @@
 
   async function mutateItem(body: Record<string, unknown>) {
     saving = true;
-    const result = await fetchAPI("/api/user-profile/item", {
+    const result = await fetchAPI("/api/v2/user-profile/item", {
       method: "PATCH",
       body: JSON.stringify(body),
     });

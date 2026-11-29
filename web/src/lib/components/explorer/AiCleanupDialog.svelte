@@ -154,7 +154,7 @@
       return;
     }
     phase = "loading";
-    const result = await fetchAPI<PendingCleanup>("/api/user-profile/ai-cleanup", {
+    const result = await fetchAPI<PendingCleanup>("/api/v2/user-profile/ai-cleanup", {
       method: "POST",
       body: JSON.stringify({ includeIds: ids, profileVersion: profile?.version }),
       // Covers max userProfileCleanupTimeoutMs (600s) + HTTP idle grace (30s).
@@ -201,7 +201,7 @@
       .map((ri) => pendingCleanup?.changes.removed?.[ri]?.id)
       .filter((id): id is string => !!id);
 
-    const result = await fetchAPI("/api/user-profile/ai-cleanup/apply", {
+    const result = await fetchAPI("/api/v2/user-profile/ai-cleanup/apply", {
       method: "POST",
       body: JSON.stringify({
         profile: pendingCleanup.new,

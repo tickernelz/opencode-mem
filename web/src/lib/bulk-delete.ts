@@ -42,7 +42,7 @@ export async function deleteSelectedMemories(
   const deletedIds: string[] = [];
 
   if (promptIds.length > 0) {
-    const result = await request("/api/prompts/bulk-delete", {
+    const result = await request("/api/v2/prompts/bulk-delete", {
       method: "POST",
       body: JSON.stringify({ ids: promptIds, cascade: true }),
     });
@@ -63,7 +63,7 @@ export async function deleteSelectedMemories(
   }
 
   if (memoryIds.length > 0) {
-    const result = await request("/api/memories/bulk-delete", {
+    const result = await request("/api/v2/memories/bulk-delete", {
       method: "POST",
       body: JSON.stringify({ ids: memoryIds, cascade: true }),
     });

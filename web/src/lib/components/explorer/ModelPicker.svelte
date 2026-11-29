@@ -11,8 +11,6 @@
     idPrefix?: string;
     disabled?: boolean;
     configured?: boolean;
-    /** True when OpenCode or the external memory provider can run tag migration. */
-    readyForMigration?: boolean;
   };
 
   type ModelCatalog = {
@@ -20,7 +18,6 @@
     reason?: string;
     configured: boolean;
     externalConfigured?: boolean;
-    readyForMigration?: boolean;
     providerID: string | null;
     modelID: string | null;
     providers: Array<{
@@ -31,12 +28,7 @@
     }>;
   };
 
-  let {
-    idPrefix = "model",
-    disabled = false,
-    configured = $bindable(false),
-    readyForMigration = $bindable(false),
-  }: Props = $props();
+  let { idPrefix = "model", disabled = false, configured = $bindable(false) }: Props = $props();
 
   const i18n = useI18n();
   let catalog = $state<ModelCatalog | null>(null);
@@ -56,27 +48,22 @@
   });
 
   async function loadCatalog() {
-    const result = await fetchAPI<ModelCatalog>("/api/config/model-provider");
+    const result = await fetchAPI<ModelCatalog>("/api/v2/config/model-provider");
     if (!result.success || !result.data) {
       catalog = {
         available: false,
         reason: result.error ?? "",
         configured: false,
         externalConfigured: false,
-        readyForMigration: false,
         providerID: null,
         modelID: null,
         providers: [],
       };
       configured = false;
-      readyForMigration = false;
       return;
     }
     catalog = result.data;
     configured = result.data.configured;
-    readyForMigration =
-      result.data.readyForMigration ??
-      (result.data.configured || Boolean(result.data.externalConfigured));
     const data = result.data;
     const provider = data.providers.find((entry) => entry.id === data.providerID);
     if (provider) {
@@ -90,7 +77,7 @@
   async function saveModel() {
     savingModel = true;
     const result = await fetchAPI<{ writtenTo: string; requiresReload: boolean }>(
-      "/api/config/model-provider",
+      "/api/v2/config/model-provider",
       {
         method: "PUT",
         body: JSON.stringify({ providerID: selectedProvider, modelID: selectedModel }),
@@ -162,7 +149,7 @@
     </p>
   {/if}
 
-  {#if catalog && !(catalog.readyForMigration ?? catalog.configured)}
+  {#if catalog && !catalog.configured}
     <p class="text-xs text-muted-foreground">{i18n.t("migration-model-required")}</p>
   {/if}
 </div>

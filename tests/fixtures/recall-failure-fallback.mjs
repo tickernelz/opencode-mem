@@ -1,8 +1,8 @@
 import { mock } from "bun:test";
 const moduleUrl = (path) => new URL("../../src/" + path + ".js", import.meta.url).href;
 mock.module(moduleUrl("config"), () => ({ CONFIG: { injectProfile: false } }));
-mock.module(moduleUrl("services/logger"), () => ({ log() {} }));
-mock.module(moduleUrl("services/user-profile/profile-context"), () => ({
+mock.module(moduleUrl("shared/logger"), () => ({ log() {} }));
+mock.module(moduleUrl("profile/user-profile/profile-context"), () => ({
   getUserProfileContext: async () => "",
 }));
 const now = Date.UTC(2026, 10, 2);
@@ -25,7 +25,7 @@ const semantic = {
 };
 let scenario;
 let calls;
-mock.module(moduleUrl("services/client"), () => ({
+mock.module(moduleUrl("memory/client"), () => ({
   memoryClient: {
     listMemories: async (...args) => {
       calls.list.push(args);
@@ -59,8 +59,8 @@ mock.module(moduleUrl("services/client"), () => ({
 globalThis.fetch = () => {
   throw new Error("Network forbidden in fixture");
 };
-const { loadRecallMemories } = await import(moduleUrl("services/memory-recall"));
-const { formatContextForPrompt } = await import(moduleUrl("services/context"));
+const { loadRecallMemories } = await import(moduleUrl("memory/memory-recall"));
+const { formatContextForPrompt } = await import(moduleUrl("memory/context"));
 const defaults = {
   containerTag: "project",
   sessionID: "session",
@@ -86,7 +86,6 @@ const scenarios = {
   fallbackFailed: { search: "failure", list: "failure" },
   fallbackThrown: { search: "failure", list: "throw" },
   bothFallbackThrown: { search: "throw", recall: "both", list: "throw" },
-  recent: { recall: "recent", search: "throw" },
   missingQuery: { queryText: null, search: "throw" },
   bothMissingQuery: { recall: "both", queryText: " ", search: "throw" },
   bothEmpty: { recall: "both", search: "empty" },
@@ -94,7 +93,7 @@ const scenarios = {
   full: { recall: "both", maxMemories: 1 },
   zero: { maxMemories: 0, search: "throw" },
   zeroBoth: { recall: "both", maxMemories: 0, search: "throw" },
-  zeroRecent: { recall: "recent", maxMemories: 0 },
+  zeroListing: { queryText: null, maxMemories: 0 },
   allProjects: { search: "failure", defaultScope: "all-projects" },
   explicitProject: { search: "failure", defaultScope: "all-projects", recallScope: "project" },
   disabledFilters: { search: "failure", excludeCurrentSession: false, maxAgeDays: 0 },

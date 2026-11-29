@@ -43,7 +43,7 @@ export function createMarkdownVaultStore() {
     loading = true;
     error = null;
     try {
-      const result = await fetchAPI<MarkdownVaultStatus>("/api/markdown/status");
+      const result = await fetchAPI<MarkdownVaultStatus>("/api/v2/markdown/status");
       if (result.success && result.data) {
         status = result.data;
       } else {
@@ -75,7 +75,7 @@ export function createMarkdownVaultStore() {
   async function reindex() {
     reindexing = true;
     try {
-      const result = await fetchAPI("/api/markdown/reindex", { method: "POST" });
+      const result = await fetchAPI("/api/v2/markdown/reindex", { method: "POST" });
       await toastApiResult(result, {
         successKey: "markdown-reindex-ok",
         failKey: "markdown-reindex-fail",

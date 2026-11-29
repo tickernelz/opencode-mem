@@ -1,7 +1,7 @@
 {
   "name": "opencode-mem",
-  "version": "2.44.0",
-  "description": "OpenCode plugin that gives coding agents persistent memory using local Turso/libSQL vector search",
+  "version": "3.0.0",
+  "description": "OpenCode plugin that gives coding agents persistent memory using local Turso vector search",
   "type": "module",
   "main": "dist/plugin.js",
   "types": "dist/plugin.d.ts",
@@ -10,21 +10,13 @@
       "import": "./dist/plugin.js",
       "types": "./dist/plugin.d.ts"
     },
-    "./server": {
-      "import": "./dist/plugin.js",
-      "types": "./dist/plugin.d.ts"
-    },
-    "./v2": {
-      "import": "./dist/v2/plugin.js",
-      "types": "./dist/v2/plugin.d.ts"
-    },
     "./tui": {
       "import": "./dist/tui.js",
       "types": "./dist/tui.d.ts"
     },
     "./tags": {
-      "import": "./dist/services/tags.js",
-      "types": "./dist/services/tags.d.ts"
+      "import": "./dist/memory/tags.js",
+      "types": "./dist/memory/tags.d.ts"
     }
   },
   "scripts": {
@@ -64,9 +56,6 @@
     "access": "public"
   },
   "dependencies": {
-    "@libsql/client": "^0.18.0",
-    "@opencode-ai/plugin": "^1.19.6",
-    "@opencode-ai/sdk": "^1.19.6",
     "@opencode/plugin": "^2.4.2",
     "@tursodatabase/database": "^0.8.4",
     "franc-min": "^6.2.0",
@@ -77,7 +66,7 @@
     "@huggingface/transformers": "^4.3.2",
     "onnxruntime-node": "1.31.1"
   },
-  "//": "Local embedding stack is optional (#525): default installs still pull @huggingface/transformers + onnxruntime-node@1.31.1. Remote-only/Docker: prune those packages (+ onnxruntime-web) after install — do not use --omit=optional alone (drops Turso platform bindings). Pin/override onnxruntime-node@1.31.1 for nested OpenCode installs (#184); Ort::Env teardown fix from 1.24.1 (#225). Intel Mac (darwin/x64) unsupported.",
+  "//": "Local embedding stack is optional (#525): default installs still pull @huggingface/transformers + onnxruntime-node@1.31.1. Remote-only/Docker: prune those packages (+ onnxruntime-web) after install \u2014 do not use --omit=optional alone (drops Turso platform bindings). Pin/override onnxruntime-node@1.31.1 for nested OpenCode installs (#184); Ort::Env teardown fix from 1.24.1 (#225). Intel Mac (darwin/x64) unsupported.",
   "overrides": {
     "onnxruntime-node": "1.31.1",
     "bun-types": "1.4.5"
@@ -95,14 +84,6 @@
     "prettier-plugin-svelte": "^4.2.0",
     "typescript": "6.0.3",
     "typescript-eslint": "^8.74.0"
-  },
-  "opencode": {
-    "type": "plugin",
-    "hooks": [
-      "chat.message",
-      "chat.params",
-      "event"
-    ]
   },
   "files": [
     "dist",

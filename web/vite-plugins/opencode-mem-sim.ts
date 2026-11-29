@@ -150,7 +150,7 @@ function filterItems(items: MemoryItem[], opts: { tags?: string[]; q?: string })
   return next;
 }
 
-/** Serves `/api/*` from `web/sim` fixtures when OPENCODE_MEM_SIM=1. */
+/** Serves `/api/v2/*` from `web/sim` fixtures when OPENCODE_MEM_SIM=1. */
 export function opencodeMemSimPlugin(simRoot: string): Plugin {
   return {
     name: "opencode-mem-sim",
@@ -196,37 +196,32 @@ export function opencodeMemSimPlugin(simRoot: string): Plugin {
         const method = (req.method || "GET").toUpperCase();
 
         try {
-          if (pathname === "/api/health" && method === "GET") {
+          if (pathname === "/api/v2/health" && method === "GET") {
             sendJson(res, 200, readJson(path.join(simRoot, "health.json")));
             return;
           }
 
-          if (pathname === "/api/tags" && method === "GET") {
+          if (pathname === "/api/v2/tags" && method === "GET") {
             sendJson(res, 200, readJson(path.join(simRoot, "tags.json")));
             return;
           }
 
-          if (pathname === "/api/stats" && method === "GET") {
+          if (pathname === "/api/v2/stats" && method === "GET") {
             sendJson(res, 200, readJson(path.join(simRoot, "stats.json")));
             return;
           }
 
-          if (pathname === "/api/migration/detect" && method === "GET") {
+          if (pathname === "/api/v2/migration/detect" && method === "GET") {
             sendJson(res, 200, readJson(path.join(simRoot, "migration-detect.json")));
             return;
           }
 
-          if (pathname === "/api/migration/tags/detect" && method === "GET") {
-            sendJson(res, 200, readJson(path.join(simRoot, "migration-tags-detect.json")));
-            return;
-          }
-
-          if (pathname === "/api/config/model-provider" && method === "GET") {
+          if (pathname === "/api/v2/config/model-provider" && method === "GET") {
             sendJson(res, 200, { success: true, data: modelProvider });
             return;
           }
 
-          if (pathname === "/api/config/model-provider" && method === "PUT") {
+          if (pathname === "/api/v2/config/model-provider" && method === "PUT") {
             void readBody(req).then((raw) => {
               try {
                 const parsed = raw
@@ -260,28 +255,31 @@ export function opencodeMemSimPlugin(simRoot: string): Plugin {
             return;
           }
 
-          if (pathname === "/api/user-profile" && method === "GET") {
+          if (pathname === "/api/v2/user-profile" && method === "GET") {
             sendJson(res, 200, readJson(path.join(simRoot, "user-profile.json")));
             return;
           }
 
-          if (pathname === "/api/user-profile/changelog" && method === "GET") {
+          if (pathname === "/api/v2/user-profile/changelog" && method === "GET") {
             sendJson(res, 200, readJson(path.join(simRoot, "changelog.json")));
             return;
           }
 
-          if ((pathname === "/api/memories" || pathname === "/api/search") && method === "GET") {
+          if (
+            (pathname === "/api/v2/memories" || pathname === "/api/v2/search") &&
+            method === "GET"
+          ) {
             const page = Number(url.searchParams.get("page") || "1");
             const pageSize = Number(url.searchParams.get("pageSize") || "20");
             const tags = url.searchParams.getAll("tag").filter(Boolean);
             const q =
-              pathname === "/api/search" ? url.searchParams.get("q") || undefined : undefined;
+              pathname === "/api/v2/search" ? url.searchParams.get("q") || undefined : undefined;
             const filtered = filterItems(memories, { tags, q });
             sendJson(res, 200, { success: true, data: paginate(filtered, page, pageSize) });
             return;
           }
 
-          const pinMatch = pathname.match(/^\/api\/memories\/([^/]+)\/(pin|unpin)$/);
+          const pinMatch = pathname.match(/^\/api\/v2\/memories\/([^/]+)\/(pin|unpin)$/);
           if (pinMatch && method === "POST") {
             const [, id, action] = pinMatch;
             const item = findMemory(decodeURIComponent(id));
@@ -294,12 +292,12 @@ export function opencodeMemSimPlugin(simRoot: string): Plugin {
             return;
           }
 
-          if (pathname === "/api/markdown/status" && method === "GET") {
+          if (pathname === "/api/v2/markdown/status" && method === "GET") {
             sendJson(res, 200, { success: true, data: markdownStatus });
             return;
           }
 
-          if (pathname === "/api/markdown/reindex" && method === "POST") {
+          if (pathname === "/api/v2/markdown/reindex" && method === "POST") {
             syncMarkdownFileCount();
             sendJson(res, 200, {
               success: true,
@@ -315,7 +313,7 @@ export function opencodeMemSimPlugin(simRoot: string): Plugin {
             return;
           }
 
-          const memoryIdMatch = pathname.match(/^\/api\/memories\/([^/]+)$/);
+          const memoryIdMatch = pathname.match(/^\/api\/v2\/memories\/([^/]+)$/);
           if (memoryIdMatch && method === "GET") {
             const id = decodeURIComponent(memoryIdMatch[1]);
             const item = findMemory(id);
@@ -398,7 +396,7 @@ export function opencodeMemSimPlugin(simRoot: string): Plugin {
             return;
           }
 
-          const promptIdMatch = pathname.match(/^\/api\/prompts\/([^/]+)$/);
+          const promptIdMatch = pathname.match(/^\/api\/v2\/prompts\/([^/]+)$/);
           if (promptIdMatch && method === "DELETE") {
             const id = decodeURIComponent(promptIdMatch[1]);
             const before = memories.length;
@@ -413,19 +411,19 @@ export function opencodeMemSimPlugin(simRoot: string): Plugin {
             return;
           }
 
-          if (pathname === "/api/user-profile/ai-cleanup" && method === "POST") {
+          if (pathname === "/api/v2/user-profile/ai-cleanup" && method === "POST") {
             sendJson(res, 200, readJson(path.join(simRoot, "ai-cleanup.json")));
             return;
           }
 
-          if (pathname === "/api/skills" && method === "GET") {
+          if (pathname === "/api/v2/skills" && method === "GET") {
             const enabledOnly = url.searchParams.get("enabledOnly") === "true";
             const items = enabledOnly ? skills.filter((skill) => skill.enabled) : skills;
             sendJson(res, 200, { success: true, data: { items } });
             return;
           }
 
-          if (pathname === "/api/skills" && method === "POST") {
+          if (pathname === "/api/v2/skills" && method === "POST") {
             void readBody(req).then((raw) => {
               try {
                 const parsed = raw ? (JSON.parse(raw) as Partial<SkillItem> & { id?: string }) : {};
@@ -468,7 +466,7 @@ export function opencodeMemSimPlugin(simRoot: string): Plugin {
             return;
           }
 
-          const skillIdMatch = pathname.match(/^\/api\/skills\/([^/]+)$/);
+          const skillIdMatch = pathname.match(/^\/api\/v2\/skills\/([^/]+)$/);
           if (skillIdMatch && method === "GET") {
             const skill = findSkill(decodeURIComponent(skillIdMatch[1]));
             if (!skill) {

@@ -10,7 +10,7 @@ const project = join(dir, "project");
 process.env.XDG_CONFIG_HOME = join(dir, "config");
 process.env.HOME = dir;
 process.env.USERPROFILE = dir;
-const { cleanupTursoTestDirectory } = await import("../turso-test-utils.js");
+const { cleanupTursoTestDirectory } = await import("../storage/turso-test-utils.js");
 const { CONFIG } = await import(u("config"));
 Object.assign(CONFIG, {
   storagePath: dir,
@@ -26,20 +26,20 @@ Object.assign(CONFIG, {
 const counters = { fetch: 0, summary: 0, persist: 0 };
 const logs = [],
   summaryInputs = [];
-const logger = { ...(await import(u("services/logger"))) };
-mock.module(u("services/logger"), () => ({
+const logger = { ...(await import(u("shared/logger"))) };
+mock.module(u("shared/logger"), () => ({
   ...logger,
   log: (message, data) => logs.push({ message, ...data }),
   safeLog: () => {},
 }));
-mock.module(u("services/language-detector"), () => ({
+mock.module(u("shared/language-detector"), () => ({
   detectLanguage: () => "en",
   getLanguageName: () => "English",
 }));
-mock.module(u("services/tags"), () => ({
+mock.module(u("memory/tags"), () => ({
   getTags: () => ({ project: { tag: "synthetic-project" } }),
 }));
-mock.module(u("services/client"), () => ({
+mock.module(u("memory/client"), () => ({
   memoryClient: {
     listMemories: async () => ({ success: true, memories: [] }),
     addMemory: async () => {
@@ -48,7 +48,7 @@ mock.module(u("services/client"), () => ({
     },
   },
 }));
-mock.module(u("services/ai/opencode-provider-loader"), () => ({
+mock.module(u("ai/opencode-provider-loader"), () => ({
   loadOpencodeProvider: async () => ({
     ensureProviderConnected: async () => true,
     getV2Client: () => ({}),
@@ -60,11 +60,11 @@ mock.module(u("services/ai/opencode-provider-loader"), () => ({
   }),
 }));
 const { userPromptManager: mgr, UserPromptManager } = await import(
-  u("services/user-prompt/user-prompt-manager")
+  u("profile/user-prompt/user-prompt-manager")
 );
-const { tursoConnectionManager } = await import(u("services/turso/connection-manager"));
-const { CaptureEvidenceRecorder } = await import(u("services/capture-evidence"));
-const { performAutoCapture } = await import(u("services/auto-capture"));
+const { tursoConnectionManager } = await import(u("storage/turso/connection-manager"));
+const { CaptureEvidenceRecorder } = await import(u("capture/capture-evidence"));
+const { performAutoCapture } = await import(u("capture/auto-capture"));
 async function expectObserveResolves(recorder, event) {
   await recorder.observe(event);
 }
@@ -118,16 +118,10 @@ let restoredSessions = [];
 let queuedId = null;
 try {
   if (!scenario.noEvidence) {
-    if (scenario.v1) {
-      await emit("message.updated", {
-        info: { id: "a", sessionID: "s", role: "assistant", parentID: "u" },
-      });
-    } else {
-      await emit("session.inbox.delivered", { sessionID: "s", inboxID: "u" });
-      if (scenario.unknownInbox)
-        await emit("session.inbox.delivered", { sessionID: "s", inboxID: "untracked-synthetic" });
-      await emit("session.step.started", { sessionID: "s", assistantMessageID: "a" });
-    }
+    await emit("session.inbox.delivered", { sessionID: "s", inboxID: "u" });
+    if (scenario.unknownInbox)
+      await emit("session.inbox.delivered", { sessionID: "s", inboxID: "untracked-synthetic" });
+    await emit("session.step.started", { sessionID: "s", assistantMessageID: "a" });
     if (scenario.queuedNext)
       queuedId = await mgr.savePrompt(
         "s",
@@ -139,73 +133,35 @@ try {
       ? ["Visible fix <private>SECRET_A", "SECRET_B</private> verified tests"]
       : ["Changed synthetic implementation and verified tests"];
     for (let i = 0; i < parts.length; i++) {
-      const props = scenario.v1
-        ? {
-            part: {
-              id: `text-${i}`,
-              sessionID: "s",
-              messageID: "a",
-              type: "text",
-              text: parts[i],
-              time: { end: 1 },
-            },
-          }
-        : { sessionID: "s", assistantMessageID: "a", ordinal: i, text: parts[i] };
-      await emit(scenario.v1 ? "message.part.updated" : "session.text.ended", props);
-      if (scenario.duplicate || scenario.olderPending)
-        await emit(scenario.v1 ? "message.part.updated" : "session.text.ended", props);
+      const props = { sessionID: "s", assistantMessageID: "a", ordinal: i, text: parts[i] };
+      await emit("session.text.ended", props);
+      if (scenario.duplicate || scenario.olderPending) await emit("session.text.ended", props);
     }
-    if (scenario.v1)
-      await emit("message.part.updated", {
-        part: {
-          id: "tool-1",
-          sessionID: "s",
-          messageID: "a",
-          type: "tool",
-          tool: "test",
-          state: { status: "completed", output: "3 synthetic tests passed" },
-        },
-      });
-    else {
-      await emit("session.tool.input.started", {
-        sessionID: "s",
-        assistantMessageID: "a",
-        id: "tool-1",
-        name: "test",
-      });
-      await emit("session.tool.success", {
-        sessionID: "s",
-        assistantMessageID: "a",
-        id: "tool-1",
-        content: [{ type: "text", text: "3 synthetic tests passed" }],
-      });
-    }
+    await emit("session.tool.input.started", {
+      sessionID: "s",
+      assistantMessageID: "a",
+      id: "tool-1",
+      name: "test",
+    });
+    await emit("session.tool.success", {
+      sessionID: "s",
+      assistantMessageID: "a",
+      id: "tool-1",
+      content: [{ type: "text", text: "3 synthetic tests passed" }],
+    });
   }
-  await emit(scenario.deletedCheckpoint ? "session.deleted" : "session.idle", { sessionID: "s" });
+  await emit(scenario.deletedCheckpoint ? "session.deleted" : "session.execution.succeeded", {
+    sessionID: "s",
+  });
   if (scenario.lateAfterCheckpoint) {
     // Buffered late events must not rebind and flip ready back to 0.
-    await emit("message.updated", {
-      info: { id: "a-late", sessionID: "s", role: "assistant", parentID: "u" },
+    await emit("session.step.started", { sessionID: "s", assistantMessageID: "a-late" });
+    await emit("session.text.ended", {
+      sessionID: "s",
+      assistantMessageID: "a-late",
+      ordinal: 99,
+      text: "LATE_SHOULD_NOT_UNREADY",
     });
-    if (scenario.v1) {
-      await emit("message.part.updated", {
-        part: {
-          id: "late-text",
-          sessionID: "s",
-          messageID: "a-late",
-          type: "text",
-          text: "LATE_SHOULD_NOT_UNREADY",
-          time: { end: 1 },
-        },
-      });
-    } else {
-      await emit("session.text.ended", {
-        sessionID: "s",
-        assistantMessageID: "a-late",
-        ordinal: 99,
-        text: "LATE_SHOULD_NOT_UNREADY",
-      });
-    }
   }
   if (scenario.observeThrows) {
     const original = mgr.markCaptureEvidenceReady.bind(mgr);

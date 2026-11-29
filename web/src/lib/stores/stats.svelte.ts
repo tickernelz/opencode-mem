@@ -52,7 +52,7 @@ export function createStatsStore() {
   async function loadStats() {
     loading = true;
     error = null;
-    const result = await fetchAPI<StatsData>("/api/stats");
+    const result = await fetchAPI<StatsData>("/api/v2/stats");
     loading = false;
     if (result.success && result.data) {
       data = result.data;

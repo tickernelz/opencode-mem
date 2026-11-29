@@ -1,14 +1,20 @@
 import { existsSync, readFileSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
-import { stripJsoncComments } from "./services/jsonc.js";
-import { resolveSecretValue } from "./services/secret-resolver.js";
-import { isPlaceholderApiKey } from "./services/ai/api-key-placeholder.js";
+import { stripJsoncComments } from "./shared/jsonc.js";
+import { resolveSecretValue } from "./shared/secret-resolver.js";
+import { isPlaceholderApiKey } from "./ai/api-key-placeholder.js";
+import type { AIProviderType } from "./ai/ai-provider-type.js";
 import {
-  isMemoryProviderPreset,
+  isKeyOnlyMemoryProvider,
+  normalizeMemoryProviders,
+  resolveMemoryProviderPresetApiKey,
   resolveMemoryProviderPresetDefaults,
-} from "./services/ai/memory-provider-presets.js";
-import { getDefaultInjectionMarkers } from "./services/injected-prompt-filter.js";
+  setMemoryProviderUserRegistry,
+  type MemoryProviderRegistryEntry,
+} from "./ai/memory-provider-presets.js";
+import { getDefaultInjectionMarkers } from "./capture/injected-prompt-filter.js";
+import { log } from "./shared/logger.js";
 
 const CONFIG_DIR = join(homedir(), ".config", "opencode");
 const DATA_DIR = join(homedir(), ".opencode-mem");
@@ -47,7 +53,7 @@ interface OpenCodeMemConfig {
   embeddingDimensions?: number;
   embeddingApiUrl?: string;
   embeddingApiKey?: string;
-  /** Opt-in Nomic task prefixes (`search_document:` / `search_query:`). Default false. */
+  /** Nomic task prefixes (`search_document:` / `search_query:`). Default true. */
   embeddingUseTaskPrefixes?: boolean;
   /**
    * Local transformers.js pooling strategy. Default `"mean"`.
@@ -76,11 +82,6 @@ interface OpenCodeMemConfig {
   embeddingIdleTimeoutMs?: number;
   similarityThreshold?: number;
   maxMemories?: number;
-  /**
-   * @deprecated No effect. Use userProfileInjectPreferences, userProfileInjectPatterns,
-   * and userProfileInjectWorkflows to limit injected profile context.
-   */
-  maxProfileItems?: number;
   injectProfile?: boolean;
   containerTagPrefix?: string;
   autoCaptureEnabled?: boolean;
@@ -106,23 +107,12 @@ interface OpenCodeMemConfig {
    * host session API is busy; failed primary channel falls back to the other.
    */
   autoCaptureProviderOrder?: "opencode-first" | "external-first";
-  memoryProvider?:
-    | "atlas-cloud"
-    | "api-route"
-    | "cheaper-inference"
-    | "openai-chat"
-    | "openai-responses"
-    | "anthropic"
-    | "minimax"
-    | "orcarouter"
-    | "runcrate"
-    | "cloudgpu"
-    | "standardcompute"
-    | "uberllm"
-    | "aigrow"
-    | "teamorouter"
-    | "onomeo"
-    | "llmtr";
+  memoryProvider?: AIProviderType;
+  /**
+   * Extra vendor presets keyed by id. Built-in preset / protocol ids are reserved.
+   * Select with `memoryProvider: "<id>"` (key-only when apiUrl/model are set here).
+   */
+  memoryProviders?: Record<string, MemoryProviderRegistryEntry>;
   memoryModel?: string;
   memoryApiUrl?: string;
   memoryApiKey?: string;
@@ -166,18 +156,6 @@ interface OpenCodeMemConfig {
   deduplicationSimilarityThreshold?: number;
   userProfileAnalysisInterval?: number;
   userProfileMaxContextBytes?: number;
-  /**
-   * @deprecated No effect on the UI. Use userProfileInjectPreferences for LLM context only.
-   */
-  userProfileDisplayPreferences?: number;
-  /**
-   * @deprecated No effect on the UI. Use userProfileInjectPatterns for LLM context only.
-   */
-  userProfileDisplayPatterns?: number;
-  /**
-   * @deprecated No effect on the UI. Use userProfileInjectWorkflows for LLM context only.
-   */
-  userProfileDisplayWorkflows?: number;
   userProfileStaleDays?: number;
   userProfileInjectPreferences?: number;
   userProfileInjectPatterns?: number;
@@ -247,14 +225,13 @@ interface OpenCodeMemConfig {
     maxMemories?: number;
     excludeCurrentSession?: boolean;
     maxAgeDays?: number;
-    injectOn?: "first" | "always";
     /**
      * How auto-injected memories are selected.
-     * - recent: newest pinned/recency listing (legacy)
      * - relevant: vector search against the current user prompt (default)
-     * - both: relevant first, then fill remaining slots with recent
+     * - both: relevant first, then fill remaining slots with newest-N
+     * Context always refreshes on each authored turn (issue #460).
      */
-    recall?: "recent" | "relevant" | "both";
+    recall?: "relevant" | "both";
     /**
      * Scope for auto-recall search/list. "default" follows memory.defaultScope.
      */
@@ -307,6 +284,7 @@ const DEFAULTS: Required<
     | "memoryApiUrl"
     | "memoryApiKey"
     | "memoryProvider"
+    | "memoryProviders"
     | "memoryTemperature"
     | "forceToolChoice"
     | "memoryExtraParams"
@@ -332,23 +310,7 @@ const DEFAULTS: Required<
   memoryModel?: string;
   memoryApiUrl?: string;
   memoryApiKey?: string;
-  memoryProvider?:
-    | "atlas-cloud"
-    | "api-route"
-    | "cheaper-inference"
-    | "openai-chat"
-    | "openai-responses"
-    | "anthropic"
-    | "minimax"
-    | "orcarouter"
-    | "runcrate"
-    | "cloudgpu"
-    | "standardcompute"
-    | "uberllm"
-    | "aigrow"
-    | "teamorouter"
-    | "onomeo"
-    | "llmtr";
+  memoryProvider?: AIProviderType;
   memoryTemperature?: number | false;
   forceToolChoice?: boolean;
   memoryExtraParams?: Record<string, unknown>;
@@ -372,13 +334,11 @@ const DEFAULTS: Required<
   memoryBackend: "database",
   embeddingModel: "Xenova/nomic-embed-text-v1",
   embeddingDimensions: 768,
-  embeddingUseTaskPrefixes: false,
+  embeddingUseTaskPrefixes: true,
   embeddingPooling: "mean",
-  embeddingIdleTimeoutMs: 0,
+  embeddingIdleTimeoutMs: 600000,
   similarityThreshold: 0.6,
   maxMemories: 10,
-  // Deprecated compatibility value; not used for profile selection.
-  maxProfileItems: 5,
   injectProfile: true,
   containerTagPrefix: "opencode",
   autoCaptureEnabled: true,
@@ -401,10 +361,6 @@ const DEFAULTS: Required<
   deduplicationSimilarityThreshold: 0.9,
   userProfileAnalysisInterval: 10,
   userProfileMaxContextBytes: 32768,
-  // Deprecated compatibility values; not used by the UI.
-  userProfileDisplayPreferences: 20,
-  userProfileDisplayPatterns: 15,
-  userProfileDisplayWorkflows: 10,
   userProfileStaleDays: 2,
   userProfileInjectPreferences: 5,
   userProfileInjectPatterns: 5,
@@ -442,7 +398,6 @@ const DEFAULTS: Required<
     maxMemories: 3,
     excludeCurrentSession: true,
     maxAgeDays: undefined,
-    injectOn: "first",
     recall: "relevant",
     recallScope: "default",
     similarityThreshold: undefined,
@@ -475,13 +430,41 @@ function normalizeMemoryBackend(value: unknown): "database" | "markdown" {
   return "database";
 }
 
+const REMOVED_CONFIG_KEYS = [
+  "injectOn",
+  "maxProfileItems",
+  "userProfileDisplayPreferences",
+  "userProfileDisplayPatterns",
+  "userProfileDisplayWorkflows",
+] as const;
+
+const REMOVED_MEMORY_PROVIDERS = new Set(["uberllm", "google-gemini"]);
+
+function warnRemovedConfigKeys(raw: Record<string, unknown>, sourcePath: string): void {
+  for (const key of REMOVED_CONFIG_KEYS) {
+    if (Object.prototype.hasOwnProperty.call(raw, key)) {
+      log(`config key "${key}" was removed in 3.0 (${sourcePath}); ignoring it.`);
+    }
+  }
+  const chatMessage = raw.chatMessage;
+  if (chatMessage && typeof chatMessage === "object" && !Array.isArray(chatMessage)) {
+    if (Object.prototype.hasOwnProperty.call(chatMessage, "injectOn")) {
+      log(
+        `chatMessage.injectOn was removed in 3.0 (${sourcePath}); context refreshes on every authored turn.`
+      );
+    }
+  }
+}
+
 function loadConfigFromPaths(paths: string[]): OpenCodeMemConfig {
   for (const path of paths) {
     if (existsSync(path)) {
       try {
         const content = readFileSync(path, "utf-8");
         const json = stripJsoncComments(content);
-        return JSON.parse(json) as OpenCodeMemConfig;
+        const parsed = JSON.parse(json) as Record<string, unknown>;
+        warnRemovedConfigKeys(parsed, path);
+        return parsed as OpenCodeMemConfig;
       } catch {
         // ignore unreadable or invalid config files
       }
@@ -494,6 +477,7 @@ const GLOBAL_ONLY_REMOTE_PROVIDER_FIELDS: ReadonlyArray<keyof OpenCodeMemConfig>
   "embeddingApiUrl",
   "embeddingApiKey",
   "memoryProvider",
+  "memoryProviders",
   "memoryApiUrl",
   "memoryApiKey",
 ];
@@ -533,15 +517,15 @@ const CONFIG_TEMPLATE = `{
   // Remote = set BOTH embeddingApiUrl and embeddingApiKey (OpenAI-compatible /embeddings).
   // Docker / remote-only size (#525): transformers + onnxruntime-node are optionalDependencies
   // (installed by default). Config alone does not shrink node_modules — after install prune
-  // node_modules/@huggingface/transformers, onnxruntime-node, and onnxruntime-web (~740MB).
+  // the local embedding packages under node_modules (transformers, onnxruntime-node/web; ~740MB).
   // Do not use install --omit=optional alone (also drops Turso platform bindings).
   
   // Default: Nomic Embed v1 (768 dimensions, 8192 context, multilingual)
   "embeddingModel": "Xenova/nomic-embed-text-v1",
 
-  // Opt-in Nomic task prefixes (search_document: / search_query:). After enabling,
-  // re-index existing memories so store and query vectors stay aligned.
-  // "embeddingUseTaskPrefixes": true,
+  // Nomic task prefixes (search_document: / search_query:). Default true in 3.0.
+  // Set false to disable. Changing this requires re-embedding stored memories.
+  // "embeddingUseTaskPrefixes": false,
 
   // Local pooling: "mean" (default) | "cls" | "last_token".
   // Unset → model preset (bge-m3=cls, Qwen3-Embedding=last_token) or "mean".
@@ -556,8 +540,8 @@ const CONFIG_TEMPLATE = `{
   // "embeddingDtype": "q8",
 
   // Release the local model after this many ms without embedding work.
-  // 0 (default) keeps it loaded for the whole process lifetime.
-  // "embeddingIdleTimeoutMs": 600000,
+  // Default 600000 (10 minutes). Set 0 to keep it loaded for the process lifetime.
+  // "embeddingIdleTimeoutMs": 0,
   
   // Auto-detected dimensions (no need to set manually)
   // "embeddingDimensions": 768,
@@ -592,7 +576,7 @@ const CONFIG_TEMPLATE = `{
   // "webServerAuthPassword": "",
   // "webServerAuthUsername": "",
 
-  // Required when webServerHost is not loopback. Protects /api/* with Bearer / X-Opencode-Mem-Token.
+  // Required when webServerHost is not loopback. Protects /api/v2/* with Bearer / X-Opencode-Mem-Token.
   // "webServerApiToken": "env://OPENCODE_MEM_WEB_TOKEN",
   
   // ============================================
@@ -679,10 +663,20 @@ const CONFIG_TEMPLATE = `{
   // "updateOnCaptureSimilarityThreshold": 0.75,
   // "updateOnCaptureMaxCandidates": 5,
   
-  // Provider type: "api-route" | "atlas-cloud" | "cheaper-inference" | "openai-chat" | "openai-responses" | "anthropic" | "minimax" | "orcarouter" | "runcrate" | "cloudgpu" | "standardcompute" | "uberllm" | "aigrow" | "teamorouter" | "onomeo" | "llmtr"
+  // Provider type: "api-route" | "atlas-cloud" | "cheaper-inference" | "openai-chat" | "openai-responses" | "anthropic" | "minimax" | "orcarouter" | "runcrate" | "cloudgpu" | "standardcompute" | "martllm" | "aigrow" | "teamorouter" | "onomeo" | "llmtr"
   // Note: "openai-chat" is a generic OpenAI API-compatible mode.
   // Any service that follows the OpenAI Chat Completions API can use it via custom "memoryApiUrl".
   "memoryProvider": "openai-chat",
+
+  // Optional user registry for extra vendors (built-in ids are reserved):
+  // "memoryProviders": {
+  //   "my-gateway": {
+  //     "protocol": "openai-chat",
+  //     "apiUrl": "https://llm.example.com/v1",
+  //     "model": "vendor/fast-model",
+  //     "envKeys": ["MY_GATEWAY_API_KEY"]
+  //   }
+  // },
   
   // Manual fallback. Uncomment all 3 lines and replace memoryApiKey before use:
   // "memoryModel": "gpt-4o-mini",
@@ -800,12 +794,12 @@ const CONFIG_TEMPLATE = `{
   //   // "memoryModel": "StandardCompute"
 
   // MartLLM (OpenAI-compatible Chat Completions preset, with session support):
-  //   "memoryProvider": "uberllm"
+  //   "memoryProvider": "martllm"
   //   "memoryApiKey": "env://MARTLLM_API_KEY"
   //   // memoryApiUrl and memoryModel are optional — they default to
   //   // https://api.martllm.com/v1 and "deepseek/deepseek-v4-flash".
   //   // Create a key at https://martllm.com/signup (docs: https://martllm.com/docs/quickstart).
-  //   // If memoryApiKey is omitted, UBERLLM_API_KEY then MARTLLM_API_KEY are tried.
+  //   // If memoryApiKey is omitted, MARTLLM_API_KEY from the environment is used.
   //   // When selected, auto-capture/profile prompts, responses, and relevant
   //   // conversation context are sent to api.martllm.com.
   //   // "memoryModel": "deepseek/deepseek-v4-flash"
@@ -884,7 +878,7 @@ const CONFIG_TEMPLATE = `{
   // Set to false and add "memoryTemperature": false in config when using such models
   "memoryTemperature": 0.3,
 
-  // Force tool calls on openai-chat / orcarouter / atlas-cloud / cheaper-inference / api-route / runcrate / cloudgpu / standardcompute / uberllm / aigrow / teamorouter / onomeo / llmtr (tool_choice: "required"). Default true.
+  // Force tool calls on openai-chat / orcarouter / atlas-cloud / cheaper-inference / api-route / runcrate / cloudgpu / standardcompute / martllm / aigrow / teamorouter / onomeo / llmtr (tool_choice: "required"). Default true.
   // Some thinking/reasoning models reject forced tool choice — set false to fall back to "auto":
   // "forceToolChoice": false,
 
@@ -1007,8 +1001,7 @@ const CONFIG_TEMPLATE = `{
   "chatMessage": {
     // How auto-injected memories are picked for the prompt context.
     // "relevant" (default) embeds the user message and runs vector search.
-    // "recent" keeps the legacy newest-N listing. "both" prefers relevant,
-    // then fills remaining slots with recent memories.
+    // "both" prefers relevant, then fills remaining slots with newest-N.
     "recall": "relevant",
     // Scope for auto-recall. "default" follows memory.defaultScope above.
     // "recallScope": "default",
@@ -1035,7 +1028,7 @@ const CONFIG_TEMPLATE = `{
 
   // Opt-in background consolidation: merge/update/supersede related memories
   // via the configured LLM and soft-delete superseded rows into trash.
-  // "enabled" gates only the scheduler; the Dream button / POST /api/dreaming/run
+  // "enabled" gates only the scheduler; the Dream button / POST /api/v2/dreaming/run
   // still work when false (manual-only mode).
   "dreaming": {
     "enabled": false,
@@ -1073,8 +1066,8 @@ export type EmbeddingModelPreset = {
   pooling: EmbeddingPooling;
   /**
    * When present (including `""`), used as the default query/document prefix
-   * when the corresponding config key is unset. Omitting both keeps Nomic
-   * opt-in via `embeddingUseTaskPrefixes` (nomic models).
+   * when the corresponding config key is unset. Omitting both uses Nomic
+   * prefixes when `embeddingUseTaskPrefixes` is true (nomic models).
    */
   queryPrefix?: string;
   documentPrefix?: string;
@@ -1303,8 +1296,16 @@ export function outerStructuredOutputTimeoutMs(configured: number | undefined): 
   return (configured ?? OPENCODE_TIMEOUT_MS_DEFAULT) + OPENCODE_TIMEOUT_OUTER_MARGIN_MS;
 }
 
-export function normalizeChatMessageRecall(value: unknown): "recent" | "relevant" | "both" {
-  if (value === "recent" || value === "relevant" || value === "both") return value;
+export function normalizeChatMessageRecall(value: unknown): "relevant" | "both" {
+  if (value === "both" || value === "relevant") return value;
+  if (value === "recent") {
+    log(
+      'chatMessage.recall "recent" was removed in 3.0; using "relevant". ' +
+        'Update your config to "relevant" or "both".'
+    );
+  } else if (value !== undefined) {
+    log(`unknown chatMessage.recall value ${JSON.stringify(value)}; using "relevant".`);
+  }
   return "relevant";
 }
 
@@ -1402,51 +1403,22 @@ export function normalizeInjectionMarkers(value: string[] | undefined): string[]
 }
 
 function buildConfig(fileConfig: OpenCodeMemConfig) {
-  const memoryProvider = (fileConfig.memoryProvider ?? "openai-chat") as
-    | "atlas-cloud"
-    | "api-route"
-    | "cheaper-inference"
-    | "openai-chat"
-    | "openai-responses"
-    | "anthropic"
-    | "minimax"
-    | "orcarouter"
-    | "runcrate"
-    | "cloudgpu"
-    | "standardcompute"
-    | "uberllm"
-    | "aigrow"
-    | "teamorouter"
-    | "onomeo"
-    | "llmtr";
+  const memoryProviders = normalizeMemoryProviders(fileConfig.memoryProviders);
+  setMemoryProviderUserRegistry(memoryProviders);
+  const memoryProvider = (fileConfig.memoryProvider ?? "openai-chat") as AIProviderType;
+  if (REMOVED_MEMORY_PROVIDERS.has(String(memoryProvider))) {
+    const hint =
+      memoryProvider === "uberllm"
+        ? ' Use memoryProvider: "martllm" (or a memoryProviders registry entry).'
+        : " Use a protocol provider, a built-in preset, or memoryProviders.";
+    throw new Error(`memoryProvider "${String(memoryProvider)}" was removed in 3.0.${hint}`);
+  }
   const memoryApiKey =
     resolveSecretValue(fileConfig.memoryApiKey) ??
-    (memoryProvider === "atlas-cloud"
-      ? process.env.ATLASCLOUD_API_KEY
-      : memoryProvider === "cheaper-inference"
-        ? process.env.CHEAPER_INFERENCE_API_KEY
-        : memoryProvider === "api-route"
-          ? process.env.API_ROUTE_API_KEY
-          : memoryProvider === "runcrate"
-            ? process.env.RUNCRATE_API_KEY
-            : memoryProvider === "cloudgpu"
-              ? process.env.CLOUDGPU_API_KEY
-              : memoryProvider === "standardcompute"
-                ? process.env.STANDARDCOMPUTE_API_KEY
-                : memoryProvider === "uberllm"
-                  ? (process.env.UBERLLM_API_KEY ?? process.env.MARTLLM_API_KEY)
-                  : memoryProvider === "aigrow"
-                    ? process.env.AIGROW_API_KEY
-                    : memoryProvider === "teamorouter"
-                      ? process.env.TEAMOROUTER_API_KEY
-                      : memoryProvider === "onomeo"
-                        ? process.env.ONOMEO_API_KEY
-                        : memoryProvider === "llmtr"
-                          ? process.env.LLMTR_API_KEY
-                          : undefined);
-  // Preset providers advertise optional memoryModel / memoryApiUrl in docs and
-  // factory code, but auto-capture / dreaming / profile learning gate on the
-  // resolved CONFIG fields. Fill preset defaults here so key-only configs work.
+    resolveMemoryProviderPresetApiKey(memoryProvider);
+  // Preset / registry providers advertise optional memoryModel / memoryApiUrl
+  // in docs and factory code, but auto-capture / dreaming / profile learning
+  // gate on the resolved CONFIG fields. Fill defaults here so key-only configs work.
   const presetDefaults = resolveMemoryProviderPresetDefaults(memoryProvider);
   const memoryModel =
     (typeof fileConfig.memoryModel === "string" ? fileConfig.memoryModel.trim() : "") ||
@@ -1517,7 +1489,7 @@ function buildConfig(fileConfig: OpenCodeMemConfig) {
     embeddingIdleTimeoutMs,
     embeddingApiUrl: fileConfig.embeddingApiUrl,
     embeddingApiKey: fileConfig.embeddingApiUrl
-      ? resolveSecretValue(fileConfig.embeddingApiKey ?? process.env.OPENAI_API_KEY)
+      ? resolveSecretValue(fileConfig.embeddingApiKey)
       : undefined,
     similarityThreshold:
       normalizeOptionalSimilarityThreshold(
@@ -1525,11 +1497,6 @@ function buildConfig(fileConfig: OpenCodeMemConfig) {
         DEFAULTS.similarityThreshold
       ) ?? DEFAULTS.similarityThreshold,
     maxMemories: fileConfig.maxMemories ?? DEFAULTS.maxMemories,
-    /**
-     * @deprecated No effect. Use userProfileInjectPreferences, userProfileInjectPatterns,
-     * and userProfileInjectWorkflows to limit injected profile context.
-     */
-    maxProfileItems: fileConfig.maxProfileItems ?? DEFAULTS.maxProfileItems,
     injectProfile: fileConfig.injectProfile ?? DEFAULTS.injectProfile,
     containerTagPrefix: fileConfig.containerTagPrefix ?? DEFAULTS.containerTagPrefix,
     autoCaptureEnabled: fileConfig.autoCaptureEnabled ?? DEFAULTS.autoCaptureEnabled,
@@ -1552,6 +1519,7 @@ function buildConfig(fileConfig: OpenCodeMemConfig) {
       fileConfig.updateOnCaptureMaxCandidates
     ),
     memoryProvider,
+    memoryProviders,
     memoryModel,
     memoryApiUrl,
     memoryApiKey,
@@ -1591,21 +1559,6 @@ function buildConfig(fileConfig: OpenCodeMemConfig) {
       fileConfig.userProfileAnalysisInterval ?? DEFAULTS.userProfileAnalysisInterval,
     userProfileMaxContextBytes:
       fileConfig.userProfileMaxContextBytes ?? DEFAULTS.userProfileMaxContextBytes,
-    /**
-     * @deprecated No effect on the UI. Use userProfileInjectPreferences for LLM context only.
-     */
-    userProfileDisplayPreferences:
-      fileConfig.userProfileDisplayPreferences ?? DEFAULTS.userProfileDisplayPreferences,
-    /**
-     * @deprecated No effect on the UI. Use userProfileInjectPatterns for LLM context only.
-     */
-    userProfileDisplayPatterns:
-      fileConfig.userProfileDisplayPatterns ?? DEFAULTS.userProfileDisplayPatterns,
-    /**
-     * @deprecated No effect on the UI. Use userProfileInjectWorkflows for LLM context only.
-     */
-    userProfileDisplayWorkflows:
-      fileConfig.userProfileDisplayWorkflows ?? DEFAULTS.userProfileDisplayWorkflows,
     userProfileInjectPreferences:
       fileConfig.userProfileInjectPreferences ?? DEFAULTS.userProfileInjectPreferences,
     userProfileInjectPatterns:
@@ -1669,8 +1622,6 @@ function buildConfig(fileConfig: OpenCodeMemConfig) {
       excludeCurrentSession:
         fileConfig.chatMessage?.excludeCurrentSession ?? DEFAULTS.chatMessage.excludeCurrentSession,
       maxAgeDays: fileConfig.chatMessage?.maxAgeDays,
-      injectOn: (fileConfig.chatMessage?.injectOn ?? DEFAULTS.chatMessage.injectOn) as
-        "first" | "always",
       recall: normalizeChatMessageRecall(fileConfig.chatMessage?.recall),
       recallScope: normalizeChatMessageRecallScope(fileConfig.chatMessage?.recallScope),
       similarityThreshold: normalizeOptionalSimilarityThreshold(
@@ -1740,7 +1691,7 @@ export function getAutoCaptureProviderStatus(
   // Preset providers fill endpoint/model themselves (and buildConfig resolves
   // those defaults into CONFIG), so only an API key is required for the manual
   // fallback path.
-  if (isMemoryProviderPreset(config.memoryProvider)) {
+  if (isKeyOnlyMemoryProvider(config.memoryProvider)) {
     if (!hasMemoryApiKey) issues.push("memoryApiKey is not configured");
     if (hasPlaceholderMemoryApiKey) issues.push("memoryApiKey contains a placeholder value");
     if (hasMemoryApiKey && !hasPlaceholderMemoryApiKey) {

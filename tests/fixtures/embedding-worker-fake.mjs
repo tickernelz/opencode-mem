@@ -1,6 +1,6 @@
 /**
  * Fake embedding worker for subprocess IPC tests. Speaks the same JSON-line
- * protocol as src/services/embedding-worker.ts without loading ONNX.
+ * protocol as src/embedding/embedding-worker.ts without loading ONNX.
  */
 import { createInterface } from "node:readline";
 

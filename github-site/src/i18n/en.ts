@@ -102,12 +102,8 @@ export const en = {
   install: {
     title: "Install in under a minute",
     lede: "One line in your OpenCode config, then restart. The plugin writes a commented settings file on first start.",
-    v2: "OpenCode v2",
-    v1: "OpenCode v1",
-    v2File: "opencode.json",
-    v1File: "~/.config/opencode/opencode.json",
-    v2Code: '{\n  "plugins": ["opencode-mem@latest"]\n}',
-    v1Code: '{\n  "plugin": ["opencode-mem@latest"]\n}',
+    file: "opencode.json",
+    code: '{\n  "plugins": ["opencode-mem@latest"]\n}',
     providerLead:
       "Then tell Auto-capture which provider to summarize with. inherit follows the model of your session.",
     providerFile: "~/.config/opencode/opencode-mem.jsonc",
@@ -212,7 +208,7 @@ export const en = {
       ],
       [
         "Will it work with my setup?",
-        "It runs as an OpenCode plugin on v1 and v2, on Linux, Windows, and Apple Silicon Macs. Intel Macs are not supported because two native dependencies ship no x64 build there.",
+        "It runs as an OpenCode plugin on Linux, Windows, and Apple Silicon Macs. Intel Macs are not supported because two native dependencies ship no x64 build there.",
       ],
       [
         "Do I need a GPU?",

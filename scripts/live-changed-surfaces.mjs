@@ -1,13 +1,11 @@
 /**
  * Exhaustive live verification of every changed surface:
- * schema, engine migrate (incl. NULL tags_vector), encryption migrate,
- * stale metadata handle, vector search after encrypt, aux DBs via managers,
+ * schema, encryption migrate, vector search after encrypt, aux DBs via managers,
  * sqlite rename helpers, package deps, config defaults.
  *
  * Run: bun scripts/live-changed-surfaces.mjs
  */
 import assert from "node:assert/strict";
-import { createClient } from "@libsql/client";
 import { connect } from "@tursodatabase/database";
 import {
   existsSync,
@@ -37,49 +35,42 @@ function fail(name, error) {
 
 const { CONFIG } = await import(join(root, "src/config.ts"));
 const { resetTursoReady, ensureTursoReady } = await import(
-  join(root, "src/services/turso/ready.ts")
+  join(root, "src/storage/turso/ready.ts")
 );
-const { tursoShardManager } = await import(join(root, "src/services/turso/shard-manager.ts"));
+const { tursoShardManager } = await import(join(root, "src/storage/turso/shard-manager.ts"));
 const { tursoConnectionManager, resolveDatabaseEncryption } = await import(
-  join(root, "src/services/turso/connection-manager.ts")
+  join(root, "src/storage/turso/connection-manager.ts")
 );
-const { tursoVectorSearch } = await import(join(root, "src/services/turso/vector-search.ts"));
-const { runTursoEngineMigration } = await import(
-  join(root, "src/services/turso/engine-migrator.ts")
-);
+const { tursoVectorSearch } = await import(join(root, "src/storage/turso/vector-search.ts"));
 const { runDatabaseEncryptionMigration } = await import(
-  join(root, "src/services/turso/encryption-migrator.ts")
+  join(root, "src/storage/turso/encryption-migrator.ts")
 );
 const {
   generateDatabaseEncryptionKeyFile,
   isValidDatabaseEncryptionHexKey,
   resolveOrCreateDatabaseEncryptionKey,
-} = await import(join(root, "src/services/turso/encryption-key.ts"));
+} = await import(join(root, "src/storage/turso/encryption-key.ts"));
 const {
   applySchemaMigrations,
   USER_PROMPTS_MIGRATIONS,
   USER_PROFILES_MIGRATIONS,
   AI_SESSIONS_MIGRATIONS,
   METADATA_DB_MIGRATIONS,
-  ensureUserPromptColumns,
   memoryShardMigrations,
-} = await import(join(root, "src/services/turso/schema-migrations.ts"));
-const { TursoDb } = await import(join(root, "src/services/turso/turso-db.ts"));
+} = await import(join(root, "src/storage/turso/schema-migrations.ts"));
+const { TursoDb } = await import(join(root, "src/storage/turso/turso-db.ts"));
 const { renameSqliteDatabase, copySqliteDatabase, removeSqliteDatabase } = await import(
-  join(root, "src/services/turso/sqlite-handle-release.ts")
+  join(root, "src/storage/turso/sqlite-handle-release.ts")
 );
 const { userPromptManager } = await import(
-  join(root, "src/services/user-prompt/user-prompt-manager.ts")
+  join(root, "src/profile/user-prompt/user-prompt-manager.ts")
 );
 const { userProfileManager } = await import(
-  join(root, "src/services/user-profile/user-profile-manager.ts")
+  join(root, "src/profile/user-profile/user-profile-manager.ts")
 );
-const { aiSessionManager } = await import(
-  join(root, "src/services/ai/session/ai-session-manager.ts")
-);
+const { aiSessionManager } = await import(join(root, "src/ai/session/ai-session-manager.ts"));
 
 const SCOPE = "a1b2c3d4e5f67890";
-const SCOPE2 = "b2c3d4e5f6789012";
 const baseDir = mkdtempSync(join(tmpdir(), "opencode-mem-changed-"));
 const previous = {
   storagePath: CONFIG.storagePath,
@@ -134,29 +125,23 @@ try {
   try {
     const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf-8"));
     assert.ok(pkg.dependencies["@tursodatabase/database"]);
-    assert.ok(pkg.dependencies["@libsql/client"]);
+    assert.equal(pkg.dependencies["@libsql/client"], undefined);
     pass("package.json", `@tursodatabase/database=${pkg.dependencies["@tursodatabase/database"]}`);
   } catch (e) {
     fail("package.json", e);
   }
 
   try {
-    for (const [label, path, migrations, ensure] of [
-      [
-        "user-prompts",
-        join(baseDir, "user-prompts.db"),
-        USER_PROMPTS_MIGRATIONS,
-        ensureUserPromptColumns,
-      ],
-      ["user-profiles", join(baseDir, "user-profiles.db"), USER_PROFILES_MIGRATIONS, null],
-      ["ai-sessions", join(baseDir, "ai-sessions.db"), AI_SESSIONS_MIGRATIONS, null],
-      ["metadata", join(baseDir, "metadata-schema.db"), METADATA_DB_MIGRATIONS, null],
+    for (const [label, path, migrations] of [
+      ["user-prompts", join(baseDir, "user-prompts.db"), USER_PROMPTS_MIGRATIONS],
+      ["user-profiles", join(baseDir, "user-profiles.db"), USER_PROFILES_MIGRATIONS],
+      ["ai-sessions", join(baseDir, "ai-sessions.db"), AI_SESSIONS_MIGRATIONS],
+      ["metadata", join(baseDir, "metadata-schema.db"), METADATA_DB_MIGRATIONS],
     ]) {
       const native = await connect(path, { experimental: ["encryption"] });
       const db = new TursoDb(native);
       const v1 = await applySchemaMigrations(db, migrations, { dbPath: path, label });
       assert.equal(v1, 1, `${label} version`);
-      if (ensure) await ensure(db);
       const v2 = await applySchemaMigrations(db, migrations, { dbPath: path, label });
       assert.equal(v2, 1, `${label} idempotent`);
       await db.close();
@@ -271,55 +256,6 @@ try {
     pass("aux-managers", "user-prompt + user-profile + ai-session");
   } catch (e) {
     fail("aux-managers", e);
-  }
-
-  try {
-    const legacyPath = join(baseDir, "projects", `project_${SCOPE2}_shard_0.db`);
-    const client = createClient({ url: `file:${legacyPath}` });
-    try {
-      await client.execute(`
-        CREATE TABLE memories (
-          id TEXT PRIMARY KEY, content TEXT NOT NULL, vector F32_BLOB(768) NOT NULL,
-          tags_vector F32_BLOB(768), container_tag TEXT NOT NULL, tags TEXT, type TEXT,
-          created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, metadata TEXT,
-          display_name TEXT, user_name TEXT, user_email TEXT, project_path TEXT,
-          project_name TEXT, git_repo_url TEXT, is_pinned INTEGER DEFAULT 0
-        )
-      `);
-      const engineVec = new Array(768).fill(0);
-      engineVec[2] = 1;
-      await client.execute({
-        sql: `INSERT INTO memories (id, content, vector, tags_vector, container_tag, created_at, updated_at)
-              VALUES (?, ?, vector32(?), NULL, ?, ?, ?)`,
-        args: [
-          "mem_null_tags",
-          "engine null tags",
-          JSON.stringify(engineVec),
-          `opencode_project_${SCOPE2}`,
-          Date.now(),
-          Date.now(),
-        ],
-      });
-      await client.execute(
-        `CREATE INDEX memories_vector_idx ON memories (libsql_vector_idx(vector))`
-      );
-    } finally {
-      client.close();
-    }
-
-    const engineMarker = join(baseDir, ".tursodb-engine-v1");
-    if (existsSync(engineMarker)) rmSync(engineMarker);
-    await tursoConnectionManager.closeAll();
-    tursoShardManager.reset();
-    resetTursoReady();
-    await runTursoEngineMigration();
-    assert.ok(existsSync(engineMarker));
-    const db = await tursoConnectionManager.getConnection(legacyPath);
-    const row = await db.get(`SELECT id, content FROM memories WHERE id = ?`, ["mem_null_tags"]);
-    assert.equal(row?.id, "mem_null_tags");
-    pass("engine-migrator", "DiskANN + NULL tags_vector → tursodb");
-  } catch (e) {
-    fail("engine-migrator", e);
   }
 
   let hexkey;

@@ -1,61 +1,55 @@
-import type { Plugin, PluginInput } from "@opencode-ai/plugin";
-import type { Part } from "@opencode-ai/sdk";
-import { tool } from "@opencode-ai/plugin";
+import type { MemPart, MemPluginInput } from "./host/mem-host.js";
+import { isSessionExecutionTerminal } from "./host/mem-host-client.js";
 
-import { memoryClient } from "./services/client.js";
-import { formatContextForPrompt } from "./services/context.js";
-import {
-  loadRecallMemoriesForSession,
-  shouldRefreshRecallOnPrompt,
-} from "./services/memory-recall.js";
-import { buildMemoryProvenanceSuffix } from "./services/memory-provenance.js";
-import { getTags } from "./services/tags.js";
-import { stripPrivateContent, isFullyPrivate, sanitizeMemoryContent } from "./services/privacy.js";
-import { awaitCaptureDrain, performAutoCapture } from "./services/auto-capture.js";
-import { CaptureEvidenceRecorder } from "./services/capture-evidence.js";
-import { performUserProfileLearning } from "./services/user-memory-learning.js";
-import { userPromptManager } from "./services/user-prompt/user-prompt-manager.js";
-import { startWebServer, WebServer } from "./services/web-server.js";
-import type { ProviderDirectoryEntry } from "./services/api-handlers.js";
-import { ensureTursoReady } from "./services/turso/ready.js";
-import { tursoConnectionManager } from "./services/turso/connection-manager.js";
-import { retainPluginTurso } from "./services/turso/plugin-refs.js";
-import { WebAuth } from "./services/web-auth.js";
+import { memoryClient } from "./memory/client.js";
+import { formatContextForPrompt } from "./memory/context.js";
+import { loadRecallMemoriesForSession } from "./memory/memory-recall.js";
+import { buildMemoryProvenanceSuffix } from "./memory/memory-provenance.js";
+import { getTags } from "./memory/tags.js";
+import { stripPrivateContent, isFullyPrivate, sanitizeMemoryContent } from "./memory/privacy.js";
+import { awaitCaptureDrain, performAutoCapture } from "./capture/auto-capture.js";
+import { CaptureEvidenceRecorder } from "./capture/capture-evidence.js";
+import { performUserProfileLearning } from "./profile/user-memory-learning.js";
+import { userPromptManager } from "./profile/user-prompt/user-prompt-manager.js";
+import { startWebServer, WebServer } from "./server/web-server.js";
+import type { ProviderDirectoryEntry } from "./server/api-handlers.js";
+import { ensureTursoReady } from "./storage/turso/ready.js";
+import { tursoConnectionManager } from "./storage/turso/connection-manager.js";
+import { retainPluginTurso } from "./storage/turso/plugin-refs.js";
+import { WebAuth } from "./server/web-auth.js";
 
 import { isConfigured, CONFIG, initConfig } from "./config.js";
-import { log } from "./services/logger.js";
+import { log } from "./shared/logger.js";
 import type { MemoryType } from "./types/index.js";
-import { getLanguageName } from "./services/language-detector.js";
-import { filterInjectedParts } from "./services/injected-prompt-filter.js";
-import type { MemoryScope } from "./services/client.js";
-import { getHostClientConfig } from "./services/ai/opencode-host-config.js";
-import { loadOpencodeProvider } from "./services/ai/opencode-provider-loader.js";
+import { getLanguageName } from "./shared/language-detector.js";
+import { filterInjectedParts } from "./capture/injected-prompt-filter.js";
+import type { MemoryScope } from "./memory/client.js";
+import { getHostClientConfig } from "./ai/opencode-host-config.js";
+import { loadOpencodeProvider } from "./ai/opencode-provider-loader.js";
 import {
   isInternalStructuredSession,
-  noteStructuredOutputStep,
   rememberSessionModel,
   STRUCTURED_OUTPUT_AGENT,
   STRUCTURED_OUTPUT_MAX_STEPS,
   STRUCTURED_OUTPUT_TOOLS,
-} from "./services/ai/opencode-provider.js";
+} from "./ai/opencode-provider.js";
 
 import {
   INTERNAL_CAPTURE_SESSION_TITLE,
   isInternalCaptureSessionTitle,
   isTrackedInternalCaptureSession,
-} from "./services/ai/internal-capture-sessions.js";
-import { notifyAutoCaptureProviderStatus } from "./services/auto-capture-config-status.js";
+} from "./ai/internal-capture-sessions.js";
+import { notifyAutoCaptureProviderStatus } from "./capture/auto-capture-config-status.js";
 
 export { INTERNAL_CAPTURE_SESSION_TITLE, isInternalCaptureSessionTitle };
 export {
   buildAutoCaptureConfigReminderMessage,
   notifyAutoCaptureProviderStatus,
-} from "./services/auto-capture-config-status.js";
+} from "./capture/auto-capture-config-status.js";
 
 export function isStructuredSummaryPromptMessage(userMessage: string): boolean {
   // This is the plugin's own structured-summary or profile-analysis request.
-  // OpenCode echoes it through chat.message like a normal user message, but
-  // capturing it would create self-referential memories / an infinite learning loop.
+  // Capturing it would create self-referential memories / an infinite learning loop.
   if (userMessage.includes("# User Profile Analysis")) {
     return true;
   }
@@ -365,11 +359,35 @@ export async function configureOpencodeHostTransport(ctx: {
   }
 }
 
-export const OpenCodeMemPlugin: Plugin = async (ctx: PluginInput) => {
+/** Host handle passed to {@link startMemoryRuntime}. Same shape as the historical plugin input. */
+export type MemoryRuntimeHost = MemPluginInput;
+
+export interface MemoryRuntime {
+  dispose(): Promise<void>;
+  memoryContext: {
+    ownsPendingCaptureSession?(sessionID: string): Promise<boolean>;
+    enabled(): boolean;
+    refreshOnPrompt(): boolean;
+    capturePrompt(
+      input: { sessionID: string },
+      output: { message: { id: string }; parts: MemPart[] }
+    ): Promise<boolean>;
+    load(sessionID: string): Promise<string>;
+  };
+  handleEvent(input: { event: { type: string; properties?: any } }): Promise<void>;
+  executeMemoryTool(args: any, toolContext: any): Promise<any>;
+  handleChatParams(input: any, output?: any): Promise<void>;
+}
+
+export function memoryToolDescription(): string {
+  return `Manage and query project memory (MATCH USER LANGUAGE: ${getLanguageName(CONFIG.autoCaptureLanguage || "en")}). Use 'search' with technical keywords/tags, 'add' to store knowledge, 'profile' for preferences. Use migrate/list-shards/export/import when a project directory moves. Search/list scope: project or all-projects.`;
+}
+
+export async function startMemoryRuntime(ctx: MemoryRuntimeHost): Promise<MemoryRuntime> {
   const { directory } = ctx;
   initConfig(directory);
   notifyAutoCaptureProviderStatus(ctx.client);
-  const { startAutoUpdate } = await import("./services/auto-update.js");
+  const { startAutoUpdate } = await import("./shared/auto-update.js");
   startAutoUpdate(ctx, CONFIG.autoUpdate);
   const tags = getTags(directory);
   let webServer: WebServer | null = null;
@@ -408,7 +426,9 @@ export const OpenCodeMemPlugin: Plugin = async (ctx: PluginInput) => {
     // Fire-and-forget: DB ready + embedding model must not block plugin init.
     (async () => {
       try {
-        await memoryClient.warmup();
+        // Storage only. Embedding weights load on the first embed, then idle out
+        // via embeddingIdleTimeoutMs (default 10 minutes).
+        await memoryClient.ensureStorageReady();
         (globalThis as any)[GLOBAL_PLUGIN_WARMUP_KEY] = true;
       } catch (error) {
         log("Plugin memory warmup failed", { error: String(error) });
@@ -541,7 +561,7 @@ export const OpenCodeMemPlugin: Plugin = async (ctx: PluginInput) => {
       log("Turso ready gate failed before web server start", { error: String(error) });
       if (ctx.client?.tui) {
         const { isTursoMultiProcessLockError } =
-          await import("./services/turso/connection-manager.js");
+          await import("./storage/turso/connection-manager.js");
         const lockHeld = isTursoMultiProcessLockError(error);
         ctx.client.tui
           .showToast({
@@ -567,7 +587,7 @@ export const OpenCodeMemPlugin: Plugin = async (ctx: PluginInput) => {
         await ensureTursoReady();
         tursoReadyForWeb = true;
       }
-      const { startMarkdownBackend } = await import("./services/markdown/backend.js");
+      const { startMarkdownBackend } = await import("./storage/markdown/backend.js");
       await startMarkdownBackend();
     } catch (mdError) {
       log("Markdown backend failed to start", { error: String(mdError) });
@@ -683,7 +703,7 @@ export const OpenCodeMemPlugin: Plugin = async (ctx: PluginInput) => {
     await captureEvidence.drain();
     await awaitCaptureDrain();
     try {
-      const { stopMarkdownBackend } = await import("./services/markdown/backend.js");
+      const { stopMarkdownBackend } = await import("./storage/markdown/backend.js");
       stopMarkdownBackend();
     } catch {
       /* ignore */
@@ -741,29 +761,29 @@ export const OpenCodeMemPlugin: Plugin = async (ctx: PluginInput) => {
   void resumePendingCaptures();
 
   // In-memory cache of the most recent authored prompt per session so relevance
-  // recall in V2/V1 always has the active prompt text even if user-prompts.db
-  // lookup returns empty or is mocked independently (#524).
+  // recall always has the active prompt text even if user-prompts.db lookup
+  // returns empty or is mocked independently (#524).
   const latestAuthoredPrompts = new Map<string, string>();
   const LATEST_AUTHORED_PROMPTS_LIMIT = 1000;
 
-  // Capture remains tied to authored prompts. V2 can rebuild request context
-  // independently when its in-memory session cache is lost on host/plugin reload.
+  // Capture remains tied to authored prompts. The V2 context hook can rebuild
+  // request context when its in-memory session cache is lost on host/plugin reload.
   const capturePrompt = async (
     sessionID: string,
     messageID: string,
-    parts: Part[]
+    parts: MemPart[]
   ): Promise<boolean> => {
     initConfig(directory, { onlyIfChanged: true });
     if (!isConfigured() || !CONFIG.chatMessage.enabled) return false;
 
     const textParts = parts.filter(
-      (p): p is Part & { type: "text"; text: string } => p.type === "text"
+      (p): p is MemPart & { type: "text"; text: string } => p.type === "text"
     );
 
     if (textParts.length === 0) return false;
 
-    // Host- and plugin-injected blocks reach this hook through the same
-    // parts array as real user input. Recording them would train both
+    // Host- and plugin-injected blocks can arrive in the same parts array as
+    // real user input. Recording them would train both
     // auto-capture and profile learning on another plugin's boilerplate.
     const authoredParts = CONFIG.chatMessage.filterInjectedPrompts
       ? filterInjectedParts(textParts, CONFIG.chatMessage.injectionMarkers)
@@ -781,7 +801,7 @@ export const OpenCodeMemPlugin: Plugin = async (ctx: PluginInput) => {
     // "user" messages are parent-agent prompts, not human input. Skipping the
     // save keeps them out of auto-capture and profile learning. Like other
     // non-authored turns, a false return also skips memory-context injection
-    // for that turn (V1 chat.message returns early; the V2 adapter suppresses it).
+    // for that turn (the V2 prompt hook suppresses it).
     if (!CONFIG.chatMessage.captureChildSessions && (await isChildSession(ctx.client, sessionID))) {
       log("skipping child-session prompt capture", { sessionID });
       return false;
@@ -826,10 +846,8 @@ export const OpenCodeMemPlugin: Plugin = async (ctx: PluginInput) => {
     return formatContextForPrompt(userId, projectMemories);
   };
 
-  return {
-    // V1 ignores this extra hook; the V2 adapter uses it during plugin reload.
+  const runtime: MemoryRuntime = {
     dispose: disposePlugin,
-    // Internal V2 bridge; V1 still injects synthetic parts through chat.message.
     memoryContext: {
       ownsPendingCaptureSession: async (sessionID: string) =>
         !cleanedUp &&
@@ -838,18 +856,13 @@ export const OpenCodeMemPlugin: Plugin = async (ctx: PluginInput) => {
         userPromptManager.hasPendingCaptureSession(sessionID, directory),
       enabled: () => {
         initConfig(directory, { onlyIfChanged: true });
-        return isConfigured() && CONFIG.chatMessage.enabled;
+        return isConfigured() && CONFIG.chatMessage.enabled === true;
       },
-      refreshOnPrompt: () => {
-        initConfig(directory, { onlyIfChanged: true });
-        return shouldRefreshRecallOnPrompt(
-          CONFIG.chatMessage.recall ?? "relevant",
-          CONFIG.chatMessage.injectOn ?? "first"
-        );
-      },
+      // relevant/both always re-query on each authored turn (issue #460)
+      refreshOnPrompt: () => true,
       capturePrompt: async (
         input: { sessionID: string },
-        output: { message: { id: string }; parts: Part[] }
+        output: { message: { id: string }; parts: MemPart[] }
       ) => capturePrompt(input.sessionID, output.message.id, output.parts),
       load: async (sessionID: string) => {
         initConfig(directory, { onlyIfChanged: true });
@@ -869,79 +882,14 @@ export const OpenCodeMemPlugin: Plugin = async (ctx: PluginInput) => {
         return loadMemoryContext(sessionID);
       },
     },
-    config: async (cfg) => {
-      applyStructuredOutputAgentConfig(cfg);
-    },
-
-    "chat.message": async (input, output) => {
-      initConfig(directory, { onlyIfChanged: true });
-      if (!isConfigured() || !CONFIG.chatMessage.enabled) return;
-
-      try {
-        if (!(await capturePrompt(input.sessionID, output.message.id, output.parts))) return;
-
-        const messagesResponse = await ctx.client.session.messages({
-          path: { id: input.sessionID },
-        });
-        const messages = messagesResponse.data || [];
-
-        const hasNonSyntheticUserMessages = messages.some(
-          (m) =>
-            m.info.role === "user" &&
-            !m.parts.every((p) => p.type !== "text" || p.synthetic === true)
-        );
-
-        const lastMessage = messages.length > 0 ? messages[messages.length - 1] : null;
-        const isAfterCompaction = lastMessage?.info?.summary === true;
-
-        // Relevance/both re-inject every authored turn so the query matches the
-        // current message (issue #460). Legacy recent keeps injectOn: first.
-        const shouldInject =
-          shouldRefreshRecallOnPrompt(
-            CONFIG.chatMessage.recall ?? "relevant",
-            CONFIG.chatMessage.injectOn ?? "first"
-          ) ||
-          !hasNonSyntheticUserMessages ||
-          (isAfterCompaction &&
-            messages.filter(
-              (m) =>
-                m.info.role === "user" &&
-                !m.parts.every((p) => p.type !== "text" || p.synthetic === true)
-            ).length === 1);
-
-        if (!shouldInject) return;
-
-        const memoryContext = await loadMemoryContext(input.sessionID);
-
-        if (memoryContext) {
-          const contextPart: Part = {
-            id: `prt-memory-context-${Date.now()}`,
-            sessionID: input.sessionID,
-            messageID: output.message.id,
-            type: "text",
-            text: memoryContext,
-            synthetic: true,
-          } as any;
-          output.parts.unshift(contextPart);
-        }
-      } catch (error) {
-        log("chat.message: ERROR", { error: String(error) });
-        if (ctx.client?.tui && CONFIG.showErrorToasts) {
-          await ctx.client.tui
-            .showToast({
-              body: {
-                title: "Memory System Error",
-                message: String(error),
-                variant: "error",
-                duration: 5000,
-              },
-            })
-            .catch(() => {});
-        }
-      }
-    },
-
-    "chat.params": async (input, output) => {
+    handleChatParams: async (
+      input: {
+        agent?: unknown;
+        message: { id: string };
+        model?: { providerID?: string; id?: string };
+      },
+      output?: { options?: Record<string, unknown> }
+    ) => {
       applyStructuredOutputChatParams(input, output);
 
       const sessionModel = input?.model;
@@ -953,397 +901,362 @@ export const OpenCodeMemPlugin: Plugin = async (ctx: PluginInput) => {
 
       if (!isConfigured() || CONFIG.opencodeModel !== "inherit") return;
 
+      const model = input.model;
+      if (typeof model?.providerID !== "string" || typeof model?.id !== "string") return;
+
       try {
-        await userPromptManager.setPromptModel(
-          input.message.id,
-          input.model.providerID,
-          input.model.id
-        );
+        await userPromptManager.setPromptModel(input.message.id, model.providerID, model.id);
       } catch (error) {
         log("chat.params: ERROR", { error: String(error) });
       }
     },
 
-    tool: {
-      memory: tool({
-        description: `Manage and query project memory (MATCH USER LANGUAGE: ${getLanguageName(CONFIG.autoCaptureLanguage || "en")}). Use 'search' with technical keywords/tags, 'add' to store knowledge, 'profile' for preferences. Use migrate/list-shards/export/import when a project directory moves. Search/list scope: project or all-projects.`,
-        args: {
-          mode: tool.schema
-            .enum([
-              "add",
-              "search",
-              "profile",
-              "list",
-              "forget",
-              "help",
-              "migrate",
-              "list-shards",
-              "export",
-              "import",
-            ])
-            .optional(),
-          content: tool.schema.string().optional(),
-          query: tool.schema.string().optional(),
-          tags: tool.schema.string().optional(),
-          type: tool.schema.string().optional(),
-          memoryId: tool.schema.string().optional(),
-          limit: tool.schema.number().optional(),
-          scope: tool.schema.enum(["project", "all-projects"]).optional(),
-          fromPath: tool.schema.string().optional(),
-          fromHash: tool.schema.string().optional(),
-          outputPath: tool.schema.string().optional(),
-          inputPath: tool.schema.string().optional(),
-          dryRun: tool.schema.boolean().optional(),
-          allowLinkedSource: tool.schema.boolean().optional(),
-        },
-        async execute(args: {
-          mode?:
-            | "add"
-            | "search"
-            | "profile"
-            | "list"
-            | "forget"
-            | "help"
-            | "migrate"
-            | "list-shards"
-            | "export"
-            | "import";
-          content?: string;
-          query?: string;
-          tags?: string;
-          type?: MemoryType;
-          memoryId?: string;
-          limit?: number;
-          scope?: MemoryScope;
-          fromPath?: string;
-          fromHash?: string;
-          outputPath?: string;
-          inputPath?: string;
-          dryRun?: boolean;
-          allowLinkedSource?: boolean;
-        }) {
-          if (!isConfigured()) {
+    executeMemoryTool: async (
+      args: {
+        mode?:
+          | "add"
+          | "search"
+          | "profile"
+          | "list"
+          | "forget"
+          | "help"
+          | "migrate"
+          | "list-shards"
+          | "export"
+          | "import";
+        content?: string;
+        query?: string;
+        tags?: string;
+        type?: MemoryType;
+        memoryId?: string;
+        limit?: number;
+        scope?: MemoryScope;
+        fromPath?: string;
+        fromHash?: string;
+        outputPath?: string;
+        inputPath?: string;
+        dryRun?: boolean;
+        allowLinkedSource?: boolean;
+      },
+      _toolContext: any
+    ) => {
+      if (!isConfigured()) {
+        return JSON.stringify({
+          success: false,
+          error: "Memory system not configured properly.",
+        });
+      }
+
+      const mode = args.mode || "help";
+      const needsEmbedding = !["help", "list-shards", "migrate", "export"].includes(mode);
+
+      if (needsEmbedding) {
+        const embeddingInitError = memoryClient.getEmbeddingInitError?.();
+        if (embeddingInitError) {
+          return JSON.stringify({ success: false, error: embeddingInitError });
+        }
+      }
+
+      try {
+        if (needsEmbedding) {
+          await memoryClient.warmup();
+        } else if (mode !== "help") {
+          await memoryClient.ensureStorageReady();
+        }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        return JSON.stringify({
+          success: false,
+          error: `Memory system failed to initialize: ${message}`,
+        });
+      }
+
+      const langName = getLanguageName(CONFIG.autoCaptureLanguage || "en");
+
+      try {
+        switch (mode) {
+          case "help":
             return JSON.stringify({
-              success: false,
-              error: "Memory system not configured properly.",
+              success: true,
+              message: "Memory System Usage Guide",
+              commands: [
+                {
+                  command: "add",
+                  description: `Store new memory (MATCH USER LANGUAGE: ${langName})`,
+                  args: ["content", "type?", "tags?"],
+                },
+                {
+                  command: "search",
+                  description: `Search memories via keywords (MATCH USER LANGUAGE: ${langName})`,
+                  args: ["query"],
+                },
+                {
+                  command: "profile",
+                  description:
+                    "View user profile or save an explicit preference (provide content to write)",
+                  args: ["content?"],
+                },
+                { command: "list", description: "List recent memories", args: ["limit?"] },
+                { command: "forget", description: "Remove memory", args: ["memoryId"] },
+                {
+                  command: "list-shards",
+                  description: "List project memory shards and orphaned path associations",
+                  args: [],
+                },
+                {
+                  command: "migrate",
+                  description:
+                    "Reassociate orphaned project shards after a directory move (target must be empty)",
+                  args: ["fromPath?", "fromHash?", "dryRun?", "allowLinkedSource?"],
+                },
+                {
+                  command: "export",
+                  description: "Export current project memories to a portable JSON file",
+                  args: ["outputPath"],
+                },
+                {
+                  command: "import",
+                  description:
+                    "Import memories from a portable JSON file (re-embeds; aborts on duplicate ids)",
+                  args: ["inputPath", "dryRun?"],
+                },
+              ],
+              tagGuidance: "Use technical keywords for search. Tags rank highest.",
+            });
+
+          case "add": {
+            if (!args.content) return JSON.stringify({ success: false, error: "content required" });
+            const sanitizedContent = stripPrivateContent(args.content);
+            if (isFullyPrivate(args.content))
+              return JSON.stringify({ success: false, error: "Private content blocked" });
+            const tagInfo = tags.project;
+            const parsedTags = args.tags
+              ? args.tags.split(",").map((t) => sanitizeMemoryContent(t).trim().toLowerCase())
+              : undefined;
+            const result = await memoryClient.addMemory(sanitizedContent, tagInfo.tag, {
+              type: args.type,
+              tags: parsedTags,
+              displayName: tagInfo.displayName,
+              userName: tagInfo.userName,
+              userEmail: tagInfo.userEmail,
+              projectPath: tagInfo.projectPath,
+              projectName: tagInfo.projectName,
+              gitRepoUrl: tagInfo.gitRepoUrl,
+            });
+            return JSON.stringify({
+              success: result.success,
+              message: result.success ? `Memory added` : result.error,
+              id: result.success ? result.id : undefined,
+              tags: parsedTags,
             });
           }
 
-          const mode = args.mode || "help";
-          const needsEmbedding = !["help", "list-shards", "migrate", "export"].includes(mode);
-
-          if (needsEmbedding) {
-            const embeddingInitError = memoryClient.getEmbeddingInitError?.();
-            if (embeddingInitError) {
-              return JSON.stringify({ success: false, error: embeddingInitError });
-            }
+          case "search": {
+            if (!args.query) return JSON.stringify({ success: false, error: "query required" });
+            const searchRes = await memoryClient.searchMemories(
+              args.query,
+              tags.project.tag,
+              args.scope ?? CONFIG.memory.defaultScope
+            );
+            if (!searchRes.success)
+              return JSON.stringify({ success: false, error: searchRes.error });
+            return formatSearchResults(args.query, searchRes, args.limit);
           }
 
-          try {
-            if (needsEmbedding) {
-              await memoryClient.warmup();
-            } else if (mode !== "help") {
-              await memoryClient.ensureStorageReady();
+          case "profile": {
+            if (args.query) {
+              return JSON.stringify({
+                success: false,
+                error:
+                  "query is not valid for profile mode. Use content to write a preference or omit all args to read.",
+              });
             }
-          } catch (error) {
-            const message = error instanceof Error ? error.message : String(error);
+
+            const { userProfileManager } =
+              await import("./profile/user-profile/user-profile-manager.js");
+            const { toPublicProfileData } = await import("./profile/user-profile/profile-utils.js");
+            const { tryAcquireProfileLearningLock } =
+              await import("./profile/user-profile/learning-lock.js");
+
+            const userId = tags.user.userEmail || "unknown";
+
+            // --- WRITE: explicit preference ---
+            if (args.content !== undefined) {
+              const trimmed = args.content.trim();
+              if (!trimmed) {
+                return JSON.stringify({ success: false, error: "content must not be blank" });
+              }
+
+              if (!tags.user.userEmail) {
+                return JSON.stringify({
+                  success: false,
+                  error:
+                    "Cannot save profile preference because no user email could be resolved. Configure userEmailOverride or git user.email.",
+                });
+              }
+
+              const sanitizedContent = stripPrivateContent(trimmed);
+              const hasNonPrivateContent =
+                sanitizedContent.replace(/\[REDACTED\]/g, "").trim().length > 0;
+
+              if (isFullyPrivate(trimmed) || !hasNonPrivateContent) {
+                return JSON.stringify({ success: false, error: "Private content blocked" });
+              }
+
+              // Hold the same non-reentrant learning lock as performUserProfileLearning
+              // so mergeProfileData's cold-buffer round cannot race learning. Do not
+              // acquire inside mergeProfileData — learning already holds this lock.
+              const releaseProfileWriteLock = await tryAcquireProfileLearningLock(directory);
+              if (!releaseProfileWriteLock) {
+                return JSON.stringify({
+                  success: false,
+                  error:
+                    "Profile preference save is temporarily unavailable because profile learning holds the lock. Retry shortly.",
+                });
+              }
+
+              try {
+                const newPreference = {
+                  category: "explicit",
+                  description: sanitizedContent,
+                  confidence: 1.0,
+                  frequency: 1,
+                  evidence: ["manual-write"],
+                  lastSeen: Date.now(),
+                };
+
+                const existingProfile = await userProfileManager.getActiveProfile(userId);
+
+                if (existingProfile) {
+                  const existingData = JSON.parse(existingProfile.profileData);
+                  const mergedData = await userProfileManager.mergeProfileData(
+                    existingData,
+                    {
+                      preferences: [newPreference],
+                    },
+                    undefined,
+                    existingProfile.id
+                  );
+                  await userProfileManager.updateProfile(
+                    existingProfile.id,
+                    mergedData,
+                    0,
+                    `Explicit preference added: ${sanitizedContent.slice(0, 80)}`
+                  );
+                  return JSON.stringify({
+                    success: true,
+                    message: "Preference saved to profile",
+                  });
+                }
+
+                await userProfileManager.createProfile(
+                  userId,
+                  tags.user.displayName || userId,
+                  tags.user.userName || userId,
+                  tags.user.userEmail || userId,
+                  { preferences: [newPreference], patterns: [], workflows: [] },
+                  0
+                );
+                return JSON.stringify({
+                  success: true,
+                  message: "Profile created with preference",
+                });
+              } finally {
+                await releaseProfileWriteLock();
+              }
+            }
+
+            // --- READ: no content provided ---
+            const profile = await userProfileManager.getActiveProfile(userId);
+            if (!profile) return JSON.stringify({ success: true, profile: null });
+            const pData = toPublicProfileData(JSON.parse(profile.profileData));
             return JSON.stringify({
-              success: false,
-              error: `Memory system failed to initialize: ${message}`,
+              success: true,
+              profile: {
+                ...pData,
+                version: profile.version,
+                lastAnalyzed: profile.lastAnalyzedAt,
+              },
             });
           }
 
-          const langName = getLanguageName(CONFIG.autoCaptureLanguage || "en");
-
-          try {
-            switch (mode) {
-              case "help":
-                return JSON.stringify({
-                  success: true,
-                  message: "Memory System Usage Guide",
-                  commands: [
-                    {
-                      command: "add",
-                      description: `Store new memory (MATCH USER LANGUAGE: ${langName})`,
-                      args: ["content", "type?", "tags?"],
-                    },
-                    {
-                      command: "search",
-                      description: `Search memories via keywords (MATCH USER LANGUAGE: ${langName})`,
-                      args: ["query"],
-                    },
-                    {
-                      command: "profile",
-                      description:
-                        "View user profile or save an explicit preference (provide content to write)",
-                      args: ["content?"],
-                    },
-                    { command: "list", description: "List recent memories", args: ["limit?"] },
-                    { command: "forget", description: "Remove memory", args: ["memoryId"] },
-                    {
-                      command: "list-shards",
-                      description: "List project memory shards and orphaned path associations",
-                      args: [],
-                    },
-                    {
-                      command: "migrate",
-                      description:
-                        "Reassociate orphaned project shards after a directory move (target must be empty)",
-                      args: ["fromPath?", "fromHash?", "dryRun?", "allowLinkedSource?"],
-                    },
-                    {
-                      command: "export",
-                      description: "Export current project memories to a portable JSON file",
-                      args: ["outputPath"],
-                    },
-                    {
-                      command: "import",
-                      description:
-                        "Import memories from a portable JSON file (re-embeds; aborts on duplicate ids)",
-                      args: ["inputPath", "dryRun?"],
-                    },
-                  ],
-                  tagGuidance: "Use technical keywords for search. Tags rank highest.",
-                });
-
-              case "add": {
-                if (!args.content)
-                  return JSON.stringify({ success: false, error: "content required" });
-                const sanitizedContent = stripPrivateContent(args.content);
-                if (isFullyPrivate(args.content))
-                  return JSON.stringify({ success: false, error: "Private content blocked" });
-                const tagInfo = tags.project;
-                const parsedTags = args.tags
-                  ? args.tags.split(",").map((t) => sanitizeMemoryContent(t).trim().toLowerCase())
-                  : undefined;
-                const result = await memoryClient.addMemory(sanitizedContent, tagInfo.tag, {
-                  type: args.type,
-                  tags: parsedTags,
-                  displayName: tagInfo.displayName,
-                  userName: tagInfo.userName,
-                  userEmail: tagInfo.userEmail,
-                  projectPath: tagInfo.projectPath,
-                  projectName: tagInfo.projectName,
-                  gitRepoUrl: tagInfo.gitRepoUrl,
-                });
-                return JSON.stringify({
-                  success: result.success,
-                  message: result.success ? `Memory added` : result.error,
-                  id: result.success ? result.id : undefined,
-                  tags: parsedTags,
-                });
-              }
-
-              case "search": {
-                if (!args.query) return JSON.stringify({ success: false, error: "query required" });
-                const searchRes = await memoryClient.searchMemories(
-                  args.query,
-                  tags.project.tag,
-                  args.scope ?? CONFIG.memory.defaultScope
-                );
-                if (!searchRes.success)
-                  return JSON.stringify({ success: false, error: searchRes.error });
-                return formatSearchResults(args.query, searchRes, args.limit);
-              }
-
-              case "profile": {
-                if (args.query) {
-                  return JSON.stringify({
-                    success: false,
-                    error:
-                      "query is not valid for profile mode. Use content to write a preference or omit all args to read.",
-                  });
-                }
-
-                const { userProfileManager } =
-                  await import("./services/user-profile/user-profile-manager.js");
-                const { toPublicProfileData } =
-                  await import("./services/user-profile/profile-utils.js");
-                const { tryAcquireProfileLearningLock } =
-                  await import("./services/user-profile/learning-lock.js");
-
-                const userId = tags.user.userEmail || "unknown";
-
-                // --- WRITE: explicit preference ---
-                if (args.content !== undefined) {
-                  const trimmed = args.content.trim();
-                  if (!trimmed) {
-                    return JSON.stringify({ success: false, error: "content must not be blank" });
-                  }
-
-                  if (!tags.user.userEmail) {
-                    return JSON.stringify({
-                      success: false,
-                      error:
-                        "Cannot save profile preference because no user email could be resolved. Configure userEmailOverride or git user.email.",
-                    });
-                  }
-
-                  const sanitizedContent = stripPrivateContent(trimmed);
-                  const hasNonPrivateContent =
-                    sanitizedContent.replace(/\[REDACTED\]/g, "").trim().length > 0;
-
-                  if (isFullyPrivate(trimmed) || !hasNonPrivateContent) {
-                    return JSON.stringify({ success: false, error: "Private content blocked" });
-                  }
-
-                  // Hold the same non-reentrant learning lock as performUserProfileLearning
-                  // so mergeProfileData's cold-buffer round cannot race learning. Do not
-                  // acquire inside mergeProfileData — learning already holds this lock.
-                  const releaseProfileWriteLock = await tryAcquireProfileLearningLock(directory);
-                  if (!releaseProfileWriteLock) {
-                    return JSON.stringify({
-                      success: false,
-                      error:
-                        "Profile preference save is temporarily unavailable because profile learning holds the lock. Retry shortly.",
-                    });
-                  }
-
-                  try {
-                    const newPreference = {
-                      category: "explicit",
-                      description: sanitizedContent,
-                      confidence: 1.0,
-                      frequency: 1,
-                      evidence: ["manual-write"],
-                      lastSeen: Date.now(),
-                    };
-
-                    const existingProfile = await userProfileManager.getActiveProfile(userId);
-
-                    if (existingProfile) {
-                      const existingData = JSON.parse(existingProfile.profileData);
-                      const mergedData = await userProfileManager.mergeProfileData(
-                        existingData,
-                        {
-                          preferences: [newPreference],
-                        },
-                        undefined,
-                        existingProfile.id
-                      );
-                      await userProfileManager.updateProfile(
-                        existingProfile.id,
-                        mergedData,
-                        0,
-                        `Explicit preference added: ${sanitizedContent.slice(0, 80)}`
-                      );
-                      return JSON.stringify({
-                        success: true,
-                        message: "Preference saved to profile",
-                      });
-                    }
-
-                    await userProfileManager.createProfile(
-                      userId,
-                      tags.user.displayName || userId,
-                      tags.user.userName || userId,
-                      tags.user.userEmail || userId,
-                      { preferences: [newPreference], patterns: [], workflows: [] },
-                      0
-                    );
-                    return JSON.stringify({
-                      success: true,
-                      message: "Profile created with preference",
-                    });
-                  } finally {
-                    await releaseProfileWriteLock();
-                  }
-                }
-
-                // --- READ: no content provided ---
-                const profile = await userProfileManager.getActiveProfile(userId);
-                if (!profile) return JSON.stringify({ success: true, profile: null });
-                const pData = toPublicProfileData(JSON.parse(profile.profileData));
-                return JSON.stringify({
-                  success: true,
-                  profile: {
-                    ...pData,
-                    version: profile.version,
-                    lastAnalyzed: profile.lastAnalyzedAt,
-                  },
-                });
-              }
-
-              case "list": {
-                const listRes = await memoryClient.listMemories(
-                  tags.project.tag,
-                  args.limit || 20,
-                  args.scope ?? CONFIG.memory.defaultScope
-                );
-                if (!listRes.success)
-                  return JSON.stringify({ success: false, error: listRes.error });
-                return JSON.stringify({
-                  success: true,
-                  count: listRes.memories?.length,
-                  memories: listRes.memories?.map((m: any) => ({
-                    id: m.id,
-                    content: m.summary,
-                    createdAt: m.createdAt,
-                  })),
-                });
-              }
-
-              case "forget": {
-                if (!args.memoryId)
-                  return JSON.stringify({ success: false, error: "memoryId required" });
-                const delRes = await memoryClient.deleteMemory(args.memoryId);
-                return JSON.stringify({ success: delRes.success, message: `Memory removed` });
-              }
-
-              case "list-shards": {
-                const listShardsRes = await memoryClient.listShards(directory);
-                return JSON.stringify(listShardsRes);
-              }
-
-              case "migrate": {
-                if (!args.fromPath && !args.fromHash) {
-                  return JSON.stringify({
-                    success: false,
-                    error:
-                      "fromPath or fromHash required. Run memory list-shards to discover orphaned shards.",
-                  });
-                }
-                const migrateRes = await memoryClient.migrateProjectPath({
-                  currentDirectory: directory,
-                  fromPath: args.fromPath,
-                  fromHash: args.fromHash,
-                  dryRun: args.dryRun,
-                  allowLinkedSource: args.allowLinkedSource,
-                });
-                return JSON.stringify(migrateRes);
-              }
-
-              case "export": {
-                if (!args.outputPath) {
-                  return JSON.stringify({ success: false, error: "outputPath required" });
-                }
-                const exportRes = await memoryClient.exportMemories(directory, args.outputPath);
-                return JSON.stringify(exportRes);
-              }
-
-              case "import": {
-                if (!args.inputPath) {
-                  return JSON.stringify({ success: false, error: "inputPath required" });
-                }
-                const importRes = await memoryClient.importMemories(
-                  directory,
-                  args.inputPath,
-                  args.dryRun
-                );
-                return JSON.stringify(importRes);
-              }
-
-              default:
-                return JSON.stringify({ success: false, error: `Unknown mode: ${mode}` });
-            }
-          } catch (error) {
-            return JSON.stringify({ success: false, error: String(error) });
+          case "list": {
+            const listRes = await memoryClient.listMemories(
+              tags.project.tag,
+              args.limit || 20,
+              args.scope ?? CONFIG.memory.defaultScope
+            );
+            if (!listRes.success) return JSON.stringify({ success: false, error: listRes.error });
+            return JSON.stringify({
+              success: true,
+              count: listRes.memories?.length,
+              memories: listRes.memories?.map((m: any) => ({
+                id: m.id,
+                content: m.summary,
+                createdAt: m.createdAt,
+              })),
+            });
           }
-        },
-      }),
+
+          case "forget": {
+            if (!args.memoryId)
+              return JSON.stringify({ success: false, error: "memoryId required" });
+            const delRes = await memoryClient.deleteMemory(args.memoryId);
+            return JSON.stringify({ success: delRes.success, message: `Memory removed` });
+          }
+
+          case "list-shards": {
+            const listShardsRes = await memoryClient.listShards(directory);
+            return JSON.stringify(listShardsRes);
+          }
+
+          case "migrate": {
+            if (!args.fromPath && !args.fromHash) {
+              return JSON.stringify({
+                success: false,
+                error:
+                  "fromPath or fromHash required. Run memory list-shards to discover orphaned shards.",
+              });
+            }
+            const migrateRes = await memoryClient.migrateProjectPath({
+              currentDirectory: directory,
+              fromPath: args.fromPath,
+              fromHash: args.fromHash,
+              dryRun: args.dryRun,
+              allowLinkedSource: args.allowLinkedSource,
+            });
+            return JSON.stringify(migrateRes);
+          }
+
+          case "export": {
+            if (!args.outputPath) {
+              return JSON.stringify({ success: false, error: "outputPath required" });
+            }
+            const exportRes = await memoryClient.exportMemories(directory, args.outputPath);
+            return JSON.stringify(exportRes);
+          }
+
+          case "import": {
+            if (!args.inputPath) {
+              return JSON.stringify({ success: false, error: "inputPath required" });
+            }
+            const importRes = await memoryClient.importMemories(
+              directory,
+              args.inputPath,
+              args.dryRun
+            );
+            return JSON.stringify(importRes);
+          }
+
+          default:
+            return JSON.stringify({ success: false, error: `Unknown mode: ${mode}` });
+        }
+      } catch (error) {
+        return JSON.stringify({ success: false, error: String(error) });
+      }
     },
 
-    event: async (input: { event: { type: string; properties?: any } }) => {
+    handleEvent: async (input: { event: { type: string; properties?: any } }) => {
       const event = input.event;
       if (!cleanedUp && isConfigured() && CONFIG.autoCaptureEnabled) {
         try {
@@ -1376,33 +1289,8 @@ export const OpenCodeMemPlugin: Plugin = async (ctx: PluginInput) => {
         return;
       }
 
-      // Client-side step watchdog for internal structured-output sessions (#278).
-      // OpenCode's agent.steps soft-cap does not hard-stop json_schema loops when
-      // forced StructuredOutput keeps failing (e.g. opencode-claude-auth).
-      if (event.type === "message.part.updated") {
-        const part = event.properties?.part;
-        if (part?.type === "step-start" && typeof part.sessionID === "string") {
-          const { shouldAbort, steps } = noteStructuredOutputStep(part.sessionID);
-          if (shouldAbort) {
-            log("Aborting structured-output session after step budget", {
-              sessionID: part.sessionID,
-              steps,
-              maxSteps: STRUCTURED_OUTPUT_MAX_STEPS,
-            });
-            try {
-              await ctx.client.session.abort({ path: { id: part.sessionID } });
-            } catch (error) {
-              log("structured-output step abort failed", {
-                sessionID: part.sessionID,
-                error: String(error),
-              });
-            }
-          }
-        }
-        return;
-      }
-
-      if (event.type === "session.idle") {
+      // V2 execution-terminal events drive auto-capture and profile learning.
+      if (isSessionExecutionTerminal(event.type)) {
         if (!isConfigured() || !CONFIG.autoCaptureEnabled) return;
         if (cleanedUp) return;
         const sessionID = event.properties?.sessionID;
@@ -1443,10 +1331,10 @@ export const OpenCodeMemPlugin: Plugin = async (ctx: PluginInput) => {
             // Retention cleanup stays owner-only: it is storage-wide maintenance
             // that has no reason to run once per active instance.
             if (webServer?.isServerOwner()) {
-              const { cleanupService } = await import("./services/cleanup-service.js");
+              const { cleanupService } = await import("./memory/cleanup-service.js");
               if (await cleanupService.shouldRunCleanup()) await cleanupService.runCleanup();
 
-              const { dreamingService } = await import("./services/dreaming-service.js");
+              const { dreamingService } = await import("./memory/dreaming-service.js");
               await dreamingService.maybeRun(directory);
             }
           } catch (error) {
@@ -1466,10 +1354,9 @@ export const OpenCodeMemPlugin: Plugin = async (ctx: PluginInput) => {
         }
       }
 
-      if (event.type === "session.compacted") {
-        if (!isConfigured() || !CONFIG.compaction.enabled) return;
-
+      if (event.type === "session.compaction.ended") {
         const sessionID = event.properties?.sessionID;
+        if (!isConfigured() || !CONFIG.compaction.enabled) return;
         if (!sessionID) return;
 
         try {
@@ -1541,7 +1428,9 @@ export const OpenCodeMemPlugin: Plugin = async (ctx: PluginInput) => {
       }
     },
   };
-};
+
+  return runtime;
+}
 
 function formatSearchResults(query: string, results: any, limit?: number): string {
   const memoryResults = results.results || [];

@@ -4,11 +4,10 @@ const moduleUrl = (path) => new URL("../../src/" + path + ".js", import.meta.url
 const config = {
   chatMessage: {
     enabled: true,
-    injectOn: "first",
     maxMemories: 3,
     excludeCurrentSession: true,
     filterInjectedPrompts: true,
-    recall: "recent",
+    recall: "relevant",
     recallScope: "default",
   },
   memory: { defaultScope: "project" },
@@ -36,7 +35,7 @@ mock.module(moduleUrl("config"), () => ({
   initConfig() {},
   isConfigured: () => configured,
 }));
-mock.module(moduleUrl("services/client"), () => ({
+mock.module(moduleUrl("memory/client"), () => ({
   memoryClient: {
     searchMemories: async () => {
       searchCount++;
@@ -64,13 +63,13 @@ mock.module(moduleUrl("services/client"), () => ({
     },
   },
 }));
-mock.module(moduleUrl("services/tags"), () => ({
+mock.module(moduleUrl("memory/tags"), () => ({
   getTags: () => ({
     project: { tag: "fixture-project" },
     user: { userEmail: "fixture-user" },
   }),
 }));
-mock.module(moduleUrl("services/context"), () => ({
+mock.module(moduleUrl("memory/context"), () => ({
   // Mirror production: empty project memories yield "" unless a profile block exists.
   formatContextForPrompt: async (_user, data) => {
     const results = data?.results ?? [];
@@ -86,25 +85,25 @@ mock.module(moduleUrl("services/context"), () => ({
     return "<memory_context>" + results.map((m) => m.memory).join("|") + "</memory_context>";
   },
 }));
-mock.module(moduleUrl("services/user-prompt/user-prompt-manager"), () => ({
+mock.module(moduleUrl("profile/user-prompt/user-prompt-manager"), () => ({
   userPromptManager: {
     savePrompt: async (...args) => captures.push(args),
     setPromptModel: async () => {},
     getLatestPromptTextForSession: async () => latestSavedPromptText,
   },
 }));
-mock.module(moduleUrl("services/logger"), () => ({
+mock.module(moduleUrl("shared/logger"), () => ({
   log() {},
   safeLog() {},
   serializeError: (error) => ({ error: error instanceof Error ? error.message : String(error) }),
 }));
-mock.module(moduleUrl("services/web-server"), () => ({
+mock.module(moduleUrl("server/web-server"), () => ({
   startWebServer: async () => null,
   WebServer: class {},
 }));
-mock.module(moduleUrl("services/auto-update"), () => ({ startAutoUpdate() {} }));
-const { OpenCodeMemPlugin } = await import(moduleUrl("index"));
-const { registerV2Adapter } = await import(moduleUrl("v2/adapter"));
+mock.module(moduleUrl("shared/auto-update"), () => ({ startAutoUpdate() {} }));
+const { startMemoryRuntime } = await import(moduleUrl("index"));
+const { registerMemoryPlugin } = await import(moduleUrl("host/adapter"));
 const client = {
   provider: { list: async () => ({ data: { connected: [] } }) },
   session: {
@@ -112,10 +111,10 @@ const client = {
     get: async ({ path }) => ({ data: { title: titles.get(path.id) ?? "regular task" } }),
   },
 };
-const plugin = await OpenCodeMemPlugin({ directory: "/fixture-project", client });
+const runtime = await startMemoryRuntime({ directory: "/fixture-project", client });
 async function adapter() {
   const hooks = new Map();
-  const cleanup = await registerV2Adapter(
+  const cleanup = await registerMemoryPlugin(
     {
       location: {
         directory: "/fixture-project",
@@ -124,7 +123,7 @@ async function adapter() {
       tool: { transform: async () => {} },
       session: { hook: async (name, callback) => hooks.set(name, callback) },
     },
-    { ...plugin, event: undefined, dispose: undefined }
+    { ...runtime, dispose: async () => {} }
   );
   return {
     async prompt(sessionID, text, id) {
@@ -169,7 +168,6 @@ output.afterResume = await host.context("first");
 memories = [{ summary: "other session knowledge", createdAt: new Date().toISOString() }];
 output.otherSession = await host.context("other");
 output.originalSessionAfterOther = await host.context("first");
-config.chatMessage.injectOn = "always";
 await host.prompt("always", "first always prompt", "msg-4");
 output.alwaysFirst = await host.context("always");
 memories = [{ summary: "refreshed project knowledge", createdAt: new Date().toISOString() }];
@@ -206,7 +204,6 @@ host = await adapter();
 const capturesBeforeAlwaysResume = captures.length;
 output.alwaysResumed = await host.context("always");
 output.alwaysResumeCaptured = captures.length - capturesBeforeAlwaysResume;
-config.chatMessage.injectOn = "first";
 memories = [{ summary: "cold prompt knowledge", createdAt: new Date().toISOString() }];
 await host.prompt("first", "first prompt after cold reload", "msg-11");
 output.coldPrompt = await host.context("first");
@@ -228,30 +225,20 @@ output.captures = captures.map(([sessionID, messageID, , text]) => ({
   messageID,
   text,
 }));
-// V1 still injects synthetic message parts according to its history policy.
-const v1 = {
-  message: { id: "v1-first" },
-  parts: [{ type: "text", text: "v1 user prompt" }],
-};
-await plugin["chat.message"]({ sessionID: "v1" }, v1);
-output.v1First = v1.parts;
-histories.set("v1", [{ info: { role: "user" }, parts: [{ type: "text", text: "prior" }] }]);
-const later = {
-  message: { id: "v1-later" },
-  parts: [{ type: "text", text: "later v1 prompt" }],
-};
-await plugin["chat.message"]({ sessionID: "v1" }, later);
-output.v1Later = later.parts;
 // Relevant-mode failure fallback uses the same per-turn cache as semantic recall.
 config.chatMessage.recall = "relevant";
 const lookupsBeforeFallback = lookupCount;
+const searchesBeforeFallback = searchCount;
 memories = [
   { id: "fallback-a", summary: "fallback session A", createdAt: new Date().toISOString() },
 ];
 await host.prompt("fallback-a", "first fallback prompt", "msg-fallback-a1");
 output.fallbackFirst = await host.context("fallback-a");
 output.fallbackModelStep = await host.context("fallback-a");
-output.fallbackInitialCounts = { search: searchCount, list: lookupCount - lookupsBeforeFallback };
+output.fallbackInitialCounts = {
+  search: searchCount - searchesBeforeFallback,
+  list: lookupCount - lookupsBeforeFallback,
+};
 memories = [
   { id: "fallback-b", summary: "fallback session B", createdAt: new Date().toISOString() },
 ];
@@ -264,12 +251,18 @@ memories = [
 await host.prompt("fallback-a", "next authored prompt retries", "msg-fallback-a2");
 output.fallbackNextTurn = await host.context("fallback-a");
 output.fallbackNextStep = await host.context("fallback-a");
-output.fallbackNextCounts = { search: searchCount, list: lookupCount - lookupsBeforeFallback };
+output.fallbackNextCounts = {
+  search: searchCount - searchesBeforeFallback,
+  list: lookupCount - lookupsBeforeFallback,
+};
 failSearch = false;
 await host.prompt("fallback-a", "successful empty retrieval", "msg-fallback-a3");
 output.fallbackRecoveredEmpty = await host.context("fallback-a");
 output.fallbackOtherAfterRecovery = await host.context("fallback-b");
-output.fallbackFinalCounts = { search: searchCount, list: lookupCount - lookupsBeforeFallback };
+output.fallbackFinalCounts = {
+  search: searchCount - searchesBeforeFallback,
+  list: lookupCount - lookupsBeforeFallback,
+};
 // Relevant-mode semantic matches inject project memories even when DB prompt read returns null.
 latestSavedPromptText = null;
 semanticResults = [
@@ -283,5 +276,5 @@ semanticResults = [
 await host.prompt("semantic-sess", "目前mem 跳过捕获的原因是否正常", "msg-sem-1");
 output.semanticInjected = await host.context("semantic-sess");
 await host.cleanup();
-await plugin.dispose();
+await runtime.dispose();
 console.log(JSON.stringify(output));

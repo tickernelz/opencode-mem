@@ -82,7 +82,7 @@ mock.module(moduleUrl("config"), () => ({
   isConfigured: () => true,
 }));
 
-mock.module(moduleUrl("services/client"), () => ({
+mock.module(moduleUrl("memory/client"), () => ({
   memoryClient: {
     warmup: async () => {},
     close: async () => {},
@@ -91,14 +91,14 @@ mock.module(moduleUrl("services/client"), () => ({
   },
 }));
 
-mock.module(moduleUrl("services/tags"), () => ({
+mock.module(moduleUrl("memory/tags"), () => ({
   getTags: () => ({
     project: { tag: "fixture-project", projectPath: "/workspace/project" },
     user: { userEmail: "fixture-user" },
   }),
 }));
 
-mock.module(moduleUrl("services/context"), () => ({
+mock.module(moduleUrl("memory/context"), () => ({
   formatContextForPrompt: async () => "",
 }));
 
@@ -115,7 +115,7 @@ const promptRows = [
   },
 ];
 
-mock.module(moduleUrl("services/user-prompt/user-prompt-manager"), () => ({
+mock.module(moduleUrl("profile/user-prompt/user-prompt-manager"), () => ({
   userPromptManager: {
     getCaptureEvidence: async () => null,
     getPendingCaptureSessions: async () => [],
@@ -142,7 +142,7 @@ mock.module(moduleUrl("services/user-prompt/user-prompt-manager"), () => ({
   },
 }));
 
-mock.module(moduleUrl("services/logger"), () => ({
+mock.module(moduleUrl("shared/logger"), () => ({
   log: (...args) =>
     logs.push(args.map((a) => (typeof a === "string" ? a : JSON.stringify(a))).join(" ")),
   safeLog: (...args) =>
@@ -150,17 +150,17 @@ mock.module(moduleUrl("services/logger"), () => ({
   serializeError: (error) => ({ error: error instanceof Error ? error.message : String(error) }),
 }));
 
-mock.module(moduleUrl("services/web-server"), () => ({
+mock.module(moduleUrl("server/web-server"), () => ({
   startWebServer: async () => null,
   WebServer: class {},
 }));
 
-mock.module(moduleUrl("services/auto-update"), () => ({ startAutoUpdate() {} }));
+mock.module(moduleUrl("shared/auto-update"), () => ({ startAutoUpdate() {} }));
 
-const { OpenCodeMemPlugin } = await import(moduleUrl("index"));
-const { registerV2Adapter } = await import(moduleUrl("v2/adapter"));
-const { createLegacyClient } = await import(moduleUrl("v2/legacy-client"));
-const opencodeProvider = await import(moduleUrl("services/ai/opencode-provider"));
+const { startMemoryRuntime } = await import(moduleUrl("index"));
+const { registerMemoryPlugin } = await import(moduleUrl("host/adapter"));
+const { createMemHostClient } = await import(moduleUrl("host/mem-host-client"));
+const opencodeProvider = await import(moduleUrl("ai/opencode-provider"));
 
 const fakeCtx = {
   location: { directory: "/workspace/project", project: { directory: "/workspace/project" } },
@@ -171,8 +171,8 @@ const fakeCtx = {
     },
   },
 };
-const client = createLegacyClient(fakeCtx);
-const plugin = await OpenCodeMemPlugin({ directory: "/workspace/project", client });
+const client = createMemHostClient(fakeCtx);
+const runtime = await startMemoryRuntime({ directory: "/workspace/project", client });
 
 /** Real adapter wiring; events stay gated until init has settled. */
 function makeAdapter(events) {
@@ -207,7 +207,7 @@ if (scenario === "bootstrap") {
   const adapter = makeAdapter([
     { type: "provider.updated", location: { directory: "/workspace/project" }, data: {} },
   ]);
-  const cleanup = await registerV2Adapter(adapter.ctx, plugin);
+  const cleanup = await registerMemoryPlugin(adapter.ctx, runtime);
   const initSettled = await poll(() => opencodeProvider.isProviderConnected("opencode"));
   output.initSettled = initSettled;
   output.initListCalls = listCalls;
@@ -218,7 +218,7 @@ if (scenario === "bootstrap") {
   output.afterEventNewapi = await poll(() => opencodeProvider.isProviderConnected("newapi"));
   output.eventListCalls = listCalls;
   await cleanup();
-  await plugin.dispose();
+  await runtime.dispose();
 } else if (scenario === "miss") {
   const initSettled = await poll(() => opencodeProvider.isProviderConnected("opencode"));
   output.initSettled = initSettled;
@@ -227,10 +227,10 @@ if (scenario === "bootstrap") {
   output.callsAfterMiss = listCalls;
   output.missGhost = (await opencodeProvider.ensureProviderConnected("ghost")) === false;
   output.finalCalls = listCalls;
-  await plugin.dispose();
+  await runtime.dispose();
 } else if (scenario === "capture-error") {
   const initSettled = await poll(() => opencodeProvider.isProviderConnected("opencode"));
-  const { performAutoCapture } = await import(moduleUrl("services/auto-capture"));
+  const { performAutoCapture } = await import(moduleUrl("capture/auto-capture"));
   await performAutoCapture(
     {
       client: {
@@ -264,12 +264,12 @@ if (scenario === "bootstrap") {
   output.failedAttempts = failedAttempts;
   output.released = released;
   output.refreshCalls = listCalls - 1;
-  await plugin.dispose();
+  await runtime.dispose();
 } else if (scenario === "refresh-error") {
   const adapter = makeAdapter([
     { type: "provider.updated", location: { directory: "/workspace/project" }, data: {} },
   ]);
-  const cleanup = await registerV2Adapter(adapter.ctx, plugin);
+  const cleanup = await registerMemoryPlugin(adapter.ctx, runtime);
   output.initSettled = await poll(
     () =>
       opencodeProvider.isProviderConnected("opencode") &&
@@ -283,12 +283,12 @@ if (scenario === "bootstrap") {
   output.errorLogged = logs.some((l) => l.includes("Failed to refresh opencode provider state"));
   output.listCalls = listCalls;
   await cleanup();
-  await plugin.dispose();
+  await runtime.dispose();
 } else if (scenario === "burst") {
   const events = [];
   for (let i = 0; i < 12; i++) {
     // Location-bearing (and one payload-envelope) events so the V2 adapter's
-    // eventBelongsToLocation filter forwards the whole burst into legacy.event.
+    // eventBelongsToLocation filter forwards the whole burst into handleEvent.
     events.push(
       i % 2
         ? {
@@ -311,7 +311,7 @@ if (scenario === "bootstrap") {
     },
   };
   const adapter = makeAdapter(events);
-  const cleanup = await registerV2Adapter(adapter.ctx, plugin);
+  const cleanup = await registerMemoryPlugin(adapter.ctx, runtime);
   output.initSettled = await poll(
     () => opencodeProvider.isProviderConnected("opencode") && listCalls === 1
   );
@@ -321,23 +321,23 @@ if (scenario === "bootstrap") {
   await sleep(120);
   output.listCalls = listCalls;
   await cleanup();
-  await plugin.dispose();
+  await runtime.dispose();
 } else if (scenario === "dispose") {
   const adapter = makeAdapter([]);
-  const cleanup = await registerV2Adapter(adapter.ctx, plugin);
+  const cleanup = await registerMemoryPlugin(adapter.ctx, runtime);
   output.initSettled = await poll(() => opencodeProvider.isProviderConnected("opencode"));
   output.callsBeforeDispose = listCalls;
   // Unblock the (empty) event stream so the adapter watcher can finish.
   adapter.releaseGate();
   await adapter.drained;
   await cleanup();
-  await plugin.event({ event: { type: "provider.updated", properties: {} } });
+  await runtime.handleEvent({ event: { type: "provider.updated", properties: {} } });
   await sleep(120);
   output.callsAfterDisposeEvent = listCalls;
   output.ghostFalseAfterDispose =
     (await opencodeProvider.ensureProviderConnected("ghost")) === false;
   output.opencodeStillConnected = opencodeProvider.isProviderConnected("opencode");
-  await plugin.dispose();
+  await runtime.dispose();
 } else {
   console.error("unknown scenario: " + scenario);
   process.exit(64);

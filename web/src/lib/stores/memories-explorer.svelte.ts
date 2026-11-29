@@ -26,8 +26,6 @@ export function createMemoriesExplorer() {
   let migrationNeeded = $state(false);
   let migrationMessage = $state("");
   let migrationConfirmed = $state(false);
-  let tagMigrationOpen = $state(false);
-  let tagMigrationCount = $state(0);
   let addOpen = $state(false);
   let addTag = $state("");
   let addType = $state("");
@@ -67,14 +65,14 @@ export function createMemoriesExplorer() {
   }
 
   async function loadTags() {
-    const result = await fetchAPI<{ project: TagInfo[]; user?: TagInfo[] }>("/api/tags");
+    const result = await fetchAPI<{ project: TagInfo[]; user?: TagInfo[] }>("/api/v2/tags");
     if (result.success && result.data) {
       tags = [...(result.data.project || []), ...(result.data.user || [])];
     }
   }
 
   async function loadStats() {
-    const result = await fetchAPI<{ total: number }>("/api/stats");
+    const result = await fetchAPI<{ total: number }>("/api/v2/stats");
     if (result.success && result.data) {
       statsTotal = result.data.total;
     }
@@ -99,9 +97,9 @@ export function createMemoriesExplorer() {
 
     refreshing = true;
     memoriesError = null;
-    let endpoint = `/api/memories?page=${page}&pageSize=20&includePrompts=true`;
+    let endpoint = `/api/v2/memories?page=${page}&pageSize=20&includePrompts=true`;
     if (searching) {
-      endpoint = `/api/search?q=${encodeURIComponent(query)}&page=${page}&pageSize=20`;
+      endpoint = `/api/v2/search?q=${encodeURIComponent(query)}&page=${page}&pageSize=20`;
     }
     for (const tag of tags) {
       endpoint += `&tag=${encodeURIComponent(tag)}`;
@@ -132,7 +130,7 @@ export function createMemoriesExplorer() {
       configDimensions: number;
       configModel: string;
       shardMismatches: unknown[];
-    }>("/api/migration/detect");
+    }>("/api/v2/migration/detect");
     if (result.success && result.data?.needsMigration) {
       const shardInfo =
         result.data.shardMismatches.length > 0
@@ -145,19 +143,11 @@ export function createMemoriesExplorer() {
       });
       migrationNeeded = true;
     }
-
-    const tagResult = await fetchAPI<{ needsMigration: boolean; count: number }>(
-      "/api/migration/tags/detect"
-    );
-    if (tagResult.success && tagResult.data?.needsMigration) {
-      tagMigrationCount = tagResult.data.count;
-      tagMigrationOpen = true;
-    }
   }
 
   async function checkAuthWarning() {
     try {
-      const response = await fetch("/api/health", { credentials: "same-origin" });
+      const response = await fetch("/api/v2/health", { credentials: "same-origin" });
       if (!response.ok) return;
       const data = await response.json();
       const authEnabled = data?.authEnabled === true;
@@ -244,7 +234,7 @@ export function createMemoriesExplorer() {
       return;
     }
     const tagsList = addTags.map((x) => x.trim()).filter(Boolean);
-    const result = await fetchAPI("/api/memories", {
+    const result = await fetchAPI("/api/v2/memories", {
       method: "POST",
       body: JSON.stringify({
         content,
@@ -287,7 +277,7 @@ export function createMemoriesExplorer() {
   async function saveEdit(content: string, nextTags?: string[], nextType?: string) {
     const tags = nextTags ?? editTags;
     const type = nextType ?? editType;
-    const result = await fetchAPI(`/api/memories/${editId}`, {
+    const result = await fetchAPI(`/api/v2/memories/${editId}`, {
       method: "PUT",
       body: JSON.stringify({ content, tags, type: type || undefined }),
     });
@@ -305,7 +295,7 @@ export function createMemoriesExplorer() {
     const memory = memories.find((m) => m.id === id && m.type === "memory");
     if (!memory) return;
     memories = memories.map((item) => (item.id === id ? { ...item, tags: nextTags } : item));
-    const result = await fetchAPI(`/api/memories/${id}`, {
+    const result = await fetchAPI(`/api/v2/memories/${id}`, {
       method: "PUT",
       body: JSON.stringify({ content: memory.content, tags: nextTags }),
     });
@@ -348,7 +338,7 @@ export function createMemoriesExplorer() {
   async function deleteMemory(id: string, isLinked: boolean) {
     await deleteByEndpoint(
       id,
-      `/api/memories/${id}?cascade=true`,
+      `/api/v2/memories/${id}?cascade=true`,
       isLinked ? "confirm-delete-pair" : "confirm-delete"
     );
   }
@@ -356,7 +346,7 @@ export function createMemoriesExplorer() {
   async function deletePrompt(id: string, isLinked: boolean) {
     await deleteByEndpoint(
       id,
-      `/api/prompts/${id}?cascade=true`,
+      `/api/v2/prompts/${id}?cascade=true`,
       isLinked ? "confirm-delete-prompt" : "confirm-delete"
     );
   }
@@ -397,7 +387,7 @@ export function createMemoriesExplorer() {
   }
 
   async function setPin(id: string, pinned: boolean) {
-    const result = await fetchAPI(`/api/memories/${id}/${pinned ? "pin" : "unpin"}`, {
+    const result = await fetchAPI(`/api/v2/memories/${id}/${pinned ? "pin" : "unpin"}`, {
       method: "POST",
     });
     await toastApiResult(result, {
@@ -442,7 +432,7 @@ export function createMemoriesExplorer() {
 
   async function runCleanup() {
     await confirmThenPost(
-      "/api/cleanup",
+      "/api/v2/cleanup",
       "confirm-cleanup",
       "confirm-cleanup-title",
       "btn-cleanup",
@@ -454,7 +444,7 @@ export function createMemoriesExplorer() {
 
   async function runDeduplication() {
     await confirmThenPost(
-      "/api/deduplicate",
+      "/api/v2/deduplicate",
       "confirm-dedup",
       "confirm-dedup-title",
       "btn-deduplicate",
@@ -467,7 +457,7 @@ export function createMemoriesExplorer() {
   async function openTrash() {
     trashOpen = true;
     trashLoading = true;
-    const result = await fetchAPI<typeof trashItems>("/api/memories/trash");
+    const result = await fetchAPI<typeof trashItems>("/api/v2/memories/trash");
     trashLoading = false;
     if (result.success && result.data) {
       trashItems = result.data;
@@ -478,7 +468,7 @@ export function createMemoriesExplorer() {
   }
 
   async function restoreTrashItem(id: string) {
-    const result = await fetchAPI(`/api/memories/${id}/restore`, { method: "POST" });
+    const result = await fetchAPI(`/api/v2/memories/${id}/restore`, { method: "POST" });
     await toastApiResult(result, {
       successKey: "toast-restore-success",
       failKey: "toast-restore-failed",
@@ -505,7 +495,7 @@ export function createMemoriesExplorer() {
         groupsFailed?: number;
         groupsConsidered?: number;
         groupsMerged?: number;
-      }>("/api/dreaming/run", { method: "POST" });
+      }>("/api/v2/dreaming/run", { method: "POST" });
       if (!result.success && result.error === "already_running") {
         toast.info(t("toast-dreaming-already-running"));
         return;
@@ -553,7 +543,7 @@ export function createMemoriesExplorer() {
     });
     if (!ok) return;
     toast.info(t("status-migration-init"));
-    const result = await fetchAPI("/api/migration/run", {
+    const result = await fetchAPI("/api/v2/migration/run", {
       method: "POST",
       body: JSON.stringify({ strategy }),
     });
@@ -628,15 +618,6 @@ export function createMemoriesExplorer() {
     },
     set migrationConfirmed(v: boolean) {
       migrationConfirmed = v;
-    },
-    get tagMigrationOpen() {
-      return tagMigrationOpen;
-    },
-    set tagMigrationOpen(v: boolean) {
-      tagMigrationOpen = v;
-    },
-    get tagMigrationCount() {
-      return tagMigrationCount;
     },
     get editOpen() {
       return editOpen;

@@ -6,11 +6,8 @@
  * No LLM/generate call is made; module state is loaded in a fresh process
  * with HOME/XDG redirected to an isolated sandbox (no real auth/memory).
  */
-import { createLegacyClient } from "../../src/v2/legacy-client.js";
-import {
-  setConnectedProviders,
-  isProviderConnected,
-} from "../../src/services/ai/opencode-provider.js";
+import { createMemHostClient } from "../../src/host/mem-host-client.js";
+import { setConnectedProviders, isProviderConnected } from "../../src/ai/opencode-provider.js";
 
 const ctx = {
   location: { directory: "/workspace/project", project: { directory: "/workspace/project" } },
@@ -31,7 +28,7 @@ const ctx = {
   },
 };
 
-const client = createLegacyClient(ctx);
+const client = createMemHostClient(ctx);
 const result = await client.provider.list();
 setConnectedProviders(result.data.connected);
 

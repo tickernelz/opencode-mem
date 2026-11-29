@@ -5,12 +5,11 @@ const config = {
   injectProfile: true,
   chatMessage: {
     enabled: true,
-    injectOn: "first",
     maxMemories: 0,
     excludeCurrentSession: false,
     filterInjectedPrompts: true,
     captureChildSessions: false,
-    recall: "recent",
+    recall: "relevant",
     recallScope: "default",
   },
   memory: { defaultScope: "project" },
@@ -30,7 +29,7 @@ mock.module(moduleUrl("config"), () => ({
   initConfig() {},
   isConfigured: () => true,
 }));
-mock.module(moduleUrl("services/client"), () => ({
+mock.module(moduleUrl("memory/client"), () => ({
   memoryClient: {
     warmup: async () => {},
     close: async () => {},
@@ -40,14 +39,14 @@ mock.module(moduleUrl("services/client"), () => ({
     },
   },
 }));
-mock.module(moduleUrl("services/tags"), () => ({
+mock.module(moduleUrl("memory/tags"), () => ({
   getTags: () => ({
     project: { tag: "fixture-project" },
     user: { userEmail: "fixture-user@example.com" },
   }),
 }));
 // Record that loadMemoryContext still formats when project memories are empty.
-mock.module(moduleUrl("services/context"), () => ({
+mock.module(moduleUrl("memory/context"), () => ({
   formatContextForPrompt: async (userId, projectMemories) => {
     formatCalls.push({
       userId,
@@ -60,25 +59,25 @@ mock.module(moduleUrl("services/context"), () => ({
     );
   },
 }));
-mock.module(moduleUrl("services/user-prompt/user-prompt-manager"), () => ({
+mock.module(moduleUrl("profile/user-prompt/user-prompt-manager"), () => ({
   userPromptManager: {
     savePrompt: async () => {},
     setPromptModel: async () => {},
     getLatestPromptTextForSession: async () => null,
   },
 }));
-mock.module(moduleUrl("services/logger"), () => ({
+mock.module(moduleUrl("shared/logger"), () => ({
   log() {},
   safeLog() {},
   serializeError: (error) => ({ error: error instanceof Error ? error.message : String(error) }),
 }));
-mock.module(moduleUrl("services/web-server"), () => ({
+mock.module(moduleUrl("server/web-server"), () => ({
   startWebServer: async () => null,
   WebServer: class {},
 }));
-mock.module(moduleUrl("services/auto-update"), () => ({ startAutoUpdate() {} }));
+mock.module(moduleUrl("shared/auto-update"), () => ({ startAutoUpdate() {} }));
 
-const { OpenCodeMemPlugin } = await import(moduleUrl("index"));
+const { startMemoryRuntime } = await import(moduleUrl("index"));
 
 const client = {
   provider: { list: async () => ({ data: { connected: [] } }) },
@@ -88,23 +87,26 @@ const client = {
   },
 };
 
-const plugin = await OpenCodeMemPlugin({ directory: "/fixture-project", client });
+const runtime = await startMemoryRuntime({ directory: "/fixture-project", client });
 
-const loaded = await plugin.memoryContext.load("ses-profile");
+const loaded = await runtime.memoryContext.load("ses-profile");
 
-const v1Parts = [{ type: "text", text: "hello" }];
-await plugin["chat.message"](
-  { sessionID: "ses-profile-v1" },
-  { message: { id: "msg-1" }, parts: v1Parts }
+const parts = [{ type: "text", text: "hello" }];
+const captured = await runtime.memoryContext.capturePrompt(
+  { sessionID: "ses-profile-captured" },
+  { message: { id: "msg-1" }, parts }
 );
+const capturedLoad = await runtime.memoryContext.load("ses-profile-captured");
 
-await plugin.dispose();
+await runtime.dispose();
 
 console.log(
   JSON.stringify({
     listLimit,
     formatCalls,
     loaded,
-    v1Parts,
+    captured,
+    capturedLoad,
+    parts,
   })
 );

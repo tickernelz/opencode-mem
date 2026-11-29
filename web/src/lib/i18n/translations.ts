@@ -2,7 +2,7 @@ export const translations = {
   en: {
     "tab-model": "Model",
     "model-settings-note":
-      "Both keys are shared: auto-capture and tag migration use the same provider and model.",
+      "opencodeProvider and opencodeModel are used for auto-capture, profile learning, and other background LLM tasks.",
     "tab-stats": "Stats",
     "stats-overview": "Overview",
     "stats-total-memories": "Total memories",
@@ -111,7 +111,7 @@ export const translations = {
     "migration-model-unavailable":
       "Provider list unavailable ({reason}). Set opencodeProvider/opencodeModel in your config file instead.",
     "migration-model-required":
-      'Tag migration needs an explicit model: "inherit" only works with a live session. Pick a provider and model, then save.',
+      'Background LLM tasks need an explicit model: "inherit" only works with a live session. Pick a provider and model, then save.',
     "toast-model-saved": "Model saved.",
     "toast-model-save-failed": "Could not save the model.",
     "loading-init": "Initializing…",
@@ -282,7 +282,7 @@ export const translations = {
   de: {
     "tab-model": "Modell",
     "model-settings-note":
-      "Beide Schlüssel werden gemeinsam genutzt: automatisches Erfassen und Tag-Migration verwenden denselben Anbieter und dasselbe Modell.",
+      "opencodeProvider und opencodeModel werden für Auto-Capture, Profil-Lernen und andere Hintergrund-LLM-Aufgaben genutzt.",
     "tab-stats": "Statistiken",
     "stats-overview": "Übersicht",
     "stats-total-memories": "Erinnerungen insgesamt",

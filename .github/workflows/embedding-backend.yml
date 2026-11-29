@@ -12,14 +12,14 @@ on:
     paths:
       - "package.json"
       - "bun.lock"
-      - "src/services/embedding.ts"
-      - "src/services/onnxruntime-resolve.ts"
-      - "src/services/runtime-require.ts"
+      - "src/embedding/embedding.ts"
+      - "src/embedding/onnxruntime-resolve.ts"
+      - "src/shared/runtime-require.ts"
       - "scripts/verify-embedding-backend.mjs"
       - "scripts/verify-nested-onnxruntime-fixture.mjs"
       - "scripts/fixtures/compiled-host-entry.mjs"
-      - "tests/runtime-require.test.ts"
-      - "tests/onnxruntime-resolve.test.ts"
+      - "tests/shared/runtime-require.test.ts"
+      - "tests/embedding/onnxruntime-resolve.test.ts"
       - ".github/workflows/embedding-backend.yml"
   workflow_dispatch:
 

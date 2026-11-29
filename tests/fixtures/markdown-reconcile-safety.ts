@@ -12,17 +12,17 @@ Object.assign(CONFIG, {
   memoryBackend: "markdown",
   embeddingDimensions: 2,
 });
-const { embeddingService } = await import("../../src/services/embedding.js");
+const { embeddingService } = await import("../../src/embedding/embedding.js");
 embeddingService.warmup = async () => {};
 embeddingService.embedWithTimeout = async () => new Float32Array([1, 0]);
 const { reconcileMarkdownVault, reindexVaultFile } =
-  await import("../../src/services/markdown/reconcile.js");
-const { tursoShardManager } = await import("../../src/services/turso/shard-manager.js");
-const { tursoConnectionManager } = await import("../../src/services/turso/connection-manager.js");
-const { tursoVectorSearch } = await import("../../src/services/turso/vector-search.js");
+  await import("../../src/storage/markdown/reconcile.js");
+const { tursoShardManager } = await import("../../src/storage/turso/shard-manager.js");
+const { tursoConnectionManager } = await import("../../src/storage/turso/connection-manager.js");
+const { tursoVectorSearch } = await import("../../src/storage/turso/vector-search.js");
 const { startMarkdownBackend, stopMarkdownBackend } =
-  await import("../../src/services/markdown/backend.js");
-const { getUserTagInfo } = await import("../../src/services/tags.js");
+  await import("../../src/storage/markdown/backend.js");
+const { getUserTagInfo } = await import("../../src/memory/tags.js");
 const tag = getUserTagInfo().tag;
 
 function note(path: string, id: string, body = `Content for ${id}`) {

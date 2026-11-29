@@ -60,29 +60,19 @@ Yukarıdaki platform sınırlamaları geçerlidir (Intel Mac `darwin/x64` yok; A
 
 ### Eski SQLite shard’larından yükseltme
 
-Başlangıçta kesintiye uğramış yeniden-embedding değişimleri kurtarılır, libSQL DiskANN indeksleri mevcut Turso motoruna dönüştürülür ve ardından eski shard şeması doğrulanır veya yükseltilir. Motor dönüşümü, bir depoda tamamlanmış eski migrasyon işaretçisi olsa bile çalışır ve saklanan vektörleri yeniden embedding yapmadan korur. Her dönüştürülen veritabanı `<database>.pre-tursodb-<timestamp>.bak` olarak yedeklenir.
+**opencode-mem 3.0 eski libSQL/DiskANN depolarını taşımaz veya algılamaz.** 3.x’e yükseltmeden önce mevcut `storagePath`’e karşı bir kez **en son 2.x** sürümünü çalıştırın; motor dönüşümü ve shard migrasyonu orada tamamlansın. Taze 3.x depoları ve zaten taşınmış Turso depoları için yükseltme adımı gerekmez; başlangıç yalnızca kesintiye uğramış yeniden-embedding değişimlerini, şifreleme migrasyonunu ve shard-yolu değişimlerini kurtarır.
+
+Tam 2.x→3.0 kontrol listesi: [docs/MIGRATION-3.0.md](../../docs/MIGRATION-3.0.md).
 
 macOS ve Linux’ta birden fazla OpenCode oturumu, Turso’nun deneysel `multiprocess_wal` özelliğiyle aynı `storagePath`’i paylaşabilir (her süreç aynı modu kullanmalıdır — yükseltmeden sonra tüm oturumları yeniden başlatın). Windows’ta motor bu bayrağı reddeder; bu nedenle aynı anda yalnızca bir OpenCode oturumu bellek veritabanlarının sahibi olabilir.
 
 `tursoMultiprocessWal: false` bunun yerine tek-sahip modunda açar: diğer süreçler depoyu paylaşmak yerine `database is locked` ile başarısız olur. Eklenti dışı araçlar aynı dosyalara dokunuyorsa bu daha güvenlidir; çünkü _yazan_ yabancı bir SQLite süreci Turso’nun WAL dizinini bayatlatır ve bir sonraki yazma sessizce kaybolur. `tursoAutoHeal` (varsayılan `true`), bir açılış bayat WAL dizininden dolayı başarısız olduğunda ana veritabanının bir kopyasını doğruladıktan sonra deponun `-shm`/`-tshm` indeks yan dosyalarını `storagePath/recovery/<db>-<timestamp>/` altına taşır ve bir kez yeniden dener. Boş olmayan bir `-wal` asla taşınmaz; böylece commit edilmiş ama henüz checkpoint edilmemiş işlemler korunur; yalnızca eksik veya 0 baytlık `-wal` kaldırılır. Eşzamanlı oturumlar iyileştirmeyi `storagePath/recovery/<db>.lock` üzerinden serileştirir.
 
-Yükseltmeden sonraki ilk başlangıçta opencode-mem mevcut bellek shard veritabanlarını yerel Turso/libSQL vektör biçimine otomatik olarak taşır:
-
-- Her shard yeniden yazılmadan önce `<shard>.db.legacy.bak` olarak yedeklenir
-- İlerleme shard başına `<shard>.db.turso-migrate.json` içinde izlenir
-- Genel bir `.turso-migrated` işaretçisi yalnızca tüm shard’lar başarıyla doğrulandıktan sonra yazılır
-- Normal eklemeler ve silmeler tamamlanmış bir shard migrasyonunu geçersiz kılmaz; başlangıçta vektörlerin okunabilir olduğu ve saklanan boyutlarla eşleştiği hâlâ kontrol edilir
-- Migrasyon sırasında aynı `storagePath`’e karşı birden fazla OpenCode örneği çalıştırmayın; bir kilit dosyası (`.turso-migrate.lock`) eşzamanlı migrasyonu engeller
-- Manuel boyut migrasyonları `.turso-operation.lock` kullanır; diğer eklenti süreçleri migrasyon bitene kadar yeni bellek yazılarını reddeder
-- Kilitler, ilerleme zaman damgası güncellemesi olmadan (veya zaman damgası yoksa dosya değişiklik zamanı) 30 dakika sonra sona erer; sahip süreç hâlâ canlı olsa bile. Bu kira duvar saati kullanır: 30 dakikadan büyük ileri saat sıçraması ilerleyen bir işlemi erken sonlandırabilir; geri sıçrama veya geleceğe tarihli kilit hareketsiz bir kilidin ömrünü uzatabilir. Kilitler benzersiz bir edinme kimliği taşır ve bayat temizleme yalnızca incelediği dosyayı kaldırır. Migrasyonlar ilerlerken heartbeat gönderir ve sahipliğin kaybolduğunu fark ederlerse iptal eder. Bayat-kilit temizliği tanı için günlüğe yazılır.
-
-Migrasyon kesintiye uğrarsa, sonraki başlangıç yedekten otomatik olarak devam eder.
-
-Bir shard uyumsuz hale gelirse (örneğin `embeddingDimensions` değiştikten sonra), yazmalar engellenir ve orijinal veritabanına dokunulmaz. Yerine geçmeden önce bir yedek oluşturup doğrulamak için Web arayüzünün yeniden-embedding migrasyonunu kullanın. Önceki shard `<shard>.db.pre-reembed-<pid>-<timestamp>.bak` olarak kullanılabilir kalır.
+Bir shard uyumsuz hale gelirse (örneğin `embeddingDimensions` değiştikten sonra), yazmalar engellenir ve orijinal veritabanına dokunulmaz. Yerine geçmeden önce bir yedek oluşturup doğrulamak için Web arayüzünün yeniden-embedding migrasyonunu kullanın. Önceki shard `<shard>.db.pre-reembed-<pid>-<timestamp>.bak` olarak kullanılabilir kalır. Manuel boyut migrasyonları `.turso-operation.lock` kullanır; diğer eklenti süreçleri migrasyon bitene kadar yeni bellek yazılarını reddeder.
 
 ## Şema migrasyonları
 
-Yerel Turso shard’ları ve yardımcı veritabanları (`metadata.db`, `user-prompts.db`, `user-profiles.db`, `ai-sessions.db`), `src/services/turso/schema-migrations.ts` içindeki sıralı `PRAGMA user_version` migrasyonlarıyla yükseltilir. Migrasyonlar idempotent’tir: eklentiyi başlatmak yalnızca bekleyen sürümleri uygular.
+Yerel Turso shard’ları ve yardımcı veritabanları (`metadata.db`, `user-prompts.db`, `user-profiles.db`, `ai-sessions.db`), `src/storage/turso/schema-migrations.ts` içindeki sıralı `PRAGMA user_version` migrasyonlarıyla yükseltilir. Migrasyonlar idempotent’tir: eklentiyi başlatmak yalnızca bekleyen sürümleri uygular.
 
 ## Başlarken
 
@@ -101,24 +91,14 @@ ihtiyacınız yoktur. Uzak bir OpenCode sunucusuna karşı yalnızca CLI TUI
 çalıştırıyorsanız, eşlikçinin toast RPC olaylarına abone olabilmesi için
 o CLI’nin eklenti listesine (örneğin `cli.json`) `opencode-mem/tui` kaydedin.
 
-OpenCode v1 için varsayılan giriş noktasını
-`~/.config/opencode/opencode.json` yapılandırmanıza ekleyin:
-
-```jsonc
-{
-  "plugin": ["opencode-mem@latest"],
-}
-```
-
 `@latest` (veya bir semver aralığı) ve `opencode-mem.jsonc` içinde `autoUpdate: true` (varsayılan) ile eklenti, daha yeni bir npm sürümü mevcut olduğunda OpenCode’un önbelleğe alınmış kurulumunu temizler ve yeniden başlatmanızı ister. `opencode-mem@2.26.0` gibi sabitlenmiş sürümler asla otomatik güncellenmez.
 
 ### OpenCode v2’de otomatik bellek bağlamı
 
 v2 eklentisi, modelin sistem bağlamı üzerinden otomatik bellek bağlamı sağlar.
 Bu bloklar yazılan kullanıcı prompt’una eklenmez veya sohbet dökümünde saklanmaz.
-`chatMessage.injectOn: "first"` (varsayılan) ile oturumun başlangıç bağlamı
-kullanıcı turları ve model adımları boyunca korunur. `"always"` ile her
-yazılan kullanıcı turunda yenilenir.
+Otomatik bellek bağlamı, her yazılan kullanıcı turunda yenilenerek hatırlamayı
+geçerli prompt ile hizalı tutar (`recall: "relevant"` / `"both"`, issue #460).
 
 Bir ana bilgisayar veya eklenti yeniden başlatmasından sonra, devam ettirilen bir
 oturum, yeni bir kullanıcı prompt’u gelmese bile bir sonraki model isteğinde
@@ -194,11 +174,11 @@ Parmak kuralı: kalıcı always-on proje talimatları → `AGENTS.md`; büyüyen
 - Eklenti depolama yolundaki `skills.db` içinde saklanır (bellek vektörleri olarak değil).
 - OpenCode **V2**’de eklenti, etkin skill’leri `ctx.skill.transform` ile kaydeder; ajan bunları yerel `skill` aracıyla yükleyebilir.
 - Diğer OpenCode örnekleri için isteğe bağlı HTTP kataloğu: `"skills": ["http://127.0.0.1:4747/skills/"]` (`/skills/index.json` ve `/skills/<id>/<id>.md` sunar — UI yolundan ayrı).
-- REST: `GET/POST /api/skills`, `GET/PUT/DELETE /api/skills/:id`.
+- REST: `GET/POST /api/v2/skills`, `GET/PUT/DELETE /api/v2/skills/:id`.
 
 ### Sağlık istatistikleri
 
-Web arayüzünün **Stats** sekmesi (`/stats`) bellek sistemi sağlığını bir bakışta gösterir: kapsam başına toplamlar, bayat/eksik shard uyarıları ve aynı-etiket çoğaltma vekiliyle shard başına bellek sayıları, etkin kullanıcı profili sürümü ve `~/.opencode-mem/` içindeki yapılandırılmış eklenti günlüklerinden ayrıştırılan 14 günlük etkinlik serisi (yakalamalar, atlanan yakalamalar, profil/sıkıştırma enjeksiyonları ve mesaja göre gruplanmış hatalar). Salt okunur — `GET /api/stats` — ve bir veritabanı kullanılamazsa bölüm bölüm bozulur; böylece olay sırasında raporlamaya devam eder.
+Web arayüzünün **Stats** sekmesi (`/stats`) bellek sistemi sağlığını bir bakışta gösterir: kapsam başına toplamlar, bayat/eksik shard uyarıları ve aynı-etiket çoğaltma vekiliyle shard başına bellek sayıları, etkin kullanıcı profili sürümü ve `~/.opencode-mem/` içindeki yapılandırılmış eklenti günlüklerinden ayrıştırılan 14 günlük etkinlik serisi (yakalamalar, atlanan yakalamalar, profil/sıkıştırma enjeksiyonları ve mesaja göre gruplanmış hatalar). Salt okunur — `GET /api/v2/stats` — ve bir veritabanı kullanılamazsa bölüm bölüm bozulur; böylece olay sırasında raporlamaya devam eder.
 
 ### Akıllı prompt tabanlı bellek çıkarımı
 
@@ -294,8 +274,7 @@ Bu ayarlar `~/.config/opencode/opencode-mem.jsonc` içindeki `chatMessage` anaht
 | Seçenek                                                | Varsayılan       | Ne yapar                                                                                                                                                                                                                                                                                                                       |
 | ------------------------------------------------------ | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `enabled`                                              | `true`           | Yazılan kullanıcı prompt’larını yakala ve bellek bağlamını enjekte et.                                                                                                                                                                                                                                                         |
-| `injectOn`                                             | `"first"`        | `recall: "recent"` için ilk kullanıcı mesajında veya `"always"` ile her yazılan turda enjekte et. `recall: "relevant"` / `"both"` ile bağlam her yazılan turda her zaman yenilenir (issue #460).                                                                                                                                 |
-| `recall`                                               | `"relevant"`     | Enjekte edilen belleklerin nasıl seçildiği: `"relevant"` her turda kullanıcı mesajını gömer ve vektör araması çalıştırır; `"recent"` eski en yeni N listelemesini korur; `"both"` önce ilgili olanları tercih eder, ardından kalan yerleri son belleklerle doldurur.                                                            |
+| `recall`                                               | `"relevant"`     | Enjekte edilen belleklerin nasıl seçildiği: `"relevant"` her turda gömer ve arar; `"both"` kalan yerleri Newest-N ile doldurur. Eski `"recent"` → `"relevant"`. Bağlam her yazılan turda yenilenir (issue #460).                                          |
 | `recallScope`                                          | `"default"`      | Otomatik hatırlama kapsamı: `"default"` `memory.defaultScope` değerini izler veya `"project"` / `"all-projects"` zorlanabilir. Tüm projelerde arama yapılırken mevcut projeden gelen sonuçlar küçük bir benzerlik artışı alır.                                                                                                  |
 | `similarityThreshold`                                  | (üst düzey)      | İsteğe bağlı enjeksiyon başına alt sınır; aksi halde üst düzey `similarityThreshold` kullanılır.                                                                                                                                                                                                                                |
 | `maxMemories` / `excludeCurrentSession` / `maxAgeDays` | `3` / `true` / — | Enjekte edilen bağlamın kaç bellek tutacağı, mevcut oturumda yakalanan belleklerin hariç tutulup tutulmayacağı ve isteğe bağlı gün cinsinden yaş sınırı.                                                                                                                                                                       |
@@ -342,7 +321,7 @@ kurulumlar add-only kalır.
 
 İpucu: `Xenova/nomic-embed-text-v1` için `embeddingUseTaskPrefixes: true`
 (ve isteğe bağlı olarak daha düşük recall `similarityThreshold`) uzun belleklerde
-eşleşme kalitesini çoğu zaman iyileştirir. Önekler varsayılan olarak opt-in kalır.
+eşleşme kalitesini çoğu zaman iyileştirir. 3.0’da varsayılan `true`; yükseltmeden sonra yeniden embed edin veya `embeddingUseTaskPrefixes: false` ayarlayın.
 
 ### Dreaming (isteğe bağlı bellek birleştirme)
 
@@ -374,7 +353,7 @@ Embedding’ler bellekler ve kullanıcı profili için benzerlik aramasını gü
 | `embeddingPooling`         | Yerel pooling: `"mean"` (varsayılan), `"cls"` veya `"last_token"`. Ayarlanmamış → küçük bilinen-model ön ayarı veya `"mean"`                       |
 | `embeddingQueryPrefix`     | Sorgu-görevi embedding’leri için önek. Ayarlanmamış → model ön ayarı veya `embeddingUseTaskPrefixes` true iken Nomic. Açık `""` devre dışı bırakır |
 | `embeddingDocumentPrefix`  | Belge-görevi embedding’leri için önek (`embeddingQueryPrefix` ile aynı çözüm kuralları)                                                            |
-| `embeddingUseTaskPrefixes` | Özel/ön ayar önekleri ayarlanmamışken Nomic `search_query:` / `search_document:` öneklerine katılma. Varsayılan `false`                            |
+| `embeddingUseTaskPrefixes` | Özel/ön ayar önekleri ayarlanmamışken Nomic `search_query:` / `search_document:` öneklerine katılma. Varsayılan `true`                            |
 | `embeddingDtype`           | İsteğe bağlı yerel ONNX dtype geçersiz kılması (örn. `"q8"`, `"fp32"`). Ayarlandığında transformers.js `pipeline({ dtype })`’a iletilir            |
 | `embeddingIdleTimeoutMs`   | Yerel modeli bu kadar milisaniye boşta kaldıktan sonra serbest bırakır (örn. 10 dakika için `600000`). `0` (varsayılan) süreç ömrü boyunca yüklü tutar |
 | `embeddingApiUrl`          | OpenAI uyumlu bir embeddings API’si için temel URL (`/v1` ötesinde sondaki yol yok)                                                                |
@@ -646,9 +625,9 @@ Manuel `memoryProvider` modları:
   "memoryApiKey": "env://STANDARDCOMPUTE_API_KEY",
   ```
   Bu sağlayıcı seçildiğinde otomatik yakalama / profil prompt’ları, model yanıtları ve ilgili konuşma bağlamı `https://api.stdcmpt.com` adresine iletilir.
-- `uberllm`: [MartLLM](https://martllm.com) için OpenAI uyumlu Chat Completions ön ayarı. `memoryApiUrl` ve `memoryModel` isteğe bağlıdır — varsayılanları `https://api.martllm.com/v1` ve `deepseek/deepseek-v4-flash`’tir. `memoryApiKey` atlanırsa ortamdan önce `UBERLLM_API_KEY`, sonra `MARTLLM_API_KEY` kullanılır (anahtar oluşturma: https://martllm.com/signup; API belgeleri: https://martllm.com/docs/quickstart). Örnek:
+- `martllm`: [MartLLM](https://martllm.com) için OpenAI uyumlu Chat Completions ön ayarı. `memoryApiUrl` ve `memoryModel` isteğe bağlıdır — varsayılanları `https://api.martllm.com/v1` ve `deepseek/deepseek-v4-flash`’tir. `memoryApiKey` atlanırsa ortamdan `MARTLLM_API_KEY` kullanılır (anahtar oluşturma: https://martllm.com/signup; API belgeleri: https://martllm.com/docs/quickstart). Örnek:
   ```jsonc
-  "memoryProvider": "uberllm",
+  "memoryProvider": "martllm",
   "memoryApiKey": "env://MARTLLM_API_KEY",
   ```
   Bu sağlayıcı seçildiğinde otomatik yakalama / profil prompt’ları, model yanıtları ve ilgili konuşma bağlamı `https://api.martllm.com` adresine iletilir.
@@ -701,13 +680,12 @@ Sorun giderme:
   alınan, kaydedilen ve bir idle/deleted olayıyla hazır olarak kontrol noktasına alınan
   kanıttan yakalamadır; görülmemiş veya daha önce silinmiş dökümlerin yeniden oluşturulması
   değildir. Bu kontrol noktasından sonra oturum, bir sonraki yazılmış kullanıcı girdisine
-  (V2 `session.inbox.delivered`, V1 kullanıcı `message.updated`) kadar geç yeniden
+  (V2 `session.inbox.delivered`) kadar geç yeniden
   bağlamalara karşı mühürlenir; böylece arabelleğe alınmış parçalar hazır kanıtı yeniden
   hazır olmayan duruma çeviremez. Terminal kontrol noktasından önceki bir bağlantı kopması,
   kısmi kanıtı sonraki bir kontrol noktasına kadar ertelenmiş bırakır; yeniden başlatma
-  bitmemiş işin tamamlandığını varsaymaz. V1 açık asistan üst kimliklerini kullanır;
-  V2 en son kuyruğa alınan prompt’u tahmin etmek yerine iletilen girdiyi adım başında
-  dondurur.
+  bitmemiş işin tamamlandığını varsaymaz. Capture, teslim edilen girdiyi
+  `session.step.started` anında dondurur; en son kuyruğa alınan prompt’u tahmin etmez.
 - Canlı host `Session.NotFoundError` bildirirse (veya silme/başlangıç yeniden oynatmada
   hazır kanıt yoksa), yakalama `skipped` / `session_not_found` günlüğe yazar, sahiplenmesini
   geri çekilme olmadan veya yeniden denemeleri tüketmeden bırakır ve o toplu işte host’a
@@ -722,7 +700,7 @@ Sorun giderme:
 - Otomatik yakalama bir sağlayıcının bağlı olmadığını bildirirse, sağlayıcı adını `opencode providers list` ile doğrulayın ve önce o sağlayıcıyı opencode’da yapılandırın.
 - Bir proxy veya özel sağlayıcı yapılandırılmış/araç çıktısı yerine düz metin döndürürse, başka bir model/sağlayıcı seçin veya yukarıdaki manuel sağlayıcı modlarından birini kullanın.
 - `temperature` reddeden modeller için manuel API yapılandırması kullanırken `"memoryTemperature": false` ekleyin.
-- Zorlanmış araç çağrılarını (`tool_choice: "required"`, örn. bazı düşünme modları) reddeden modeller için `openai-chat` / `orcarouter` / `atlas-cloud` / `cheaper-inference` / `api-route` / `runcrate` / `cloudgpu` / `standardcompute` / `uberllm` / `aigrow` / `teamorouter` / `onomeo` / `llmtr` kullanırken `"forceToolChoice": false` ekleyin.
+- Zorlanmış araç çağrılarını (`tool_choice: "required"`, örn. bazı düşünme modları) reddeden modeller için `openai-chat` / `orcarouter` / `atlas-cloud` / `cheaper-inference` / `api-route` / `runcrate` / `cloudgpu` / `standardcompute` / `martllm` / `aigrow` / `teamorouter` / `onomeo` / `llmtr` kullanırken `"forceToolChoice": false` ekleyin.
 - `opencodeProvider` / `opencodeModel` için (örn. DeepSeek V4 thinking), OpenCode yapılandırılmış çıktı için hâlâ zorlanmış `tool_choice` gönderir. opencode-mem dahili `opencode-mem-structured` ajanında düşünmeyi devre dışı bırakır (ve varyant birleştirmesinden sonra bunu `chat.params` içinde yeniden uygular); böylece otomatik yakalama ve profil öğrenme tamamlanabilir. Etkileşimli sohbet ajanınız değişmez. Yakalama hâlâ bir thinking/`tool_choice` hatasıyla başarısız olursa, `opencodeModel` için düşünmeyen bir model seçin veya eksiksiz bir manuel yedek yapılandırın (`memoryModel` + `memoryApiUrl`).
 - **`opencode-claude-auth` / Claude Code:** otomatik yakalama, kimlik doğrulanmış `anthropic` sağlayıcınızla OpenCode kullanır. Zorlanmış `format: json_schema` Claude-auth ile sık sık döngüye girer; bu nedenle opencode-mem `opencodeProvider: "anthropic"` için kimlik doğrulamayı koruyan bir **metin-JSON** yolu kullanır (zorlanmış `StructuredOutput` araçları yok; yanıt Zod ile ayrıştırılır). Bir adım watchdog’u hâlâ 2 adımdan sonra kaçak dahili oturumları iptal eder. Yakalama hâlâ başarısız olursa, eksiksiz bir manuel Anthropic API anahtarı yedeği yapılandırın (`memoryProvider: "anthropic"` + `memoryModel` + `memoryApiUrl` + `memoryApiKey`) — Claude Pro/Max OAuth OpenCode dışında yeniden kullanılamaz.
 - **Desteklenmeyen platformlar:** Intel Mac (`darwin/x64`) desteklenmez — `@tursodatabase/database` ve sabit `onnxruntime-node` sürümleri (sabitlenmiş `1.31.1`) x64 yerel bağlayıcı yayınlamaz. Apple Silicon, Linux veya Windows kullanın; ya da `embeddingApiUrl` + `embeddingApiKey` ile uzak bir embedding uç noktası. MLX desteklenmez.
@@ -755,9 +733,9 @@ const { user, project } = getTags(process.cwd());
 ```
 
 Bu yardımcıların ürettiği etiketler, otomatik yakalamanın yazdıklarıyla eşleşir;
-böylece `POST /api/memories` çağıran üçüncü taraf eklentiler, sistemin geri
+böylece `POST /api/v2/memories` çağıran üçüncü taraf eklentiler, sistemin geri
 kalanının zaten anladığı aynı shard’lara iner. Alt dizgesi `_project_` veya
-`_user_` olmayan elle yapılmış etiketler, `/api/stats` ve `/api/memories`’in
+`_user_` olmayan elle yapılmış etiketler, `/api/v2/stats` ve `/api/v2/memories`’in
 sessizce filtrelediği gölge shard’lara düşer — bu yardımcıları kullanmak o
 tuzaktan kaçınır.
 

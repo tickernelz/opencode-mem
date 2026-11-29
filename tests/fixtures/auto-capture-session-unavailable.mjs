@@ -11,8 +11,8 @@ const counters = {
   delays: [],
 };
 const logs = [];
-const { serializeError } = await import(u("services/logger"));
-mock.module(u("services/logger"), () => ({
+const { serializeError } = await import(u("shared/logger"));
+mock.module(u("shared/logger"), () => ({
   log: (message, data) => logs.push({ message, ...data }),
   serializeError,
 }));
@@ -27,7 +27,7 @@ mock.module(u("config"), () => ({
     showErrorToasts: false,
   },
 }));
-mock.module(u("services/language-detector"), () => ({
+mock.module(u("shared/language-detector"), () => ({
   detectLanguage: () => "en",
   getLanguageName: () => "English",
 }));
@@ -50,7 +50,7 @@ if (scenario.otherSession)
     capture_attempts: 0,
     user_learning_captured: 0,
   });
-mock.module(u("services/user-prompt/user-prompt-manager"), () => ({
+mock.module(u("profile/user-prompt/user-prompt-manager"), () => ({
   userPromptManager: {
     getCaptureEvidence: async () => null,
     getPendingCaptureSessions: async () => [],
@@ -87,12 +87,12 @@ mock.module(u("services/user-prompt/user-prompt-manager"), () => ({
     },
   },
 }));
-mock.module(u("services/tags"), () => ({ getTags: () => ({ project: { tag: "project" } }) }));
+mock.module(u("memory/tags"), () => ({ getTags: () => ({ project: { tag: "project" } }) }));
 const missing = () =>
   scenario.tagged
     ? { _tag: "Session.NotFoundError", sessionID: "session" }
     : Object.assign(new Error(""), { name: "Session.NotFoundError" });
-mock.module(u("services/client"), () => ({
+mock.module(u("memory/client"), () => ({
   memoryClient: {
     listMemories: async () => ({ success: true, memories: [] }),
     addMemory: async () => {
@@ -102,7 +102,7 @@ mock.module(u("services/client"), () => ({
     },
   },
 }));
-mock.module(u("services/ai/opencode-provider-loader"), () => ({
+mock.module(u("ai/opencode-provider-loader"), () => ({
   loadOpencodeProvider: async () => ({
     ensureProviderConnected: async () => true,
     getV2Client: () => ({}),
@@ -158,7 +158,7 @@ const ctx = {
     },
   },
 };
-const { performAutoCapture } = await import("../../src/services/auto-capture.js");
+const { performAutoCapture } = await import("../../src/capture/auto-capture.js");
 await Promise.all([
   performAutoCapture(ctx, "session", "/synthetic-project"),
   ...(scenario.otherSession ? [performAutoCapture(ctx, "other", "/synthetic-project")] : []),

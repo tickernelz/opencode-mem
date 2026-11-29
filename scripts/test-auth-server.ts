@@ -1,6 +1,6 @@
-import { WebServer } from "../src/services/web-server.js";
-import { WebAuth } from "../src/services/web-auth.js";
-import { resolveSecretValue } from "../src/services/secret-resolver.js";
+import { WebServer } from "../src/server/web-server.js";
+import { WebAuth } from "../src/server/web-auth.js";
+import { resolveSecretValue } from "../src/shared/secret-resolver.js";
 
 const PORT = Number(process.env.PORT ?? 14747);
 const HOST = process.env.HOST ?? "127.0.0.1";

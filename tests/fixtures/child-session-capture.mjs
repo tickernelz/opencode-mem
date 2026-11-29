@@ -4,12 +4,11 @@ const moduleUrl = (path) => new URL("../../src/" + path + ".js", import.meta.url
 const config = {
   chatMessage: {
     enabled: true,
-    injectOn: "first",
     maxMemories: 3,
     excludeCurrentSession: true,
     filterInjectedPrompts: true,
     captureChildSessions: false,
-    recall: "recent",
+    recall: "relevant",
     recallScope: "default",
   },
   memory: { defaultScope: "project" },
@@ -31,7 +30,7 @@ mock.module(moduleUrl("config"), () => ({
   initConfig() {},
   isConfigured: () => true,
 }));
-mock.module(moduleUrl("services/client"), () => ({
+mock.module(moduleUrl("memory/client"), () => ({
   memoryClient: {
     warmup: async () => {},
     close: async () => {},
@@ -47,35 +46,35 @@ mock.module(moduleUrl("services/client"), () => ({
     }),
   },
 }));
-mock.module(moduleUrl("services/tags"), () => ({
+mock.module(moduleUrl("memory/tags"), () => ({
   getTags: () => ({
     project: { tag: "fixture-project" },
     user: { userEmail: "fixture-user" },
   }),
 }));
-mock.module(moduleUrl("services/context"), () => ({
+mock.module(moduleUrl("memory/context"), () => ({
   formatContextForPrompt: async () => "fixture-memory-context",
 }));
-mock.module(moduleUrl("services/user-prompt/user-prompt-manager"), () => ({
+mock.module(moduleUrl("profile/user-prompt/user-prompt-manager"), () => ({
   userPromptManager: {
     savePrompt: async (...args) => captures.push(args),
     setPromptModel: async () => {},
     getLatestPromptTextForSession: async () => "fixture query",
   },
 }));
-mock.module(moduleUrl("services/logger"), () => ({
+mock.module(moduleUrl("shared/logger"), () => ({
   log() {},
   safeLog() {},
   serializeError: (error) => ({ error: error instanceof Error ? error.message : String(error) }),
 }));
-mock.module(moduleUrl("services/web-server"), () => ({
+mock.module(moduleUrl("server/web-server"), () => ({
   startWebServer: async () => null,
   WebServer: class {},
 }));
-mock.module(moduleUrl("services/auto-update"), () => ({ startAutoUpdate() {} }));
+mock.module(moduleUrl("shared/auto-update"), () => ({ startAutoUpdate() {} }));
 
-const { OpenCodeMemPlugin } = await import(moduleUrl("index"));
-const { registerV2Adapter } = await import(moduleUrl("v2/adapter"));
+const { startMemoryRuntime } = await import(moduleUrl("index"));
+const { registerMemoryPlugin } = await import(moduleUrl("host/adapter"));
 
 const client = {
   provider: { list: async () => ({ data: { connected: [] } }) },
@@ -96,11 +95,11 @@ const client = {
   },
 };
 
-const plugin = await OpenCodeMemPlugin({ directory: "/fixture-project", client });
+const runtime = await startMemoryRuntime({ directory: "/fixture-project", client });
 
 async function v2Adapter() {
   const hooks = new Map();
-  const cleanup = await registerV2Adapter(
+  const cleanup = await registerMemoryPlugin(
     {
       location: {
         directory: "/fixture-project",
@@ -109,7 +108,7 @@ async function v2Adapter() {
       tool: { transform: async () => {} },
       session: { hook: async (name, callback) => hooks.set(name, callback) },
     },
-    { ...plugin, event: undefined, dispose: undefined }
+    { ...runtime, dispose: async () => {} }
   );
   return {
     async prompt(sessionID, text, id) {
@@ -119,8 +118,8 @@ async function v2Adapter() {
   };
 }
 
-async function v1Prompt(sessionID, messageID, text) {
-  await plugin["chat.message"](
+async function captureAuthoredPrompt(sessionID, messageID, text) {
+  await runtime.memoryContext.capturePrompt(
     { sessionID },
     { message: { id: messageID }, parts: [{ type: "text", text }] }
   );
@@ -128,21 +127,21 @@ async function v1Prompt(sessionID, messageID, text) {
 
 const output = {};
 
-// Default: captureChildSessions false (V1 chat.message).
+// Default: captureChildSessions false (memoryContext.capturePrompt).
 childSessions.set("v1-child", { parentID: "ses_parent" });
 childSessions.set("v1-top", {});
-await v1Prompt("v1-child", "m-child", "orchestrator prompt");
-await v1Prompt("v1-top", "m-top", "human prompt");
+await captureAuthoredPrompt("v1-child", "m-child", "orchestrator prompt");
+await captureAuthoredPrompt("v1-top", "m-top", "human prompt");
 
 // Repeated messages in one session hit session.get once (lookup cache).
 childSessions.set("v1-cache", { parentID: "ses_parent" });
 for (let i = 0; i < 3; i++) {
-  await v1Prompt("v1-cache", `m-cache-${i}`, `repeat ${i}`);
+  await captureAuthoredPrompt("v1-cache", `m-cache-${i}`, `repeat ${i}`);
 }
 
 // Lookup failure fails open: the prompt is still saved.
 childSessions.set("v1-fail", { parentID: "ses_parent", failGet: true });
-await v1Prompt("v1-fail", "m-fail", "fail-open prompt");
+await captureAuthoredPrompt("v1-fail", "m-fail", "fail-open prompt");
 
 // Default: V2 memoryContext.capturePrompt bridge.
 const host = await v2Adapter();
@@ -156,17 +155,17 @@ await host.cleanup();
 childSessions.set("load-child", { parentID: "ses_parent" });
 childSessions.set("load-top", {});
 childSessions.set("load-empty-parent", { parentID: "" });
-output.loadChild = await plugin.memoryContext.load("load-child");
-output.loadTop = await plugin.memoryContext.load("load-top");
-output.loadEmptyParent = await plugin.memoryContext.load("load-empty-parent");
+output.loadChild = await runtime.memoryContext.load("load-child");
+output.loadTop = await runtime.memoryContext.load("load-top");
+output.loadEmptyParent = await runtime.memoryContext.load("load-empty-parent");
 
 // Opt-in: captureChildSessions true also allows load for children.
 config.chatMessage.captureChildSessions = true;
-output.loadChildOptIn = await plugin.memoryContext.load("load-child");
+output.loadChildOptIn = await runtime.memoryContext.load("load-child");
 
 // Opt-in: captureChildSessions true.
 childSessions.set("v1-opt", { parentID: "ses_parent" });
-await v1Prompt("v1-opt", "m-opt", "opt-in child prompt");
+await captureAuthoredPrompt("v1-opt", "m-opt", "opt-in child prompt");
 const host2 = await v2Adapter();
 childSessions.set("v2-opt", { parentID: "ses_parent" });
 await host2.prompt("v2-opt", "v2 opt-in child prompt", "mv2-opt");
@@ -181,5 +180,5 @@ output.sessionGetCalls = sessionGetCalls.reduce((acc, id) => {
   acc[id] = (acc[id] ?? 0) + 1;
   return acc;
 }, {});
-await plugin.dispose();
+await runtime.dispose();
 console.log(JSON.stringify(output));

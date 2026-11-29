@@ -37,7 +37,7 @@
     loading = true;
     entries = [];
     const result = await fetchAPI<ChangelogEntry[]>(
-      `/api/user-profile/changelog?profileId=${encodeURIComponent(id)}&limit=10`
+      `/api/v2/user-profile/changelog?profileId=${encodeURIComponent(id)}&limit=10`
     );
     loading = false;
     if (result.success && result.data) {

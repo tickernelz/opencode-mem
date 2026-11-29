@@ -18,7 +18,6 @@
   import MarkdownVaultView from "$lib/components/explorer/MarkdownVaultView.svelte";
   import StatsView from "$lib/components/explorer/StatsView.svelte";
   import ModelSettingsView from "$lib/components/explorer/ModelSettingsView.svelte";
-  import TagMigrationDialog from "$lib/components/explorer/TagMigrationDialog.svelte";
   import TrashDialog from "$lib/components/explorer/TrashDialog.svelte";
   import TagFilter from "$lib/components/explorer/TagFilter.svelte";
   import Alert from "$lib/components/ui/alert.svelte";
@@ -158,7 +157,7 @@
       content: string;
       type?: string;
       tags?: string[];
-    }>(`/api/memories/${encodeURIComponent(file.id)}`);
+    }>(`/api/v2/memories/${encodeURIComponent(file.id)}`);
     if (!result.success || !result.data) {
       await toastApiResult(result, { failKey: "markdown-open-fail" });
       return;
@@ -551,15 +550,6 @@
   tags={explorer.editTags}
   knownTags={explorer.knownTags}
   onSave={saveMarkdownAwareEdit}
-/>
-<TagMigrationDialog
-  open={explorer.tagMigrationOpen}
-  onOpenChange={(open) => (explorer.tagMigrationOpen = open)}
-  count={explorer.tagMigrationCount}
-  onComplete={() => {
-    void explorer.loadMemories();
-    void explorer.loadStats();
-  }}
 />
 <AiCleanupDialog
   open={profile.aiCleanupOpen}

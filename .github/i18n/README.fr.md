@@ -68,29 +68,19 @@ Les limites de plateforme ci-dessus s'appliquent toujours (pas de Mac Intel `dar
 
 ### Migration depuis les anciens shards SQLite
 
-Au démarrage, les remplacements re-embed interrompus sont récupérés, les index DiskANN libSQL sont convertis vers le moteur Turso actuel, puis le schéma des anciens shards est vérifié ou mis à niveau. La conversion de moteur s'exécute même quand un store a déjà un marqueur de migration legacy terminé, et préserve les vecteurs stockés sans ré-embedding. Chaque base convertie est sauvegardée sous `<database>.pre-tursodb-<timestamp>.bak`.
+**opencode-mem 3.0 ne migre ni ne détecte les stores legacy libSQL/DiskANN.** Avant de passer à 3.x, lancez une fois la **dernière version 2.x** contre votre `storagePath` existant pour y terminer la conversion moteur et la migration des shards. Les stores 3.x neufs et les stores Turso déjà migrés n'ont pas d'étape de mise à niveau ; le démarrage ne récupère que les remplacements re-embed interrompus, la migration de chiffrement et les swaps de chemin de shard.
+
+Checklist complète 2.x→3.0 : [docs/MIGRATION-3.0.md](../../docs/MIGRATION-3.0.md).
 
 Sur macOS et Linux, plusieurs sessions OpenCode peuvent partager le même `storagePath` via le `multiprocess_wal` expérimental de Turso (tous les processus doivent utiliser le même mode — redémarrez toutes les sessions après la mise à niveau). Sur Windows, le moteur rejette ce drapeau, si bien qu'une seule session OpenCode à la fois peut posséder les bases de mémoires.
 
 `tursoMultiprocessWal: false` ouvre plutôt en mode propriétaire unique : les autres processus échouent alors avec `database is locked` au lieu de partager le store. C'est le choix le plus sûr si des outils étrangers au plugin touchent les mêmes fichiers, car un processus SQLite externe _en écriture_ périme l'index WAL de Turso et sa propre écriture suivante est silencieusement perdue. `tursoAutoHeal` (par défaut `true`) déplace les fichiers annexes d'index `-shm`/`-tshm` d'un store vers `storagePath/recovery/<db>-<timestamp>/` et réessaie une fois quand une ouverture échoue avec un index WAL périmé, après avoir vérifié une copie de la base principale. Un `-wal` non vide n'est jamais déplacé, donc les transactions validées mais non checkpointées survivent ; seul un `-wal` absent ou de 0 octet est retiré. Les sessions concurrentes sérialisent la réparation via `storagePath/recovery/<db>.lock`.
 
-Au premier démarrage après une mise à niveau, opencode-mem migre automatiquement les bases de shards de mémoires existantes vers le format vectoriel natif Turso/libSQL :
-
-- Chaque shard est sauvegardé sous `<shard>.db.legacy.bak` avant réécriture
-- La progression est suivie par shard dans `<shard>.db.turso-migrate.json`
-- Un marqueur global `.turso-migrated` n'est écrit qu'après vérification réussie de tous les shards
-- Les insertions et suppressions normales n'invalident pas une migration de shard terminée ; le démarrage vérifie toujours que ses vecteurs sont lisibles et correspondent aux dimensions stockées
-- Ne lancez pas plusieurs instances OpenCode sur le même `storagePath` pendant la migration ; un fichier verrou (`.turso-migrate.lock`) empêche toute migration concurrente
-- Les migrations manuelles de dimensions utilisent `.turso-operation.lock` ; les autres processus du plugin refusent les nouvelles écritures de mémoires jusqu'à la fin de la migration
-- Les verrous expirent après 30 minutes sans mise à jour de l'horodatage de progression (ou de la date de modification du fichier si l'horodatage est indisponible), même si le processus propriétaire est vivant. Ce bail utilise l'heure murale : un saut d'horloge en avant de plus de 30 minutes peut expirer prématurément une opération en cours ; un saut en arrière ou un verrou daté dans le futur peut prolonger la vie d'un verrou inerte. Les verrous portent un identifiant d'acquisition unique, et le nettoyage des verrous périmés ne retire que le fichier exact qu'il a inspecté. Les migrations émettent un heartbeat à mesure qu'elles progressent et s'interrompent si elles découvrent que la propriété a été perdue. Le nettoyage des verrous périmés est journalisé pour diagnostic
-
-Si la migration est interrompue, le prochain démarrage reprend automatiquement depuis la sauvegarde.
-
-Si un shard devient incompatible (par exemple après un changement d'`embeddingDimensions`), les écritures sont bloquées et la base originale reste intacte. Utilisez la migration re-embed de l'interface web pour construire et vérifier un remplacement avant qu'il ne soit mis en place. L'ancien shard reste disponible sous `<shard>.db.pre-reembed-<pid>-<timestamp>.bak`.
+Si un shard devient incompatible (par exemple après un changement d'`embeddingDimensions`), les écritures sont bloquées et la base originale reste intacte. Utilisez la migration re-embed de l'interface web pour construire et vérifier un remplacement avant qu'il ne soit mis en place. L'ancien shard reste disponible sous `<shard>.db.pre-reembed-<pid>-<timestamp>.bak`. Les migrations manuelles de dimensions utilisent `.turso-operation.lock` ; les autres processus du plugin refusent les nouvelles écritures de mémoires jusqu'à la fin de la migration.
 
 ## Migrations de schéma
 
-Les shards Turso locaux et les bases auxiliaires (`metadata.db`, `user-prompts.db`, `user-profiles.db`, `ai-sessions.db`) sont mis à niveau avec des migrations `PRAGMA user_version` ordonnées dans `src/services/turso/schema-migrations.ts`. Les migrations sont idempotentes : le démarrage du plugin n'applique que les versions en attente.
+Les shards Turso locaux et les bases auxiliaires (`metadata.db`, `user-prompts.db`, `user-profiles.db`, `ai-sessions.db`) sont mis à niveau avec des migrations `PRAGMA user_version` ordonnées dans `src/storage/turso/schema-migrations.ts`. Les migrations sont idempotentes : le démarrage du plugin n'applique que les versions en attente.
 
 ## Premiers pas
 
@@ -104,19 +94,11 @@ Pour OpenCode v2, ajoutez le paquet à la liste native `plugins` :
 
 OpenCode charge aussi automatiquement le compagnon `./tui` du paquet pour que les toasts d'auto-capture / de profil / d'erreur s'affichent dans le TUI (les plugins serveur ne peuvent pas appeler `ui.toast` directement). Pas besoin d'une deuxième entrée dans `plugins`. Si vous utilisez un TUI CLI seul face à un serveur OpenCode distant, enregistrez `opencode-mem/tui` dans la liste de plugins de ce CLI (par exemple `cli.json`) pour que le compagnon puisse s'abonner aux événements RPC de toast.
 
-Pour OpenCode v1, ajoutez le point d'entrée par défaut à votre configuration dans `~/.config/opencode/opencode.json` :
-
-```jsonc
-{
-  "plugin": ["opencode-mem@latest"],
-}
-```
-
 Avec `@latest` (ou une plage semver) et `autoUpdate: true` dans `opencode-mem.jsonc` (par défaut), le plugin vide l'installation en cache d'OpenCode quand une nouvelle release npm est disponible et vous demande de redémarrer. Les versions épinglées comme `opencode-mem@2.26.0` ne sont jamais mises à jour automatiquement.
 
 ### Contexte mémoire automatique sur OpenCode v2
 
-Le plugin v2 fournit le contexte mémoire automatique via le contexte système du modèle. Ces blocs ne sont pas ajoutés au prompt utilisateur rédigé ni stockés dans la transcription du chat. Avec `chatMessage.injectOn: "first"` (par défaut), le contexte initial de la session est conservé entre les tours utilisateur et les étapes du modèle. Avec `"always"`, il est rafraîchi à chaque tour utilisateur rédigé.
+Le plugin v2 fournit le contexte mémoire automatique via le contexte système du modèle. Ces blocs ne sont pas ajoutés au prompt utilisateur rédigé ni stockés dans la transcription du chat. Le contexte mémoire se rafraîchit à chaque tour utilisateur rédigé pour rester aligné avec le prompt (`recall: "relevant"` / `"both"`, issue #460).
 
 Après un redémarrage de l'hôte ou du plugin, une session reprise reconstruit son contexte depuis le store de mémoires actuel à sa prochaine requête au modèle, même si aucun nouveau prompt utilisateur n'arrive. Le contexte reconstruit peut différer de l'original à mesure que les mémoires et le profil évoluent. La restauration ne capture pas de prompt utilisateur synthétique et ne stocke pas de deuxième copie du texte des mémoires dans le stockage de plugins d'OpenCode. La compaction invalide le contexte automatique en cache ; la restauration existante de mémoire de compaction continue aussi de s'exécuter.
 
@@ -185,11 +167,11 @@ Règle générale : instructions de projet durables et toujours actives → `AGE
 - Persistés dans `skills.db` sous le chemin de stockage du plugin (pas comme vecteurs de mémoire).
 - Sur OpenCode **V2**, le plugin enregistre les skills activés via `ctx.skill.transform` pour que l'agent puisse les charger avec l'outil natif `skill`.
 - Catalogue HTTP optionnel pour d'autres instances OpenCode : `"skills": ["http://127.0.0.1:4747/skills/"]` (sert `/skills/index.json` et `/skills/<id>/<id>.md` — distinct du chemin de l'interface).
-- REST : `GET/POST /api/skills`, `GET/PUT/DELETE /api/skills/:id`.
+- REST : `GET/POST /api/v2/skills`, `GET/PUT/DELETE /api/v2/skills/:id`.
 
 ### Statistiques de santé
 
-L'onglet **Stats** de l'interface web (à `/stats`) montre la santé du système de mémoire en un coup d'œil : totaux par portée, comptes de mémoires par shard avec avertissements de shards périmés/manquants et un indicateur de duplication par tags identiques, la version active du profil utilisateur, et une série d'activité sur 14 jours (captures, captures ignorées, injections de profil/compaction et erreurs regroupées par message) analysée depuis les journaux structurés du plugin dans `~/.opencode-mem/`. C'est en lecture seule — `GET /api/stats` — et chaque section se dégrade si une base est indisponible, si bien que le reporting continue pendant les incidents.
+L'onglet **Stats** de l'interface web (à `/stats`) montre la santé du système de mémoire en un coup d'œil : totaux par portée, comptes de mémoires par shard avec avertissements de shards périmés/manquants et un indicateur de duplication par tags identiques, la version active du profil utilisateur, et une série d'activité sur 14 jours (captures, captures ignorées, injections de profil/compaction et erreurs regroupées par message) analysée depuis les journaux structurés du plugin dans `~/.opencode-mem/`. C'est en lecture seule — `GET /api/v2/stats` — et chaque section se dégrade si une base est indisponible, si bien que le reporting continue pendant les incidents.
 
 ### Extraction intelligente de mémoires à partir des prompts
 
@@ -261,7 +243,7 @@ Options de premier niveau couramment ajustées :
 | `showAutoCaptureToasts` / `showUserProfileToasts` / `showErrorToasts` | `true` | Toasts pour l'auto-capture, les mises à jour du profil et les erreurs. |
 | `autoUpdate` | `true` | Vide l'installation en cache d'OpenCode quand une nouvelle release npm est disponible. |
 
-Les limites de contexte du profil sont définies par `userProfileInjectPreferences` (défaut `5`), `userProfileInjectPatterns` (`5`) et `userProfileInjectWorkflows` (`3`). Elles contrôlent le nombre d'éléments injectés dans la conversation LLM, pas le nombre affiché dans l'interface web. Les anciennes options `maxProfileItems`, `userProfileDisplayPreferences`, `userProfileDisplayPatterns` et `userProfileDisplayWorkflows` sont dépréciées et sans effet. Les fichiers de config existants se chargent toujours, mais vous pouvez retirer ces quatre clés.
+Les limites de contexte du profil sont définies par `userProfileInjectPreferences` (défaut `5`), `userProfileInjectPatterns` (`5`) et `userProfileInjectWorkflows` (`3`). Elles contrôlent le nombre d'éléments injectés dans la conversation LLM, pas le nombre affiché dans l'interface web. Les clés `maxProfileItems` / `userProfileDisplay*` ont été retirées en 3.0 ; utilisez `userProfileInjectPreferences`, `userProfileInjectPatterns` et `userProfileInjectWorkflows`.
 
 ### Backend coffre Markdown (`memoryBackend`)
 
@@ -297,8 +279,7 @@ Ces réglages vivent sous la clé `chatMessage` dans `~/.config/opencode/opencod
 | Option | Défaut | Rôle |
 | --- | --- | --- |
 | `enabled` | `true` | Capture les prompts utilisateur rédigés et injecte le contexte mémoire. |
-| `injectOn` | `"first"` | Pour `recall: "recent"`, injecte au premier message utilisateur ou, avec `"always"`, à chaque tour rédigé. Avec `recall: "relevant"` / `"both"`, le contexte se rafraîchit toujours à chaque tour rédigé (issue #460). |
-| `recall` | `"relevant"` | Comment les mémoires injectées sont choisies : `"relevant"` embedde le message utilisateur et lance une recherche vectorielle à chaque tour ; `"recent"` garde l'ancienne liste des N plus récentes ; `"both"` préfère les pertinentes puis remplit les emplacements restants avec les récentes. |
+| `recall` | `"relevant"` | Comment les mémoires injectées sont choisies : `"relevant"` embedde et cherche à chaque tour ; `"both"` complète avec Newest-N. L'ancien `"recent"` est mappé vers `"relevant"`. Le contexte se rafraîchit toujours à chaque tour rédigé (issue #460). |
 | `recallScope` | `"default"` | Portée du rappel automatique : `"default"` suit `memory.defaultScope`, ou force `"project"` / `"all-projects"`. Lors d'une recherche sur tous les projets, les résultats du projet actuel reçoivent un petit bonus de similarité. |
 | `similarityThreshold` | (premier niveau) | Plancher optionnel par injection ; sinon utilise le `similarityThreshold` de premier niveau. |
 | `maxMemories` / `excludeCurrentSession` / `maxAgeDays` | `3` / `true` / — | Combien de mémoires le contexte injecté contient, si les mémoires capturées dans la session actuelle sont exclues, et une coupure d'âge optionnelle en jours. |
@@ -322,11 +303,11 @@ Chemin opt-in qui garde les mémoires à jour quand les faits changent. Quand `u
 "updateOnCaptureMaxCandidates": 5,
 ```
 
-Astuce : avec `Xenova/nomic-embed-text-v1`, activer `embeddingUseTaskPrefixes: true` (et optionnellement abaisser le `similarityThreshold` du rappel) améliore souvent la qualité des correspondances pour les mémoires longues. Les préfixes restent opt-in par défaut.
+Astuce : avec `Xenova/nomic-embed-text-v1`, activer `embeddingUseTaskPrefixes: true` (et optionnellement abaisser le `similarityThreshold` du rappel) améliore souvent la qualité des correspondances pour les mémoires longues. En 3.0 la valeur par défaut est `true` ; après mise à niveau, ré-embeddez ou définissez `embeddingUseTaskPrefixes: false`.
 
 ### Dreaming (consolidation optionnelle des mémoires)
 
-Passe d'arrière-plan opt-in qui trouve les mémoires **liées** (via `dreaming.relatedThreshold`, défaut `0.75`, indépendant d'`deduplicationSimilarityThreshold`), demande à l'`opencodeProvider` / `opencodeModel` configuré (avec `memoryModel` / `memoryApiUrl` en repli, même ordre de canaux que l'auto-capture) de `merge`, `update`, `supersede`, `keep` ou `flag` les contradictions, et supprime doucement les lignes remplacées vers une corbeille récupérable. Les mémoires épinglées ne sont jamais touchées. Mettez `dreaming.crossProject: true` (ou `memory.defaultScope: "all-projects"`) pour grouper au-delà des tags de projet ; la portée utilisateur reste séparée. Configurez sous `dreaming` dans `opencode-mem.jsonc`. `dreaming.enabled` (défaut `false`) ne contrôle que l'exécution planifiée en arrière-plan — le bouton **Dream** de l'interface web et `POST /api/dreaming/run` fonctionnent toujours quand il est false (mode manuel seul). Les lignes supprimées doucement sont purgées définitivement après `dreaming.trashRetentionDays` lors du nettoyage normal. L'interface web expose aussi la **Corbeille** (restauration).
+Passe d'arrière-plan opt-in qui trouve les mémoires **liées** (via `dreaming.relatedThreshold`, défaut `0.75`, indépendant d'`deduplicationSimilarityThreshold`), demande à l'`opencodeProvider` / `opencodeModel` configuré (avec `memoryModel` / `memoryApiUrl` en repli, même ordre de canaux que l'auto-capture) de `merge`, `update`, `supersede`, `keep` ou `flag` les contradictions, et supprime doucement les lignes remplacées vers une corbeille récupérable. Les mémoires épinglées ne sont jamais touchées. Mettez `dreaming.crossProject: true` (ou `memory.defaultScope: "all-projects"`) pour grouper au-delà des tags de projet ; la portée utilisateur reste séparée. Configurez sous `dreaming` dans `opencode-mem.jsonc`. `dreaming.enabled` (défaut `false`) ne contrôle que l'exécution planifiée en arrière-plan — le bouton **Dream** de l'interface web et `POST /api/v2/dreaming/run` fonctionnent toujours quand il est false (mode manuel seul). Les lignes supprimées doucement sont purgées définitivement après `dreaming.trashRetentionDays` lors du nettoyage normal. L'interface web expose aussi la **Corbeille** (restauration).
 
 ### Choisir / configurer les embeddings
 
@@ -345,7 +326,7 @@ Les embeddings alimentent la recherche de similarité des mémoires et du profil
 | `embeddingPooling` | Pooling local : `"mean"` (défaut), `"cls"` ou `"last_token"`. Non défini → petit préréglage de modèle connu ou `"mean"` |
 | `embeddingQueryPrefix` | Préfixe pour les embeddings de tâche de requête. Non défini → préréglage du modèle ou Nomic quand `embeddingUseTaskPrefixes` est true. Un `""` explicite désactive |
 | `embeddingDocumentPrefix` | Préfixe pour les embeddings de tâche de document (mêmes règles de résolution qu'`embeddingQueryPrefix`) |
-| `embeddingUseTaskPrefixes` | Préfixes Nomic `search_query:` / `search_document:` opt-in quand les préfixes personnalisés/préréglés ne sont pas définis. Défaut `false` |
+| `embeddingUseTaskPrefixes` | Préfixes Nomic `search_query:` / `search_document:` opt-in quand les préfixes personnalisés/préréglés ne sont pas définis. Défaut `true` |
 | `embeddingDtype` | Remplacement optionnel du dtype ONNX local (p. ex. `"q8"`, `"fp32"`). Une fois défini, passé à `pipeline({ dtype })` de transformers.js |
 | `embeddingIdleTimeoutMs` | Libère le modèle local après ce nombre de millisecondes d'inactivité (p. ex. `600000` pour 10 minutes). `0` (défaut) le garde chargé pendant toute la vie du processus |
 | `embeddingApiUrl` | URL de base d'une API d'embeddings compatible OpenAI (pas de chemin au-delà de `/v1`) |
@@ -577,9 +558,9 @@ Modes manuels de `memoryProvider` :
   "memoryApiKey": "env://STANDARDCOMPUTE_API_KEY",
   ```
   Quand ce fournisseur est choisi, les prompts d'auto-capture / de profil, les réponses du modèle et le contexte de conversation pertinent sont transmis à `https://api.stdcmpt.com`.
-- `uberllm` : préréglage Chat Completions compatible OpenAI pour [MartLLM](https://martllm.com). `memoryApiUrl` et `memoryModel` sont optionnels — ils valent par défaut `https://api.martllm.com/v1` et `deepseek/deepseek-v4-flash`. Si `memoryApiKey` est omis, `UBERLLM_API_KEY` puis `MARTLLM_API_KEY` de l'environnement sont utilisées (créez une clé sur https://martllm.com/signup ; docs API : https://martllm.com/docs/quickstart). Exemple :
+- `martllm` : préréglage Chat Completions compatible OpenAI pour [MartLLM](https://martllm.com). `memoryApiUrl` et `memoryModel` sont optionnels — ils valent par défaut `https://api.martllm.com/v1` et `deepseek/deepseek-v4-flash`. Si `memoryApiKey` est omis, `MARTLLM_API_KEY` de l'environnement sont utilisées (créez une clé sur https://martllm.com/signup ; docs API : https://martllm.com/docs/quickstart). Exemple :
   ```jsonc
-  "memoryProvider": "uberllm",
+  "memoryProvider": "martllm",
   "memoryApiKey": "env://MARTLLM_API_KEY",
   ```
   Quand ce fournisseur est choisi, les prompts d'auto-capture / de profil, les réponses du modèle et le contexte de conversation pertinent sont transmis à `https://api.martllm.com`.
@@ -613,13 +594,13 @@ Dépannage :
 - Les échecs d'auto-capture ne bloquent pas l'usage manuel de l'outil `memory`.
 - L'auto-capture préserve le texte final borné de l'assistant et les résultats d'outils terminaux des événements V1/V2 livrés avant que le résumé différé ne s'exécute. La capture normale au repos préfère toujours la transcription live de l'hôte ; les preuves en attente prêtes sont le repli quand la session a déjà disparu (suppression ou rejeu au démarrage). La récupération est limitée au même projet et utilise le fournisseur de capture normal et la file de claims. Elle ne déduit pas un travail terminé de la seule requête. Supprimer une session OpenCode ne supprime **pas** ces preuves de mémoire en attente ni les mémoires déjà capturées.
 - Les preuves en attente sont masquées des balises privées avant persistance (y compris les balises s'étendant sur plusieurs parties de texte final au sein d'un même message assistant) ; le raisonnement, les pièces jointes, les métadonnées brutes du fournisseur, les deltas de streaming et les arguments d'outils sont exclus. Les limites sont 16 Kio par partie, 16 parties par prompt, 256 parties globalement (au plus 4 Mio de texte) et 64 Kio par capture. La troncature est marquée ; les parties les plus anciennes sont évincées quand le budget est dépassé. Les preuves expirent après 24 heures et sont élaguées lors des accès suivants au store. Elles sont effacées quand la capture se termine/est ignorée ou que son prompt est retiré par les chemins existants de suppression/rétention. Ce sont des limites de rétention logiques, pas un effacement sécurisé des sauvegardes SQLite/WAL.
-- Les événements V2 sont un flux volatil : les événements déconnectés/manqués, les associations de prompts non résolvables et les preuves perdues par expiration/éviction ne peuvent pas être récupérés. La garantie est la capture à partir de preuves reçues, sauvegardées et checkpointées prêtes par un événement idle/deleted, pas la reconstruction de transcriptions non vues ou précédemment supprimées. Après ce checkpoint, la session est scellée contre les réassociations tardives jusqu'à la prochaine entrée utilisateur rédigée (`session.inbox.delivered` V2, `message.updated` utilisateur V1), si bien que les parties en tampon ne peuvent pas rebasculer des preuves prêtes en non-prêtes. Une déconnexion avant le checkpoint terminal laisse les preuves partielles différées jusqu'à un checkpoint ultérieur ; le redémarrage ne suppose pas qu'un travail inachevé est terminé. V1 utilise des identifiants parents d'assistant explicites ; V2 fige l'entrée livrée au début de l'étape plutôt que de deviner le dernier prompt en file.
+- Les événements V2 sont un flux volatil : les événements déconnectés/manqués, les associations de prompts non résolvables et les preuves perdues par expiration/éviction ne peuvent pas être récupérés. La garantie est la capture à partir de preuves reçues, sauvegardées et checkpointées prêtes par un événement idle/deleted, pas la reconstruction de transcriptions non vues ou précédemment supprimées. Après ce checkpoint, la session est scellée contre les réassociations tardives jusqu'à la prochaine entrée utilisateur rédigée (`session.inbox.delivered`), si bien que les parties en tampon ne peuvent pas rebasculer des preuves prêtes en non-prêtes. Une déconnexion avant le checkpoint terminal laisse les preuves partielles différées jusqu'à un checkpoint ultérieur ; le redémarrage ne suppose pas qu'un travail inachevé est terminé. La capture fige l'entrée livrée au début de l'étape (`session.step.started`) plutôt que de deviner le dernier prompt en file.
 - Si l'hôte live rapporte `Session.NotFoundError` (ou que la suppression/le rejeu au démarrage n'a pas de preuves prêtes), la capture journalise `skipped` / `session_not_found`, libère son claim sans backoff ni consommation de réessais, et ignore les recherches dépendant de l'hôte dans ce lot. Les prompts ultérieurs avec des preuves sauvegardées prêtes avancent toujours. Un idle indépendant ultérieur peut réessayer. Les prompts déjà épuisés ne sont pas ressuscités. Les autres échecs conservent leur comportement de réessai existant.
 - Les ajouts d'auto-capture utilisent un identifiant stable par projet/prompt pour que le rejeu séquentiel crash/redémarrage réutilise la mémoire antérieure, y compris les enregistrements supprimés doucement, au lieu de l'insérer ou de la ressusciter. Cela ne revendique pas une sémantique distribuée exactement-une-fois pour les opérations optionnelles de mise à jour/remplacement sémantiques ni pour chaque entrelacement de crash multi-processus.
 - Si l'auto-capture rapporte qu'un fournisseur n'est pas connecté, confirmez le nom du fournisseur avec `opencode providers list` et configurez d'abord ce fournisseur dans opencode.
 - Si un proxy ou un fournisseur personnalisé renvoie du texte brut au lieu d'une sortie structurée/par outil, choisissez un autre modèle/fournisseur ou utilisez l'un des modes de fournisseur manuels ci-dessus.
 - Pour les modèles qui rejettent `temperature`, ajoutez `"memoryTemperature": false` avec la configuration API manuelle.
-- Pour les modèles qui rejettent les appels d'outils forcés (`tool_choice: "required"`, p. ex. certains modes de réflexion), ajoutez `"forceToolChoice": false` avec `openai-chat` / `orcarouter` / `atlas-cloud` / `cheaper-inference` / `api-route` / `runcrate` / `cloudgpu` / `standardcompute` / `uberllm` / `aigrow` / `teamorouter` / `onomeo` / `llmtr`.
+- Pour les modèles qui rejettent les appels d'outils forcés (`tool_choice: "required"`, p. ex. certains modes de réflexion), ajoutez `"forceToolChoice": false` avec `openai-chat` / `orcarouter` / `atlas-cloud` / `cheaper-inference` / `api-route` / `runcrate` / `cloudgpu` / `standardcompute` / `martllm` / `aigrow` / `teamorouter` / `onomeo` / `llmtr`.
 - Pour `opencodeProvider` / `opencodeModel` (p. ex. DeepSeek V4 thinking), OpenCode envoie toujours un `tool_choice` forcé pour la sortie structurée. opencode-mem désactive la réflexion sur l'agent interne `opencode-mem-structured` (et la ré-applique dans `chat.params` après fusion de variante) pour que l'auto-capture et l'apprentissage du profil puissent aboutir. Votre agent de chat interactif est inchangé. Si la capture échoue encore avec une erreur de réflexion/`tool_choice`, choisissez un modèle sans réflexion pour `opencodeModel` ou configurez un repli manuel complet (`memoryModel` + `memoryApiUrl`).
 - **`opencode-claude-auth` / Claude Code :** l'auto-capture utilise OpenCode avec votre fournisseur `anthropic` authentifié. Le `format: json_schema` forcé boucle souvent avec Claude-auth, si bien qu'opencode-mem utilise un chemin **texte-JSON** préservant l'authentification pour `opencodeProvider: "anthropic"` (pas d'outils `StructuredOutput` forcés ; la réponse est analysée avec Zod). Un watchdog d'étape interrompt toujours les sessions internes emballées après 2 étapes. Si la capture échoue encore, configurez un repli manuel complet à clé API Anthropic (`memoryProvider: "anthropic"` + `memoryModel` + `memoryApiUrl` + `memoryApiKey`) — l'OAuth Claude Pro/Max ne peut pas être réutilisé hors d'OpenCode.
 - **Plateformes non prises en charge :** les Mac Intel (`darwin/x64`) ne sont pas pris en charge — `@tursodatabase/database` et les releases figées d'`onnxruntime-node` (`1.31.1` épinglée) ne livrent pas de binding natif x64. Utilisez Apple Silicon, Linux ou Windows, ou un endpoint d'embedding distant via `embeddingApiUrl` + `embeddingApiKey`. MLX n'est pas pris en charge.
@@ -647,7 +628,7 @@ const userTag = getUserTagInfo().tag;
 const { user, project } = getTags(process.cwd());
 ```
 
-Les tags produits par ces aides correspondent à ce que l'auto-capture écrit, si bien que les plugins tiers qui appellent `POST /api/memories` atterrissent dans les mêmes shards que le reste du système comprend déjà. Les tags faits main dont la sous-chaîne n'est pas `_project_` ou `_user_` finissent dans des shards fantômes que `/api/stats` et `/api/memories` filtrent silencieusement — utiliser ces aides évite cet écueil.
+Les tags produits par ces aides correspondent à ce que l'auto-capture écrit, si bien que les plugins tiers qui appellent `POST /api/v2/memories` atterrissent dans les mêmes shards que le reste du système comprend déjà. Les tags faits main dont la sous-chaîne n'est pas `_project_` ou `_user_` finissent dans des shards fantômes que `/api/v2/stats` et `/api/v2/memories` filtrent silencieusement — utiliser ces aides évite cet écueil.
 
 ## Développement et contribution
 
