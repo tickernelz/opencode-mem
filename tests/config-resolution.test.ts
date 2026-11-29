@@ -737,9 +737,11 @@ describe("project-scoped config resolution", () => {
     );
   });
 
-  it("resolves UberLLM API key from UBERLLM_API_KEY and marks manual ready", () => {
+  it("resolves MartLLM API key from UBERLLM_API_KEY and marks manual ready", () => {
     const originalApiKey = process.env.UBERLLM_API_KEY;
+    const originalMartApiKey = process.env.MARTLLM_API_KEY;
     process.env.UBERLLM_API_KEY = "uberllm-test-key";
+    delete process.env.MARTLLM_API_KEY;
 
     try {
       existsSpy = spyOn(fs, "existsSync").mockReturnValue(true);
@@ -774,10 +776,54 @@ describe("project-scoped config resolution", () => {
       } else {
         process.env.UBERLLM_API_KEY = originalApiKey;
       }
+      if (originalMartApiKey === undefined) {
+        delete process.env.MARTLLM_API_KEY;
+      } else {
+        process.env.MARTLLM_API_KEY = originalMartApiKey;
+      }
     }
   });
 
-  it("refuses a project config that switches memoryProvider to UberLLM", () => {
+  it("falls back to MARTLLM_API_KEY when UBERLLM_API_KEY is unset", () => {
+    const originalApiKey = process.env.UBERLLM_API_KEY;
+    const originalMartApiKey = process.env.MARTLLM_API_KEY;
+    delete process.env.UBERLLM_API_KEY;
+    process.env.MARTLLM_API_KEY = "martllm-test-key";
+
+    try {
+      existsSpy = spyOn(fs, "existsSync").mockReturnValue(true);
+      readSpy = spyOn(fs, "readFileSync").mockImplementation((p) => {
+        const path = normalizePath(p);
+        if (path.includes(".opencode/opencode-mem")) {
+          return JSON.stringify({ autoCaptureEnabled: true }) as any;
+        }
+        return JSON.stringify({ memoryProvider: "uberllm" }) as any;
+      });
+
+      initConfig("/my/project");
+
+      expect(CONFIG.memoryProvider).toBe("uberllm");
+      expect(CONFIG.memoryApiKey).toBe("martllm-test-key");
+      expect(CONFIG.autoCaptureProviderStatus).toEqual({
+        ready: true,
+        mode: "manual",
+        issues: [],
+      });
+    } finally {
+      if (originalApiKey === undefined) {
+        delete process.env.UBERLLM_API_KEY;
+      } else {
+        process.env.UBERLLM_API_KEY = originalApiKey;
+      }
+      if (originalMartApiKey === undefined) {
+        delete process.env.MARTLLM_API_KEY;
+      } else {
+        process.env.MARTLLM_API_KEY = originalMartApiKey;
+      }
+    }
+  });
+
+  it("refuses a project config that switches memoryProvider to MartLLM", () => {
     existsSpy = spyOn(fs, "existsSync").mockReturnValue(true);
     readSpy = spyOn(fs, "readFileSync").mockImplementation((p) => {
       const path = normalizePath(p);
