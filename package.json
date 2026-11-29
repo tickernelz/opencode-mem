@@ -64,7 +64,6 @@
     "access": "public"
   },
   "dependencies": {
-    "@huggingface/transformers": "^4.3.2",
     "@libsql/client": "^0.18.0",
     "@opencode-ai/plugin": "^1.19.6",
     "@opencode-ai/sdk": "^1.19.6",
@@ -72,10 +71,13 @@
     "@tursodatabase/database": "^0.8.3",
     "franc-min": "^6.2.0",
     "iso-639-3": "^3.0.1",
-    "onnxruntime-node": "1.31.1",
     "zod": "^4.6.7"
   },
-  "//": "Pin latest stable onnxruntime-node@1.31.1 (direct + override) with @huggingface/transformers: nested OpenCode installs ignore package overrides (#184); Ort::Env teardown fix shipped in 1.24.1 (#225). Intel Mac (darwin/x64) is unsupported — @tursodatabase/database and fixed onnxruntime releases ship no x64 binding.",
+  "optionalDependencies": {
+    "@huggingface/transformers": "^4.3.2",
+    "onnxruntime-node": "1.31.1"
+  },
+  "//": "Local embedding stack is optional (#525): default installs still pull @huggingface/transformers + onnxruntime-node@1.31.1. Remote-only/Docker: prune those packages (+ onnxruntime-web) after install — do not use --omit=optional alone (drops Turso platform bindings). Pin/override onnxruntime-node@1.31.1 for nested OpenCode installs (#184); Ort::Env teardown fix from 1.24.1 (#225). Intel Mac (darwin/x64) unsupported.",
   "overrides": {
     "onnxruntime-node": "1.31.1",
     "bun-types": "1.3.14"

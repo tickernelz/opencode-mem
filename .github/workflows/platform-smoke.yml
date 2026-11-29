@@ -8,6 +8,7 @@ on:
       - "tsconfig.json"
       - "src/**"
       - "scripts/native-deps-smoke.mjs"
+      - "scripts/prune-local-embedding-smoke.mjs"
       - "scripts/verify-libsql-vector.mjs"
       - "scripts/smoke-test.mjs"
       - "web/**"
@@ -89,6 +90,9 @@ jobs:
           cp "$GITHUB_WORKSPACE/scripts/native-deps-smoke.mjs" ./native-deps-smoke.mjs
           cp "$GITHUB_WORKSPACE/scripts/verify-libsql-vector.mjs" ./verify-libsql-vector.mjs
           cp "$GITHUB_WORKSPACE/scripts/smoke-test.mjs" ./smoke-test.mjs
+          cp "$GITHUB_WORKSPACE/scripts/prune-local-embedding-smoke.mjs" ./prune-local-embedding-smoke.mjs
           node ./native-deps-smoke.mjs
           node ./verify-libsql-vector.mjs
           node ./smoke-test.mjs
+          # Remote-only / Docker shape (#525): prune local embedding stack, keep Turso.
+          node ./prune-local-embedding-smoke.mjs
