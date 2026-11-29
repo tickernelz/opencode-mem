@@ -222,6 +222,7 @@
   // "autoCaptureProviderOrder": "external-first",
 
   // Provider type: "api-route" | "atlas-cloud" | "cheaper-inference" | "openai-chat" | "openai-responses" | "anthropic" | "minimax" | "orcarouter" | "runcrate" | "cloudgpu" | "standardcompute" | "uberllm" | "aigrow" | "teamorouter"
+  // Provider type: "api-route" | "atlas-cloud" | "cheaper-inference" | "openai-chat" | "openai-responses" | "anthropic" | "minimax" | "orcarouter" | "runcrate" | "cloudgpu" | "standardcompute" | "uberllm" | "aigrow" | "onomeo"
   // Note: "openai-chat" is a generic OpenAI API-compatible mode.
   // Any service that follows the OpenAI Chat Completions API can use it via custom "memoryApiUrl".
   "memoryProvider": "openai-chat",
@@ -371,6 +372,15 @@
   //   // When selected, auto-capture/profile prompts, responses, and relevant
   //   // conversation context are sent to api.teamorouter.com.
   //   // "memoryModel": "deepseek-v4-flash"
+  // onomeo (OpenAI-compatible Chat Completions preset, with session support):
+  //   "memoryProvider": "onomeo"
+  //   "memoryApiKey": "env://ONOMEO_API_KEY"
+  //   // memoryApiUrl and memoryModel are optional; they default to
+  //   // https://onomeo.com/v1 and "deepseek-v4.1-flash".
+  //   // Create a key at https://onomeo.com/dashboard (docs: https://onomeo.com/integrations).
+  //   // When selected, auto-capture/profile prompts, responses, and relevant
+  //   // conversation context are sent to onomeo.com.
+  //   // "memoryModel": "deepseek-v4.1-flash"
 
   // Groq (OpenAI-compatible, use openai-chat provider):
   //   "memoryProvider": "openai-chat"
@@ -401,6 +411,7 @@
   "memoryTemperature": 0.3,
 
   // Force tool calls on openai-chat / orcarouter / atlas-cloud / cheaper-inference / api-route / runcrate / cloudgpu / standardcompute / uberllm / aigrow / teamorouter (tool_choice: "required"). Default true.
+  // Force tool calls on openai-chat / orcarouter / atlas-cloud / cheaper-inference / api-route / runcrate / cloudgpu / standardcompute / uberllm / aigrow / onomeo (tool_choice: "required"). Default true.
   // Some thinking/reasoning models reject forced tool choice — set false to fall back to "auto":
   // "forceToolChoice": false,
 

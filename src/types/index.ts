@@ -32,4 +32,5 @@ export type AIProviderType =
   | "standardcompute"
   | "uberllm"
   | "aigrow"
-  | "teamorouter";
+  | "teamorouter"
+  | "onomeo";

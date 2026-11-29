@@ -14,6 +14,7 @@ import { StandardComputeProvider } from "./providers/standardcompute.js";
 import { UberLLMProvider } from "./providers/uberllm.js";
 import { AigrowProvider } from "./providers/aigrow.js";
 import { TeamoRouterProvider } from "./providers/teamorouter.js";
+import { OnomeoProvider } from "./providers/onomeo.js";
 import { aiSessionManager } from "./session/ai-session-manager.js";
 import type { AIProviderType } from "./session/session-types.js";
 
@@ -42,6 +43,9 @@ export class AIProviderFactory {
         return new AigrowProvider(config, aiSessionManager);
       case "teamorouter":
         return new TeamoRouterProvider(config, aiSessionManager);
+
+      case "onomeo":
+        return new OnomeoProvider(config, aiSessionManager);
 
       case "cheaper-inference":
         return new CheaperInferenceProvider(config, aiSessionManager);
@@ -86,6 +90,7 @@ export class AIProviderFactory {
       "uberllm",
       "aigrow",
       "teamorouter",
+      "onomeo",
     ];
   }
 
