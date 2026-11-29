@@ -25,10 +25,11 @@ export const UBERLLM_DEFAULT_MODEL = MEMORY_PROVIDER_PRESET_DEFAULTS.uberllm.mod
  *
  * Users configure it as:
  *   "memoryProvider": "uberllm"
- *   "memoryApiKey": "env://UBERLLM_API_KEY"
+ *   "memoryApiKey": "env://MARTLLM_API_KEY"
  *
- * API keys are created at https://martllm.com/signup; API docs are at
- * https://martllm.com/docs/quickstart.
+ * If `memoryApiKey` is omitted, `UBERLLM_API_KEY` is preferred for backward
+ * compatibility, then `MARTLLM_API_KEY`. API keys are created at
+ * https://martllm.com/signup; API docs are at https://martllm.com/docs/quickstart.
  *
  * `memoryApiUrl` and `memoryModel` are optional — they default to the MartLLM endpoint and `deepseek/deepseek-v4-flash` respectively.
  *
