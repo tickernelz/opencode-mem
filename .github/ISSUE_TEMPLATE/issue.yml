@@ -1,0 +1,32 @@
+name: Issue
+description: Open a general issue (question, discussion, or other)
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: What is this about?
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: Context, steps, links, or screenshots.
+  - type: input
+    id: opencode-mem-version
+    attributes:
+      label: opencode-mem version
+      description: Leave blank if this is not relevant.
+      placeholder: e.g. 0.4.2
+  - type: input
+    id: opencode-version
+    attributes:
+      label: OpenCode version
+      description: Leave blank if this is not relevant.
+  - type: input
+    id: os
+    attributes:
+      label: OS
+      description: Leave blank if this is not relevant.
+      placeholder: e.g. macOS 15, Ubuntu 24.04
