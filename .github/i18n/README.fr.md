@@ -336,6 +336,8 @@ Les embeddings alimentent la recherche de similarité des mémoires et du profil
 
 **Distant (compatible OpenAI) :** définissez à la fois `embeddingApiUrl` et `embeddingApiKey`. Le plugin appelle alors `{embeddingApiUrl}/embeddings` avec un jeton Bearer. `embeddingApiKey` accepte les mêmes formats de secret que `memoryApiKey` (`literal`, `env://…`, `file://…`).
 
+**Docker / distant uniquement (#525) :** `@huggingface/transformers` et `onnxruntime-node` sont des `optionalDependencies` (installées par défaut). La seule config ne réduit pas `node_modules` — après install, supprimer `node_modules/@huggingface/transformers`, `onnxruntime-node` et `onnxruntime-web` (~740 Mo). N’utilisez pas `install --omit=optional` seul (supprime aussi les bindings Turso par plateforme).
+
 | Clé | Rôle |
 | --- | --- |
 | `embeddingModel` | Identifiant Hugging Face (local) ou nom de modèle API (distant). Défaut : `Xenova/nomic-embed-text-v1` |

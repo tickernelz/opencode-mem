@@ -1,18 +1,18 @@
 /**
  * Force resolution of `onnxruntime-node` (and its `onnxruntime-common`) to this
- * package's direct dependency stack.
+ * package's optional/direct dependency stack (#525).
  *
  * OpenCode installs plugins nested under its own cache. npm/Arborist only honors
  * `overrides` at the install root, so `@huggingface/transformers` would otherwise
  * keep nested `onnxruntime-node@1.24.3` (no darwin/x64 binding). See #184 / #158 / #210.
  *
- * We pin onnxruntime-node@1.31.1:
+ * We pin onnxruntime-node@1.31.1 (optionalDependency, installed by default):
  * - 1.21.0–1.23.2 crash during macOS Ort::Env process-exit teardown (#225 /
  *   microsoft/onnxruntime#24579); the fix shipped in 1.24.1
  * - fixed releases still lack darwin/x64 binaries (microsoft/onnxruntime#27961);
  *   Intel Mac (darwin/x64) is unsupported for local embeddings
  * - Overrides transformers' older declared onnxruntime-node so nested installs
- *   still resolve to this direct pin
+ *   still resolve to this pin
  *
  * Transformers must be loaded via its CJS export so this Module._resolveFilename
  * shim applies; the ESM entry's static `import "onnxruntime-node"` bypasses it.
@@ -20,6 +20,10 @@
 import { createRequire } from "node:module";
 import { existsSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
+import {
+  formatMissingOptionalEmbeddingStackError,
+  isMissingOptionalEmbeddingPackageError,
+} from "./optional-embedding-stack.js";
 import { createRuntimeRequire } from "./runtime-require.js";
 
 const PACKAGE_NAME = "onnxruntime-node";
@@ -34,7 +38,17 @@ let pinnedCommonEntry: string | null = null;
 
 function getPinnedOnnxruntimeEntry(): string {
   if (pinnedNodeEntry) return pinnedNodeEntry;
-  pinnedNodeEntry = requireFromHere.resolve(PACKAGE_NAME);
+  try {
+    pinnedNodeEntry = requireFromHere.resolve(PACKAGE_NAME);
+  } catch (error) {
+    throw new Error(
+      formatMissingOptionalEmbeddingStackError(
+        PACKAGE_NAME,
+        error instanceof Error ? error.message : String(error)
+      ),
+      { cause: error }
+    );
+  }
   return pinnedNodeEntry;
 }
 
@@ -133,6 +147,14 @@ export function formatOnnxruntimeInitError(
   arch: string = process.arch
 ): Error {
   const message = error instanceof Error ? error.message : String(error);
+  if (message.includes("optional local embedding package") || message.includes("--omit=optional")) {
+    return error instanceof Error ? error : new Error(message);
+  }
+  if (isMissingOptionalEmbeddingPackageError(error) && message.includes(PACKAGE_NAME)) {
+    return new Error(formatMissingOptionalEmbeddingStackError(PACKAGE_NAME, message), {
+      cause: error,
+    });
+  }
   const isOnnxRelated =
     message.includes("onnxruntime_binding.node") ||
     message.includes("onnxruntime-node") ||
@@ -141,6 +163,14 @@ export function formatOnnxruntimeInitError(
 
   if (!isOnnxRelated) {
     return error instanceof Error ? error : new Error(message);
+  }
+
+  try {
+    getPinnedOnnxruntimeEntry();
+  } catch (missing) {
+    return missing instanceof Error
+      ? missing
+      : new Error(formatMissingOptionalEmbeddingStackError(PACKAGE_NAME), { cause: error });
   }
 
   const bindingPath = getOnnxruntimeBindingPath(platform, arch);

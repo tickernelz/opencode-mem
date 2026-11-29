@@ -26,7 +26,10 @@ import {
 import pkg from "../package.json";
 
 const requireFromHere = createRequire(import.meta.url);
-const PINNED = pkg.dependencies["onnxruntime-node"];
+const PINNED =
+  (pkg as { optionalDependencies?: Record<string, string> }).optionalDependencies?.[
+    "onnxruntime-node"
+  ] ?? pkg.dependencies["onnxruntime-node"];
 
 function transformersPackageRoot(): string {
   const entry = requireFromHere.resolve("@huggingface/transformers");

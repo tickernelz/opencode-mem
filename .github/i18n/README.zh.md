@@ -339,6 +339,8 @@ memory({ mode: "import", inputPath: "./memories.json" });
 
 **远程（OpenAI 兼容）：** 同时设置 `embeddingApiUrl` 与 `embeddingApiKey`。插件随后使用 Bearer 令牌调用 `{embeddingApiUrl}/embeddings`。`embeddingApiKey` 接受与 `memoryApiKey` 相同的密钥格式（`literal`、`env://…`、`file://…`）。
 
+**Docker / 仅远程（#525）：** `@huggingface/transformers` 与 `onnxruntime-node` 为 `optionalDependencies`（默认仍会安装）。仅改配置不会缩小 `node_modules` — 安装后删除 `node_modules/@huggingface/transformers`、`onnxruntime-node` 与 `onnxruntime-web`（约 740 MB）。不要单独使用 `install --omit=optional`（也会去掉 Turso 平台绑定）。
+
 | 键                         | 作用                                                                                                        |
 | -------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | `embeddingModel`           | Hugging Face id（本地）或 API 模型名（远程）。默认：`Xenova/nomic-embed-text-v1`                            |

@@ -361,6 +361,8 @@ memory({ mode: "import", inputPath: "./memories.json" });
 
 **بعيد (متوافق مع OpenAI):** عيّن كلًا من `embeddingApiUrl` و`embeddingApiKey`. يستدعي المكون الإضافي حينها `{embeddingApiUrl}/embeddings` برمز Bearer. يقبل `embeddingApiKey` نفس صيغ الأسرار التي يقبلها `memoryApiKey` (`literal`، `env://…`، `file://…`).
 
+**Docker / بعيد فقط (#525):** `@huggingface/transformers` و`onnxruntime-node` هما `optionalDependencies` (يُثبَّتان افتراضيًا). الإعداد وحده لا يصغّر `node_modules` — بعد التثبيت احذف `node_modules/@huggingface/transformers` و`onnxruntime-node` و`onnxruntime-web` (~740 MB). لا تستخدم `install --omit=optional` وحده (يزيل أيضًا روابط Turso الخاصة بالمنصة).
+
 | المفتاح                    | الدور                                                                                                                                      |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | `embeddingModel`           | معرّف Hugging Face (محلي) أو اسم نموذج API (بعيد). الافتراضي: `Xenova/nomic-embed-text-v1`                                                 |

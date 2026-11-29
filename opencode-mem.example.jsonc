@@ -24,6 +24,10 @@
   // ============================================
   // Local = Hugging Face / ONNX via @huggingface/transformers (not Apple MLX).
   // Remote = set BOTH embeddingApiUrl and embeddingApiKey (OpenAI-compatible /embeddings).
+  // Docker / remote-only size (#525): transformers + onnxruntime-node are optionalDependencies
+  // (installed by default). Config alone does not shrink node_modules — after install prune
+  // node_modules/@huggingface/transformers, onnxruntime-node, and onnxruntime-web (~740MB).
+  // Do not use install --omit=optional alone (also drops Turso platform bindings).
 
   // Default: Nomic Embed v1 (768 dimensions, 8192 context, multilingual)
   "embeddingModel": "Xenova/nomic-embed-text-v1",

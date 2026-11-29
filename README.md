@@ -427,6 +427,16 @@ Embeddings power similarity search for memories and the user profile. Configure 
 
 **Remote (OpenAI-compatible):** set both `embeddingApiUrl` and `embeddingApiKey`. The plugin then calls `{embeddingApiUrl}/embeddings` with a Bearer token. `embeddingApiKey` accepts the same secret formats as `memoryApiKey` (`literal`, `env://…`, `file://…`).
 
+**Docker / remote-only install size (#525):** `@huggingface/transformers` and `onnxruntime-node` are `optionalDependencies` (still installed by default for local embeddings). Setting `embeddingApiUrl` alone does **not** shrink `node_modules`. After a normal install, prune the unused local stack (~740 MB including transitive `onnxruntime-web`):
+
+```bash
+rm -rf node_modules/@huggingface/transformers \
+  node_modules/onnxruntime-node \
+  node_modules/onnxruntime-web
+```
+
+Do **not** use `install --omit=optional` alone — that also drops Turso's platform-specific native bindings. Reinstall (without pruning) if you later need local embeddings.
+
 | Key                        | Role                                                                                                                                             |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `embeddingModel`           | Hugging Face id (local) or API model name (remote). Default: `Xenova/nomic-embed-text-v1`                                                        |
@@ -474,7 +484,7 @@ Example — local bge-m3 (pooling defaults to CLS via preset; override if needed
 
 Changing `embeddingModel`, dimensions, pooling, or task prefixes can require re-embedding stored memories so store and query vectors stay aligned. Prefer picking a model (and pooling/prefix settings) once and sticking with them for a given data directory.
 
-Remote embeddings bypass the local ONNX runtime on supported hosts. The plugin still needs the local database binding listed under [Prerequisites](#prerequisites).
+Remote embeddings bypass the local ONNX runtime on supported hosts. The plugin still needs the local database binding listed under [Prerequisites](#prerequisites). Pair remote config with the post-install prune above when you want a smaller image.
 
 **Windows + OpenCode/Bun:** Local embeddings run `onnxruntime-node` in a **subprocess** (never inside the OpenCode host) so Bun↔ORT NAPI segfaults cannot take down `opencode serve` ([#518](https://github.com/tickernelz/opencode-mem/issues/518), [oven-sh/bun#28008](https://github.com/oven-sh/bun/issues/28008)). Runtime order: Node.js → Bun on PATH → the OpenCode binary itself via `BUN_BE_BUN=1` (Bun ≥ 1.2.16; no separate Node install required). Or set `embeddingApiUrl` + `embeddingApiKey` for remote embeddings. Override with `OPENCODE_MEM_EMBEDDING_SUBPROCESS=0` (in-process, not recommended on Windows) or `=1` (force subprocess on other OSes). The parent `SIGKILL`s the worker on dispose/idle/timeout and re-spawns after a worker crash.
 

@@ -9,6 +9,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { formatMissingOptionalEmbeddingStackError } from "./optional-embedding-stack.js";
 
 export const TRANSFORMERS_PACKAGE = ["@huggingface", "transformers"].join("/");
 
@@ -145,14 +146,16 @@ export function resolveTransformersCjsEntry(options: {
   }
 
   throw new Error(
-    [
-      `Cannot resolve ${specifier} before installing the onnxruntime pin shim (#463).`,
-      "The package should be installed next to opencode-mem; OpenCode nested installs sometimes hide it from Node createRequire.",
-      "Fix: clear the OpenCode plugin cache (e.g. ~/.cache/opencode/npm/opencode-mem@* and ~/.cache/opencode/packages/opencode-mem@*) and reinstall, or set embeddingApiUrl + embeddingApiKey for remote embeddings.",
-      errors.length > 0 ? `Attempts: ${errors.join(" | ")}` : null,
-    ]
-      .filter(Boolean)
-      .join(" "),
+    formatMissingOptionalEmbeddingStackError(
+      specifier,
+      [
+        `Cannot resolve ${specifier} before installing the onnxruntime pin shim (#463 / #525).`,
+        "OpenCode nested installs sometimes hide the package from Node createRequire even when it is present — clear ~/.cache/opencode/npm/opencode-mem@* and ~/.cache/opencode/packages/opencode-mem@* then reinstall without pruning the local embedding packages.",
+        errors.length > 0 ? `Attempts: ${errors.join(" | ")}` : null,
+      ]
+        .filter(Boolean)
+        .join(" ")
+    ),
     { cause: errors[0] }
   );
 }

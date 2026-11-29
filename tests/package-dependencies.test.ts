@@ -10,18 +10,26 @@ describe("published dependency constraints", () => {
     expect(pkg.dependencies).not.toHaveProperty("usearch");
   });
 
-  it("uses @huggingface/transformers (v4+) as the local embedding backend", () => {
-    expect(pkg.dependencies["@huggingface/transformers"]).toMatch(/^\^?4\./);
+  it("keeps the local embedding stack optional so remote-only installs can omit it (#525)", () => {
+    const optional = (pkg as { optionalDependencies?: Record<string, string> })
+      .optionalDependencies;
+    expect(optional?.["@huggingface/transformers"]).toMatch(/^\^?4\./);
+    expect(optional?.["onnxruntime-node"]).toBe("1.31.1");
+    expect(pkg.dependencies).not.toHaveProperty("@huggingface/transformers");
+    expect(pkg.dependencies).not.toHaveProperty("onnxruntime-node");
     expect(pkg.dependencies).not.toHaveProperty("@xenova/transformers");
   });
 
-  it("pins onnxruntime-node@1.31.1 as a direct dependency (nested install + Ort::Env fix)", () => {
+  it("pins onnxruntime-node@1.31.1 via optionalDependency + override (nested install + Ort::Env fix)", () => {
     // Nested package.json overrides are ignored by npm/Arborist (#184). A direct
-    // dependency is required so OpenCode nested installs keep a shipping binding.
+    // optionalDependency pin is required so default OpenCode nested installs keep
+    // a shipping binding while remote-only Docker can prune HF/ORT after install (#525).
     // 1.31.1 includes the Ort::Env teardown fix from 1.24.1 (#225). Intel Mac
     // (darwin/x64) is unsupported — @tursodatabase/database and fixed onnxruntime
     // releases ship no x64 binding (#27961).
-    expect(pkg.dependencies["onnxruntime-node"]).toBe("1.31.1");
+    const optional = (pkg as { optionalDependencies?: Record<string, string> })
+      .optionalDependencies;
+    expect(optional?.["onnxruntime-node"]).toBe("1.31.1");
     expect((pkg as { overrides?: Record<string, string> }).overrides?.["onnxruntime-node"]).toBe(
       "1.31.1"
     );

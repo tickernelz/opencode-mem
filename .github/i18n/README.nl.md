@@ -366,6 +366,8 @@ Embeddings voeden similarity search voor herinneringen en het gebruikersprofiel.
 
 **Remote (OpenAI-compatibel):** stel zowel `embeddingApiUrl` als `embeddingApiKey` in. De plugin roept dan `{embeddingApiUrl}/embeddings` aan met een Bearer-token. `embeddingApiKey` accepteert dezelfde geheime formaten als `memoryApiKey` (`literal`, `env://…`, `file://…`).
 
+**Docker / alleen remote (#525):** `@huggingface/transformers` en `onnxruntime-node` zijn `optionalDependencies` (standaard wel geïnstalleerd). Alleen config verkleint `node_modules` niet — verwijder na install `node_modules/@huggingface/transformers`, `onnxruntime-node` en `onnxruntime-web` (~740 MB). Gebruik niet alleen `install --omit=optional` (verwijdert ook Turso-platformbindings).
+
 | Sleutel                    | Rol                                                                                                                                                   |
 | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `embeddingModel`           | Hugging Face-id (lokaal) of API-modelnaam (remote). Standaard: `Xenova/nomic-embed-text-v1`                                                           |

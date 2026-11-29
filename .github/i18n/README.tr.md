@@ -365,6 +365,8 @@ Embedding’ler bellekler ve kullanıcı profili için benzerlik aramasını gü
 
 **Uzak (OpenAI uyumlu):** hem `embeddingApiUrl` hem `embeddingApiKey` ayarlayın. Eklenti ardından Bearer belirteciyle `{embeddingApiUrl}/embeddings` çağırır. `embeddingApiKey`, `memoryApiKey` ile aynı gizli biçimleri kabul eder (`literal`, `env://…`, `file://…`).
 
+**Docker / yalnızca uzak (#525):** `@huggingface/transformers` ve `onnxruntime-node` `optionalDependencies`’tir (varsayılan kurulumda gelir). Yalnızca yapılandırma `node_modules`’ü küçültmez — kurulumdan sonra `node_modules/@huggingface/transformers`, `onnxruntime-node` ve `onnxruntime-web`’i silin (~740 MB). Yalnız `install --omit=optional` kullanmayın (Turso platform bağlayıcılarını da kaldırır).
+
 | Anahtar                    | Rol                                                                                                                                                |
 | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `embeddingModel`           | Hugging Face kimliği (yerel) veya API model adı (uzak). Varsayılan: `Xenova/nomic-embed-text-v1`                                                   |
