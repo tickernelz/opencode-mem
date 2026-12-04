@@ -562,11 +562,8 @@ export async function startMemoryRuntime(ctx: MemoryRuntimeHost): Promise<Memory
       if (ctx.client?.tui) {
         const { isTursoMultiProcessLockError } =
           await import("./storage/turso/connection-manager.js");
-        const { LEGACY_STORE_UNSUPPORTED } = await import("./storage/turso/legacy-migrator.js");
         const lockHeld = isTursoMultiProcessLockError(error);
         const errorText = String(error);
-        const needs2xPass =
-          errorText.includes(LEGACY_STORE_UNSUPPORTED) || errorText.includes("latest 2.x");
         ctx.client.tui
           .showToast({
             body: {
@@ -575,9 +572,7 @@ export async function startMemoryRuntime(ctx: MemoryRuntimeHost): Promise<Memory
                 ? process.platform === "win32"
                   ? "Memory DB locked by another OpenCode session (Windows is single-owner)"
                   : "Memory DB locked by another session — close it or restart all OpenCode windows"
-                : needs2xPass
-                  ? "Legacy memory store detected. Run the latest opencode-mem 2.x once against this storagePath, then upgrade to 3.0. Web UI not started."
-                  : `Database startup failed; web UI not started (${errorText})`,
+                : `Database startup failed; web UI not started (${errorText})`,
               variant: "error",
               duration: 10000,
             },

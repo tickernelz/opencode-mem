@@ -1,30 +1,137 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { basename, join } from "node:path";
+import { randomUUID } from "node:crypto";
 import { CONFIG } from "../../config.js";
 import { log } from "../../shared/logger.js";
 import { tursoConnectionManager } from "./connection-manager.js";
 import { tursoShardManager } from "./shard-manager.js";
+import { runTursoEngineMigration } from "./engine-migrator.js";
+import { heartbeatTursoLock, readLiveTursoLock, releaseTursoLock } from "./operation-lock.js";
+import {
+  withSqliteFileLockRetry,
+  renameSqliteDatabase,
+  removeSqliteDatabase,
+} from "./sqlite-handle-release.js";
+import { tursoVectorSearch } from "./vector-search.js";
+import { blobToFloat32Array } from "./vector-utils.js";
+import type { MemoryRecord } from "./types.js";
 import type { TursoDb } from "./turso-db.js";
 
+const MIGRATION_MARKER = ".turso-migrated";
+const MIGRATION_LOCK = ".turso-migrate.lock";
 const SIDECAR_SUFFIX = ".turso-migrate.json";
 const BACKUP_SUFFIX = ".legacy.bak";
+const REEMBED_SWAP_SUFFIX = ".reembed-swap.json";
 
-export const LEGACY_STORE_UNSUPPORTED =
-  "opencode-mem 3.0 no longer migrates legacy libSQL/DiskANN stores. Start once on the latest 2.x release to migrate, then upgrade to 3.0.";
+interface ShardMigrationSidecar {
+  sourceCount: number;
+  expectedCount: number;
+  importedCount: number;
+  skippedCount: number;
+  status: "pending" | "complete";
+}
 
-export const STORE_OPEN_FAILED_PREFIX = "opencode-mem: cannot open memory shard";
+interface MigrationMarker {
+  completedAt: string;
+  shards: Array<{ path: string; expectedCount: number; importedCount: number }>;
+}
 
-function listAllShardDbPaths(): string[] {
-  const paths: string[] = [];
-  for (const dirName of ["users", "projects"] as const) {
-    const dir = join(CONFIG.storagePath, dirName);
-    if (!existsSync(dir)) continue;
-    for (const file of readdirSync(dir)) {
-      if (!file.endsWith(".db") || file.includes(BACKUP_SUFFIX)) continue;
-      paths.push(join(dir, file));
-    }
+interface MigrationLock {
+  id: string;
+  pid: number;
+  timestamp: string;
+}
+
+function sidecarPath(dbPath: string): string {
+  return `${dbPath}${SIDECAR_SUFFIX}`;
+}
+
+function backupPath(dbPath: string): string {
+  return `${dbPath}${BACKUP_SUFFIX}`;
+}
+
+function readSidecar(dbPath: string): ShardMigrationSidecar | null {
+  const path = sidecarPath(dbPath);
+  if (!existsSync(path)) return null;
+  try {
+    return JSON.parse(readFileSync(path, "utf-8")) as ShardMigrationSidecar;
+  } catch {
+    return null;
   }
-  return paths;
+}
+
+function writeSidecar(dbPath: string, sidecar: ShardMigrationSidecar): void {
+  writeFileSync(sidecarPath(dbPath), JSON.stringify(sidecar, null, 2), "utf-8");
+}
+
+function readMarker(storagePath: string): MigrationMarker | null {
+  const markerPath = join(storagePath, MIGRATION_MARKER);
+  if (!existsSync(markerPath)) return null;
+  try {
+    const raw = readFileSync(markerPath, "utf-8");
+    const parsed = JSON.parse(raw) as MigrationMarker;
+    if (parsed.completedAt && Array.isArray(parsed.shards)) {
+      return parsed;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function writeMarker(storagePath: string, shards: MigrationMarker["shards"]): void {
+  const marker: MigrationMarker = {
+    completedAt: new Date().toISOString(),
+    shards,
+  };
+  writeFileSync(join(storagePath, MIGRATION_MARKER), JSON.stringify(marker, null, 2), "utf-8");
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function acquireMigrationLock(storagePath: string): string | null {
+  const lockPath = join(storagePath, MIGRATION_LOCK);
+  if (readLiveTursoLock(lockPath)) return null;
+
+  const lock: MigrationLock = {
+    id: randomUUID(),
+    pid: process.pid,
+    timestamp: new Date().toISOString(),
+  };
+  try {
+    writeFileSync(lockPath, JSON.stringify(lock), { flag: "wx" });
+    return lock.id;
+  } catch {
+    return null;
+  }
+}
+
+async function acquireMigrationLockWithRetry(
+  storagePath: string,
+  maxAttempts = 3
+): Promise<string> {
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const id = acquireMigrationLock(storagePath);
+    if (id) {
+      return id;
+    }
+    await sleep(200 + attempt * 150);
+  }
+
+  throw new Error("Turso legacy migration locked by another process");
+}
+
+function releaseMigrationLock(storagePath: string, id: string): void {
+  releaseTursoLock(join(storagePath, MIGRATION_LOCK), id);
 }
 
 async function countMemories(db: TursoDb): Promise<number> {
@@ -38,6 +145,8 @@ async function hasMemoriesTable(db: TursoDb): Promise<boolean> {
 }
 
 async function isTursoVectorShardReady(db: TursoDb): Promise<boolean> {
+  // DiskANN indexes are not used on @tursodatabase/database; readiness is
+  // F32_BLOB + vector_extract with matching embedding dimensions.
   try {
     const metaRow = await db.get(
       `SELECT value FROM shard_metadata WHERE key = 'embedding_dimensions'`
@@ -65,45 +174,390 @@ async function isTursoVectorShardReady(db: TursoDb): Promise<boolean> {
   }
 }
 
-function hasPendingLegacySidecar(dbPath: string): boolean {
-  const path = `${dbPath}${SIDECAR_SUFFIX}`;
-  if (!existsSync(path)) return false;
+async function isShardMigrationComplete(dbPath: string): Promise<boolean> {
+  const sidecar = readSidecar(dbPath);
+  if (!sidecar || sidecar.status !== "complete") {
+    return false;
+  }
+
+  if (!existsSync(dbPath)) {
+    return false;
+  }
+
   try {
-    const sidecar = JSON.parse(readFileSync(path, "utf-8")) as { status?: string };
-    return sidecar.status === "pending";
+    const db = await tursoConnectionManager.getConnection(dbPath);
+    if (!(await hasMemoriesTable(db))) {
+      return sidecar.expectedCount === 0;
+    }
+    // Counts are verified before publishing the complete sidecar. Normal
+    // inserts and deletes must not invalidate that historical migration fact.
+    // Sidecar alone is not enough — still require native, readable vectors.
+    return isTursoVectorShardReady(db);
+  } catch {
+    return false;
+  }
+}
+
+async function restoreFromBackup(dbPath: string): Promise<void> {
+  const backup = backupPath(dbPath);
+  if (!existsSync(backup)) return;
+
+  await tursoConnectionManager.closeConnection(dbPath);
+
+  if (existsSync(dbPath)) {
+    await withSqliteFileLockRetry(() => removeSqliteDatabase(dbPath));
+  }
+
+  await withSqliteFileLockRetry(() => renameSqliteDatabase(backup, dbPath));
+
+  const sidecarPathFile = sidecarPath(dbPath);
+  if (existsSync(sidecarPathFile)) {
+    unlinkSync(sidecarPathFile);
+  }
+
+  log("Legacy migration restored shard from backup", { dbPath, backup });
+}
+
+async function shouldRestoreFromBackup(dbPath: string): Promise<boolean> {
+  const backup = backupPath(dbPath);
+  if (!existsSync(backup)) return false;
+
+  if (!existsSync(dbPath)) {
+    return true;
+  }
+
+  try {
+    const db = await tursoConnectionManager.getConnection(dbPath);
+    const sidecar = readSidecar(dbPath);
+
+    // A healthy Turso vector shard must not be overwritten by .legacy.bak,
+    // except when a pending rewrite clearly did not finish importing all rows.
+    if ((await hasMemoriesTable(db)) && (await isTursoVectorShardReady(db))) {
+      if (sidecar?.status === "pending") {
+        const count = await countMemories(db);
+        if (count < sidecar.expectedCount) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    if (sidecar?.status === "complete") {
+      return !(await isShardMigrationComplete(dbPath));
+    }
+
+    if (!(await hasMemoriesTable(db))) {
+      return true;
+    }
+
+    const count = await countMemories(db);
+    const expected = sidecar?.expectedCount ?? null;
+    if (expected != null && count < expected) {
+      return true;
+    }
+    if (sidecar?.status === "pending") {
+      return true;
+    }
   } catch {
     return true;
   }
+
+  return false;
 }
 
-async function shardNeedsLegacyMigration(dbPath: string): Promise<boolean> {
-  if (existsSync(backupPath(dbPath)) && hasPendingLegacySidecar(dbPath)) {
-    return true;
+function rowToRecord(row: Record<string, unknown>): MemoryRecord | null {
+  const vector = blobToFloat32Array(row.vector);
+  if (!vector) return null;
+
+  const tagsVector = blobToFloat32Array(row.tags_vector) ?? undefined;
+  return {
+    id: String(row.id),
+    content: String(row.content),
+    vector,
+    tagsVector,
+    containerTag: String(row.container_tag),
+    tags: row.tags ? String(row.tags) : undefined,
+    type: row.type ? String(row.type) : undefined,
+    createdAt: Number(row.created_at),
+    updatedAt: Number(row.updated_at),
+    metadata: row.metadata ? String(row.metadata) : undefined,
+    sessionId: row.session_id ? String(row.session_id) : undefined,
+    displayName: row.display_name ? String(row.display_name) : undefined,
+    userName: row.user_name ? String(row.user_name) : undefined,
+    userEmail: row.user_email ? String(row.user_email) : undefined,
+    projectPath: row.project_path ? String(row.project_path) : undefined,
+    projectName: row.project_name ? String(row.project_name) : undefined,
+    gitRepoUrl: row.git_repo_url ? String(row.git_repo_url) : undefined,
+  };
+}
+
+async function migrateMemoryShard(
+  dbPath: string,
+  heartbeatMigrationLock: () => void
+): Promise<ShardMigrationSidecar | null> {
+  if (await isShardMigrationComplete(dbPath)) {
+    const sidecar = readSidecar(dbPath);
+    return sidecar;
   }
-  if (hasPendingLegacySidecar(dbPath)) {
-    return true;
+
+  if (await shouldRestoreFromBackup(dbPath)) {
+    await restoreFromBackup(dbPath);
   }
-  let db: TursoDb;
-  try {
-    db = await tursoConnectionManager.getConnection(dbPath);
-  } catch (error) {
-    // Locks, wrong encryption keys, and corrupt files must not be reported as
-    // "legacy store — run 2.x". Only sidecar / vector-shape checks mean legacy.
+
+  if (await isShardMigrationComplete(dbPath)) {
+    return readSidecar(dbPath);
+  }
+
+  const db = await tursoConnectionManager.getConnection(dbPath);
+  const hasTable = await hasMemoriesTable(db);
+
+  if (!hasTable) {
+    await tursoShardManager.initShardDb(db);
+    const sidecar: ShardMigrationSidecar = {
+      sourceCount: 0,
+      expectedCount: 0,
+      importedCount: 0,
+      skippedCount: 0,
+      status: "complete",
+    };
+    writeSidecar(dbPath, sidecar);
+    return sidecar;
+  }
+
+  if (await isTursoVectorShardReady(db)) {
+    const count = await countMemories(db);
+    const sidecar: ShardMigrationSidecar = {
+      sourceCount: count,
+      expectedCount: count,
+      importedCount: count,
+      skippedCount: 0,
+      status: "complete",
+    };
+    writeSidecar(dbPath, sidecar);
+    return sidecar;
+  }
+
+  const rows = await db.all(`SELECT * FROM memories`);
+  const records: MemoryRecord[] = [];
+  const pinnedIds: string[] = [];
+  const skippedIds: string[] = [];
+
+  for (const row of rows) {
+    const record = rowToRecord(row);
+    if (!record) {
+      skippedIds.push(String(row.id));
+      log("Legacy migration skipped memory without vector", { memoryId: row.id, dbPath });
+      continue;
+    }
+    records.push(record);
+    if (Number(row.is_pinned) === 1) {
+      pinnedIds.push(record.id);
+    }
+  }
+
+  const sourceCount = rows.length;
+  const skippedCount = skippedIds.length;
+
+  if (skippedCount > 0) {
     throw new Error(
-      `${STORE_OPEN_FAILED_PREFIX} ${dbPath}: ${String(error)}. ` +
-        `This was not treated as a legacy libSQL/DiskANN store — check locks, encryption keys, and file integrity.`,
-      { cause: error }
+      `Legacy migration aborted for ${dbPath}: ${skippedCount} of ${sourceCount} memories have unreadable vectors (${skippedIds.join(", ")})`
     );
   }
-  if (!(await hasMemoriesTable(db))) {
-    // Empty / brand-new file opened by the engine is fine.
-    return false;
+
+  const sourceDimensions = records[0]?.vector.length ?? CONFIG.embeddingDimensions;
+  if (!Number.isInteger(sourceDimensions) || sourceDimensions <= 0 || sourceDimensions > 65536) {
+    throw new Error(
+      `Legacy migration aborted for ${dbPath}: invalid source vector dimensions ${sourceDimensions}`
+    );
   }
-  return !(await isTursoVectorShardReady(db));
+  const dimensionMismatches = records.filter(
+    (record) =>
+      record.vector.length !== sourceDimensions ||
+      (record.tagsVector != null && record.tagsVector.length !== sourceDimensions)
+  );
+  if (dimensionMismatches.length > 0) {
+    const sample = dimensionMismatches
+      .slice(0, 5)
+      .map(
+        (record) =>
+          `${record.id}(vector=${record.vector.length}` +
+          (record.tagsVector ? `,tags=${record.tagsVector.length}` : "") +
+          ")"
+      )
+      .join(", ");
+    throw new Error(
+      `Legacy migration aborted for ${dbPath}: ${dimensionMismatches.length} memories have inconsistent vector dimensions; expected ${sourceDimensions} (${sample})`
+    );
+  }
+
+  const expectedCount = records.length;
+  heartbeatMigrationLock();
+  writeSidecar(dbPath, {
+    sourceCount,
+    expectedCount,
+    importedCount: 0,
+    skippedCount,
+    status: "pending",
+  });
+
+  const backup = backupPath(dbPath);
+  await tursoConnectionManager.closeConnection(dbPath);
+  heartbeatMigrationLock();
+  if (existsSync(dbPath)) {
+    await withSqliteFileLockRetry(() => renameSqliteDatabase(dbPath, backup));
+  }
+
+  const freshDb = await tursoConnectionManager.getConnection(dbPath);
+  const sourceModel =
+    sourceDimensions === CONFIG.embeddingDimensions ? CONFIG.embeddingModel : "legacy-unknown";
+  await tursoShardManager.initShardDb(freshDb, sourceDimensions, sourceModel);
+
+  const BATCH_SIZE = 50;
+  await freshDb.transaction("write", async (tx) => {
+    for (let offset = 0; offset < records.length; offset += BATCH_SIZE) {
+      const batch = records.slice(offset, offset + BATCH_SIZE);
+      for (const record of batch) {
+        await tursoVectorSearch.insertVectorInTransaction(tx, record);
+      }
+      heartbeatMigrationLock();
+    }
+    for (const memoryId of pinnedIds) {
+      await tx.execute({
+        sql: `UPDATE memories SET is_pinned = 1 WHERE id = ?`,
+        args: [memoryId],
+      });
+    }
+  });
+
+  const importedCount = await countMemories(freshDb);
+  if (importedCount !== expectedCount) {
+    throw new Error(
+      `Legacy migration count mismatch for ${dbPath}: expected ${expectedCount}, got ${importedCount}`
+    );
+  }
+
+  const completedSidecar: ShardMigrationSidecar = {
+    sourceCount,
+    expectedCount,
+    importedCount,
+    skippedCount,
+    status: "complete",
+  };
+  heartbeatMigrationLock();
+  writeSidecar(dbPath, completedSidecar);
+
+  log("Legacy memory shard migrated to Turso vectors", {
+    dbPath,
+    memories: expectedCount,
+    backupPath: backup,
+  });
+
+  return completedSidecar;
 }
 
-function backupPath(dbPath: string): string {
-  return `${dbPath}${BACKUP_SUFFIX}`;
+async function migrateDirectory(
+  dirName: "users" | "projects",
+  heartbeatMigrationLock: () => void
+): Promise<Array<{ path: string; sidecar: ShardMigrationSidecar }>> {
+  const dir = join(CONFIG.storagePath, dirName);
+  const results: Array<{ path: string; sidecar: ShardMigrationSidecar }> = [];
+  if (!existsSync(dir)) return results;
+
+  for (const file of readdirSync(dir)) {
+    if (!file.endsWith(".db") || file.includes(BACKUP_SUFFIX)) continue;
+    heartbeatMigrationLock();
+    const dbPath = join(dir, file);
+    const sidecar = await migrateMemoryShard(dbPath, heartbeatMigrationLock);
+    if (sidecar) {
+      results.push({ path: dbPath, sidecar });
+    }
+    heartbeatMigrationLock();
+  }
+
+  return results;
+}
+
+function listAllShardDbPaths(): string[] {
+  const paths: string[] = [];
+  for (const dirName of ["users", "projects"] as const) {
+    const dir = join(CONFIG.storagePath, dirName);
+    if (!existsSync(dir)) continue;
+    for (const file of readdirSync(dir)) {
+      if (!file.endsWith(".db") || file.includes(BACKUP_SUFFIX)) continue;
+      paths.push(join(dir, file));
+    }
+  }
+  return paths;
+}
+
+async function allShardsComplete(): Promise<boolean> {
+  const paths = listAllShardDbPaths();
+  if (paths.length === 0) return true;
+  for (const dbPath of paths) {
+    if (!(await isShardMigrationComplete(dbPath))) {
+      return false;
+    }
+  }
+  return true;
+}
+
+async function recoverInterruptedReembedSwaps(): Promise<void> {
+  for (const dirName of ["users", "projects"] as const) {
+    const dir = join(CONFIG.storagePath, dirName);
+    if (!existsSync(dir)) continue;
+
+    for (const file of readdirSync(dir)) {
+      if (!file.endsWith(REEMBED_SWAP_SUFFIX)) continue;
+      const statePath = join(dir, file);
+      const expectedDbPath = statePath.slice(0, -REEMBED_SWAP_SUFFIX.length);
+      try {
+        const state = JSON.parse(readFileSync(statePath, "utf-8")) as {
+          dbPath?: string;
+          stagedPath?: string;
+          backupPath?: string;
+        };
+        const stagedPath = state.stagedPath;
+        const backupPath = state.backupPath;
+        const valid =
+          state.dbPath === expectedDbPath &&
+          typeof stagedPath === "string" &&
+          stagedPath.startsWith(`${expectedDbPath}.reembed-`) &&
+          stagedPath.endsWith(".tmp") &&
+          typeof backupPath === "string" &&
+          backupPath.startsWith(`${expectedDbPath}.pre-reembed-`) &&
+          backupPath.endsWith(".bak");
+        if (!valid) {
+          throw new Error("invalid re-embed swap state paths");
+        }
+
+        if (existsSync(expectedDbPath)) {
+          if (existsSync(stagedPath)) {
+            await withSqliteFileLockRetry(() => removeSqliteDatabase(stagedPath));
+          }
+        } else if (existsSync(stagedPath)) {
+          // Target is absent after a crash mid-swap; retry covers Windows EPERM
+          // while native handles release (same pattern as engine/encryption swaps).
+          await withSqliteFileLockRetry(() => {
+            if (existsSync(expectedDbPath)) removeSqliteDatabase(expectedDbPath);
+            renameSqliteDatabase(stagedPath, expectedDbPath);
+          });
+        } else if (existsSync(backupPath)) {
+          await withSqliteFileLockRetry(() => {
+            if (existsSync(expectedDbPath)) removeSqliteDatabase(expectedDbPath);
+            renameSqliteDatabase(backupPath, expectedDbPath);
+          });
+        } else {
+          throw new Error("neither staged replacement nor source backup exists");
+        }
+        unlinkSync(statePath);
+        log("Recovered interrupted re-embed shard swap", { dbPath: expectedDbPath });
+      } catch (error) {
+        throw new Error(`Failed to recover re-embed swap ${statePath}: ${String(error)}`, {
+          cause: error,
+        });
+      }
+    }
+  }
 }
 
 async function reconcileShardRegistry(): Promise<void> {
@@ -118,7 +572,7 @@ async function reconcileShardRegistry(): Promise<void> {
   for (const path of listAllShardDbPaths()) {
     const match = /^(user|project)_([a-f0-9]{16})_shard_(\d+)\.db$/.exec(basename(path));
     if (!match) {
-      log("Store bootstrap left unrecognized shard filename unregistered", { path });
+      log("Legacy migration left unrecognized shard filename unregistered", { path });
       continue;
     }
 
@@ -151,21 +605,60 @@ async function reconcileShardRegistry(): Promise<void> {
   }
 }
 
-/**
- * 3.0 store bootstrap: no DiskANN/libSQL rewrite. Reconcile the shard registry
- * for modern Turso stores; fail fast if a legacy store still needs 2.x migration.
- */
-export async function ensureModernTursoStore(): Promise<void> {
+export async function runLegacyTursoMigration(): Promise<void> {
   if (!existsSync(CONFIG.storagePath)) {
     mkdirSync(CONFIG.storagePath, { recursive: true });
   }
 
-  const paths = listAllShardDbPaths();
-  for (const dbPath of paths) {
-    if (await shardNeedsLegacyMigration(dbPath)) {
-      throw new Error(LEGACY_STORE_UNSUPPORTED);
-    }
+  await recoverInterruptedReembedSwaps();
+
+  // Recovery may put a libSQL shard back at its active path. Convert DiskANN
+  // indexes before any legacy verification opens it with the Turso engine,
+  // and before taking the legacy lock that would block the engine migration.
+  await runTursoEngineMigration();
+
+  const marker = readMarker(CONFIG.storagePath);
+  if (marker && (await allShardsComplete())) {
+    await reconcileShardRegistry();
+    return;
   }
 
-  await reconcileShardRegistry();
+  const lockId = await acquireMigrationLockWithRetry(CONFIG.storagePath);
+  const heartbeatMigrationLock = () =>
+    heartbeatTursoLock(join(CONFIG.storagePath, MIGRATION_LOCK), lockId);
+
+  try {
+    heartbeatMigrationLock();
+    const dbFiles = ["metadata.db", "user-prompts.db", "user-profiles.db", "ai-sessions.db"];
+    for (const file of dbFiles) {
+      const path = join(CONFIG.storagePath, file);
+      if (!existsSync(path)) continue;
+      await tursoConnectionManager.getConnection(path);
+    }
+
+    const migratedShards: MigrationMarker["shards"] = [];
+
+    for (const dirName of ["users", "projects"] as const) {
+      const dirResults = await migrateDirectory(dirName, heartbeatMigrationLock);
+      for (const { path, sidecar } of dirResults) {
+        migratedShards.push({
+          path,
+          expectedCount: sidecar.expectedCount,
+          importedCount: sidecar.importedCount,
+        });
+      }
+    }
+
+    if (!(await allShardsComplete())) {
+      throw new Error("Turso legacy migration incomplete: not all shards verified");
+    }
+
+    heartbeatMigrationLock();
+    await reconcileShardRegistry();
+    heartbeatMigrationLock();
+    writeMarker(CONFIG.storagePath, migratedShards);
+    log("Turso legacy migration complete", { storagePath: CONFIG.storagePath });
+  } finally {
+    releaseMigrationLock(CONFIG.storagePath, lockId);
+  }
 }

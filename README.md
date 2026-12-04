@@ -93,7 +93,7 @@ For the supported host platforms, see [Prerequisites](#prerequisites). For the l
 
 ### Upgrading from legacy SQLite shards
 
-**opencode-mem 3.0 does not migrate legacy libSQL/DiskANN stores** — startup fails fast if one is still present. Before upgrading to 3.x, run the **latest 2.x** release once against your existing `storagePath` so engine conversion and shard migration finish there. Fresh 3.x stores and already-migrated Turso stores need no upgrade step; startup only recovers interrupted re-embed swaps, encryption migration, and shard-path swaps.
+**opencode-mem 3.0.1+ migrates legacy libSQL/DiskANN stores on startup** (same engine + shard conversion as 2.x). Fresh 3.x stores and already-migrated Turso stores skip that work; startup still recovers interrupted re-embed swaps, encryption migration, and shard-path swaps. Stay on the 2.x line with `opencode-mem@latest-2` if you are not ready for 3.x yet.
 
 Full 2.x → 3.0 checklist (config removals, `/api/v2`, exports, Nomic prefixes): [docs/MIGRATION-3.0.md](docs/MIGRATION-3.0.md).
 

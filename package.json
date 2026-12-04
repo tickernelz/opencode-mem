@@ -1,6 +1,6 @@
 {
   "name": "opencode-mem",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "description": "OpenCode plugin that gives coding agents persistent memory using local Turso vector search",
   "type": "module",
   "main": "dist/plugin.js",
@@ -56,6 +56,7 @@
     "access": "public"
   },
   "dependencies": {
+    "@libsql/client": "^0.18.0",
     "@opencode/plugin": "^2.4.2",
     "@tursodatabase/database": "^0.8.4",
     "franc-min": "^6.2.0",

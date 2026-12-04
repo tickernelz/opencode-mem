@@ -1,4 +1,4 @@
-import { ensureModernTursoStore } from "./legacy-migrator.js";
+import { runLegacyTursoMigration } from "./legacy-migrator.js";
 import { runDatabaseEncryptionMigration } from "./encryption-migrator.js";
 import { tursoShardManager } from "./shard-manager.js";
 import { log } from "../../shared/logger.js";
@@ -12,11 +12,10 @@ export async function ensureTursoReady(): Promise<void> {
 
   initPromise = (async () => {
     try {
-      const { recoverInterruptedReembedSwaps } = await import("../../memory/migration-service.js");
-      await recoverInterruptedReembedSwaps();
       const { recoverInterruptedEncryptSwaps } = await import("./encryption-migrator.js");
       await recoverInterruptedEncryptSwaps();
-      await ensureModernTursoStore();
+      // Converts legacy libSQL/DiskANN shards (also recovers interrupted re-embed swaps).
+      await runLegacyTursoMigration();
       await runDatabaseEncryptionMigration();
       const { shardPathMigrationService } =
         await import("../../memory/shard-path-migration-service.js");

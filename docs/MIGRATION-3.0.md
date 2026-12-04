@@ -5,16 +5,16 @@ Breaking changes for the 3.0 cut. Read this before upgrading from 2.x.
 ## Prerequisites
 
 1. OpenCode **v2** is required (`@opencode/plugin`). The V1 plugin API is gone.
-2. Run the **latest 2.x** release once against your existing `storagePath` so legacy libSQL/DiskANN shards finish converting. **3.0 fails fast** on legacy stores.
-3. Prefer installing **`opencode-mem@3`** (or a `3.x` range) after that — do not rely on `autoUpdate` to cross majors.
+2. Prefer **`opencode-mem@3.0.1+`** (or `@latest` once it points at 3.x). From **3.0.1**, startup runs the same libSQL/DiskANN → Turso conversion that 2.x used, so a direct jump from 2.x is supported. Pin `opencode-mem@latest-2` (`2.45.0`) only if you intentionally stay on the 2.x line.
 
 ## Auto-update and majors
 
-`autoUpdate` (default `true`) only pulls **same-major** releases (`2.x→2.y`, `3.x→3.y`). When a new major is on npm, the plugin logs/toasts that it is available but **does not** clear the install. Upgrade deliberately:
+`autoUpdate` (default `true`) only pulls **same-major** releases (`2.x→2.y`, `3.x→3.y`). When a new major is on npm, installs that already include the major gate (2.45+) log/toast and **do not** clear the install. Older 2.x builds may still follow `@latest` across the major — that is fine with **3.0.1+**, which migrates legacy stores on startup.
 
-1. Run latest `2.x` once (legacy store conversion).
+Deliberate upgrade:
+
+1. Point the host at `opencode-mem@3` / `@3` / `@latest` (3.x) and restart.
 2. Clean OpenCode's cached package if needed, e.g. remove `~/.cache/opencode/**/opencode-mem@*` wrappers after switching the plugin spec.
-3. Point the host at `opencode-mem@3` / `@3` / a pinned `3.x` version and restart.
 
 ## Config removals / renames
 
@@ -31,7 +31,7 @@ Breaking changes for the 3.0 cut. Read this before upgrading from 2.x.
 
 `databaseEncryptionEnabled` remains **opt-in** (`false` by default). If you enable encryption on an already-modern Turso store, 3.0 preserves `session_id`, soft-deleted trash (`deleted_at`), and the schema `user_version` watermark. Interrupted encrypt swaps are recovered from a `.encrypt-swap.json` journal on the next startup (same idea as re-embed).
 
-Shard **open** failures (locks, wrong encryption key, corrupt files) are reported as open errors — they are **not** treated as “legacy store; run 2.x”. Only pending 2.x migration sidecars / non-Turso vector shapes trigger the 2.x prerequisite message.
+Shard **open** failures (locks, wrong encryption key, corrupt files) still surface as startup errors. Pending migration sidecars / non-Turso vector shapes are converted by the restored legacy migrator on first 3.0.1+ boot.
 
 ## Package exports
 
@@ -73,8 +73,8 @@ Built-in vendor presets remain selectable via `memoryProvider`, but new vendors 
 
 ## After upgrade checklist
 
-- [ ] Latest 2.x ran successfully against this `storagePath`
-- [ ] OpenCode plugins list uses `opencode-mem@3` (or a `3.x` range — not only `@latest` while still on 2.x auto-update)
+- [ ] OpenCode plugins list uses `opencode-mem@3` / `@3` / `@latest` (3.0.1+)
+- [ ] First boot after upgrade completed (legacy stores convert automatically)
 - [ ] Remove `injectOn`, profile display keys, `uberllm` / `google-gemini`
 - [ ] Point any external HTTP clients at `/api/v2/…`
 - [ ] If recall quality drops after Nomic prefixes: run Web UI re-embed, or set `embeddingUseTaskPrefixes: false`
