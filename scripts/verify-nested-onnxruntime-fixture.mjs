@@ -200,7 +200,7 @@ await Bun.build({
   log(`compiling OpenCode-shaped Bun host -> ${outfile}`);
   run("bun", ["build.ts"], hostDir);
 
-  const embeddingEntry = join(pluginRoot, "dist", "services", "embedding.js");
+  const embeddingEntry = join(pluginRoot, "dist", "embedding", "embedding.js");
   const pluginEntry = pathToFileURL(embeddingEntry).href;
   log(`running compiled host against ${pluginEntry}`);
   const stdout = run(outfile, [], hostDir, {
@@ -284,7 +284,7 @@ async function main() {
   const searchRoots = [pluginRoot, fixtureDir];
   // Diagnostic-only require anchored at the production embedding file. Production
   // loading must go through loadLocalTransformersBackend() below.
-  const pluginRequire = createRequire(join(pluginRoot, "dist", "services", "embedding.js"));
+  const pluginRequire = createRequire(join(pluginRoot, "dist", "embedding", "embedding.js"));
 
   let directNodeEntry;
   try {
@@ -335,7 +335,7 @@ async function main() {
 
   // Load production prepare + transformers through the real embedding module path.
   // This exercises createRuntimeRequire(import.meta) instead of a hand-built absolute require.
-  const embeddingUrl = pathToFileURL(join(pluginRoot, "dist", "services", "embedding.js")).href;
+  const embeddingUrl = pathToFileURL(join(pluginRoot, "dist", "embedding", "embedding.js")).href;
   const embeddingMod = await import(embeddingUrl);
   if (typeof embeddingMod.loadLocalTransformersBackend !== "function") {
     fail("dist/embedding/embedding.js does not export loadLocalTransformersBackend");

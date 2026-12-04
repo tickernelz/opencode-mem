@@ -3,7 +3,7 @@ import {
   computeEmbeddingConfigFingerprint,
   legacyEmbeddingConfigFingerprint,
   resolveStoredEmbeddingFingerprint,
-} from "../../src/embedding/embedding.js";
+} from "../../src/embedding/embedding-config-fingerprint.js";
 
 describe("computeEmbeddingConfigFingerprint", () => {
   const base = {

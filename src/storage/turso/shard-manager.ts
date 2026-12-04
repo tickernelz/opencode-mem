@@ -5,7 +5,7 @@ import {
   computeEmbeddingConfigFingerprint,
   EMBEDDING_CONFIG_FINGERPRINT_KEY,
   resolveStoredEmbeddingFingerprint,
-} from "../../embedding/embedding.js";
+} from "../../embedding/embedding-config-fingerprint.js";
 import { assertSafeScopeHash } from "../../memory/memory-scope.js";
 import { tursoConnectionManager } from "./connection-manager.js";
 import { log } from "../../shared/logger.js";

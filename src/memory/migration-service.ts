@@ -14,9 +14,9 @@ import { ensureTursoReady } from "../storage/turso/ready.js";
 import {
   computeEmbeddingConfigFingerprint,
   EMBEDDING_CONFIG_FINGERPRINT_KEY,
-  embeddingService,
   resolveStoredEmbeddingFingerprint,
-} from "../embedding/embedding.js";
+} from "../embedding/embedding-config-fingerprint.js";
+import { embeddingService } from "../embedding/embedding.js";
 import { CONFIG } from "../config.js";
 import { log } from "../shared/logger.js";
 import { formatTagsForEmbedding } from "../storage/turso/vector-utils.js";

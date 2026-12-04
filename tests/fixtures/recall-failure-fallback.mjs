@@ -13,6 +13,7 @@ const recent = [
     summary: "recent body",
     createdAt: "2026-11-01",
     projectName: "project",
+    sessionId: "previous",
     metadata: { sessionID: "previous" },
   },
 ];
