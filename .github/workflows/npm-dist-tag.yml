@@ -1,0 +1,38 @@
+name: npm dist-tag
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Package version to tag (e.g. 2.45.0)"
+        required: true
+        type: string
+      tag:
+        description: "dist-tag name (usually latest)"
+        required: true
+        default: latest
+        type: string
+
+jobs:
+  retag:
+    if: github.repository == 'tickernelz/opencode-mem'
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Setup Node.js for npm
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          package-manager-cache: false
+          registry-url: "https://registry.npmjs.org"
+
+      - name: Verify version exists on npm
+        run: |
+          npm view "opencode-mem@${{ inputs.version }}" version
+
+      - name: Apply dist-tag
+        run: npm dist-tag add "opencode-mem@${{ inputs.version }}" "${{ inputs.tag }}"
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+      - name: Confirm dist-tags
+        run: npm view opencode-mem dist-tags --prefer-online
