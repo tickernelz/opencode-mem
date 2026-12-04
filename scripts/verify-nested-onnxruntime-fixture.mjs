@@ -359,7 +359,7 @@ async function main() {
   }
 
   const resolveUrl = pathToFileURL(
-    join(pluginRoot, "dist", "services", "onnxruntime-resolve.js")
+    join(pluginRoot, "dist", "embedding", "onnxruntime-resolve.js")
   ).href;
   const { getPinnedOnnxruntimePackageRoot } = await import(resolveUrl);
   const pinnedRoot = getPinnedOnnxruntimePackageRoot();
