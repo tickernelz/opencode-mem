@@ -20,6 +20,7 @@ export const MEMORY_PROVIDER_PRESET_IDS = [
   "teamorouter",
   "onomeo",
   "llmtr",
+  "morse",
 ] as const;
 
 export type MemoryProviderPresetId = (typeof MEMORY_PROVIDER_PRESET_IDS)[number];
@@ -117,6 +118,11 @@ export const MEMORY_PROVIDER_PRESET_DEFAULTS: Record<
     apiUrl: "https://llmtr.com/v1",
     model: "qwen/qwen3.8-flash",
     envKeys: ["LLMTR_API_KEY"],
+  },
+  morse: {
+    apiUrl: "https://inference.trymorse.ai/v1",
+    model: "deepseek/deepseek-v4.1-flash",
+    envKeys: ["MORSE_API_KEY"],
   },
 };
 
