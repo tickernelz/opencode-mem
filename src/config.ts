@@ -663,7 +663,7 @@ const CONFIG_TEMPLATE = `{
   // "updateOnCaptureSimilarityThreshold": 0.75,
   // "updateOnCaptureMaxCandidates": 5,
   
-  // Provider type: "api-route" | "atlas-cloud" | "cheaper-inference" | "openai-chat" | "openai-responses" | "anthropic" | "minimax" | "orcarouter" | "runcrate" | "cloudgpu" | "standardcompute" | "martllm" | "aigrow" | "teamorouter" | "onomeo" | "llmtr" | "morse" | "worldrouter" | "worldrouter"
+  // Provider type: "api-route" | "atlas-cloud" | "cheaper-inference" | "openai-chat" | "openai-responses" | "anthropic" | "minimax" | "orcarouter" | "runcrate" | "cloudgpu" | "standardcompute" | "martllm" | "aigrow" | "teamorouter" | "onomeo" | "llmtr" | "morse" | "worldrouter" | "worldrouter" | "requesty"
   // Note: "openai-chat" is a generic OpenAI API-compatible mode.
   // Any service that follows the OpenAI Chat Completions API can use it via custom "memoryApiUrl".
   "memoryProvider": "openai-chat",
@@ -866,6 +866,18 @@ const CONFIG_TEMPLATE = `{
   //   // conversation context are sent to inference-api.worldrouter.ai.
   //   // "memoryModel": "deepseek-v4-flash"
 
+  // Requesty (OpenAI-compatible Chat Completions preset, with session support):
+  //   "memoryProvider": "requesty"
+  //   "memoryApiKey": "env://REQUESTY_API_KEY"
+  //   // memoryApiUrl and memoryModel are optional; they default to
+  //   // https://router.requesty.ai/v1 and "openai/gpt-4o-mini".
+  //   // Create a key at https://app.requesty.ai/api-keys (docs: https://docs.requesty.ai).
+  //   // Models use vendor/model ids; for the EU region set
+  //   // "memoryApiUrl": "https://router.eu.requesty.ai/v1".
+  //   // When selected, auto-capture/profile prompts, responses, and relevant
+  //   // conversation context are sent to router.requesty.ai.
+  //   // "memoryModel": "anthropic/claude-haiku-4-5"
+
   // Groq (OpenAI-compatible, use openai-chat provider):
   //   "memoryProvider": "openai-chat"
   //   "memoryModel": "llama-3.3-70b-versatile"
@@ -901,7 +913,7 @@ const CONFIG_TEMPLATE = `{
   // Set to false and add "memoryTemperature": false in config when using such models
   "memoryTemperature": 0.3,
 
-  // Force tool calls on openai-chat / orcarouter / atlas-cloud / cheaper-inference / api-route / runcrate / cloudgpu / standardcompute / martllm / aigrow / teamorouter / onomeo / llmtr / morse / worldrouter (tool_choice: "required"). Default true.
+  // Force tool calls on openai-chat / orcarouter / atlas-cloud / cheaper-inference / api-route / runcrate / cloudgpu / standardcompute / martllm / aigrow / teamorouter / onomeo / llmtr / morse / worldrouter / requesty (tool_choice: "required"). Default true.
   // Some thinking/reasoning models reject forced tool choice — set false to fall back to "auto":
   // "forceToolChoice": false,
 
