@@ -309,6 +309,8 @@ describe("generateStructuredOutput", () => {
 
     expect(result).toEqual({ topic: "claude-auth", count: 2 });
     expect(shouldUseOpencodeTextJson("anthropic")).toBe(true);
+    expect(shouldUseOpencodeTextJson("google")).toBe(true);
+    expect(shouldUseOpencodeTextJson("google/gemini-3.8-flash")).toBe(true);
     expect(shouldUseOpencodeTextJson("github-copilot")).toBe(false);
 
     const promptCall = mock.calls.find((c) =>
