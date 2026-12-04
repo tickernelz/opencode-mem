@@ -13,6 +13,7 @@ type PackageJson = {
 type UpdateResult =
   | { updated: true; name: string; current: string; latest: string }
   | { updated: false; error: "remove_failed"; name: string; current: string; latest: string }
+  | { updated: false; skippedMajor: true; name: string; current: string; latest: string }
   | { updated: false };
 
 const PACKAGE_NAME = "opencode-mem";
@@ -24,6 +25,21 @@ export function startAutoUpdate(ctx: PluginInput, enabled: boolean): void {
   const timeout = setTimeout(() => controller.abort(), 10_000);
   void checkAutoUpdate(controller.signal)
     .then((result) => {
+      if ("skippedMajor" in result && result.skippedMajor) {
+        setTimeout(() => {
+          void ctx.client.tui
+            .showToast({
+              body: {
+                title: "opencode-mem major update available",
+                message: `${result.latest} is available (you are on ${result.current}). Auto-update stays on the same major — upgrade manually after reading the migration notes.`,
+                variant: "info",
+                duration: 9000,
+              },
+            })
+            .catch(() => {});
+        }, 5000);
+        return;
+      }
       if (!result.updated) return;
       setTimeout(() => {
         void ctx.client.tui
@@ -68,6 +84,19 @@ export async function checkAutoUpdate(
 
   const latest = await fetchLatest(pkg.name, signal);
   if (!latest || !isVersionNewer(latest, pkg.version)) return { updated: false };
+
+  // Never auto-cross majors (e.g. 2.x → 3.0). Users must upgrade deliberately
+  // after running the latest same-major release and reading migration notes.
+  if (!isSameMajor(latest, pkg.version)) {
+    log("auto-update skipped major bump", { current: pkg.version, latest });
+    return {
+      updated: false,
+      skippedMajor: true,
+      name: pkg.name,
+      current: pkg.version,
+      latest,
+    };
+  }
 
   const removeDir = await resolveRemoveDir(packageDir, pkg.name);
   if (!removeDir) return { updated: false };
@@ -201,6 +230,14 @@ export function isVersionNewer(latest: string, current: string) {
   }
 
   return false;
+}
+
+/** True when both versions share the same major (2.44.0 and 2.45.0, not 2.x and 3.0). */
+export function isSameMajor(latest: string, current: string) {
+  const next = parseVersion(latest);
+  const prev = parseVersion(current);
+  if (!next || !prev) return false;
+  return next.parts[0] === prev.parts[0];
 }
 
 function parseVersion(version: string) {

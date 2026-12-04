@@ -920,6 +920,7 @@ const CONFIG_TEMPLATE = `{
 
   // Automatically update when installed as opencode-mem@latest (or a range).
   // Pinned versions like opencode-mem@2.26.0 are never auto-updated.
+  // Auto-update stays on the same major (2.x→2.y); majors require a manual upgrade.
   "autoUpdate": true,
 
   // Recover a store whose Turso WAL index is stale (a leftover -tshm/-shm, often

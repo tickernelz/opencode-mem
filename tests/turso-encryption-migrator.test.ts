@@ -293,4 +293,96 @@ describe("turso encryption migrator", () => {
     const created = await tursoShardManager.getAllShards("project", "b2c3d4e5f6789012");
     expect(created).toHaveLength(1);
   });
+
+  migrationTest("preserves session_id, deleted_at, and user_version on modern shards", async () => {
+    await withStorage(true);
+    const dbPath = join(baseDir, "projects", "project_a1b2c3d4e5f67890_shard_0.db");
+    const native = await connect(dbPath, { experimental: ["encryption"] });
+    const db = new TursoDb(native);
+    // Baseline CREATE (pre-ALTER) plus modern columns — mirrors real upgraded shards.
+    await db.run(`
+      CREATE TABLE memories (
+        id TEXT PRIMARY KEY,
+        content TEXT NOT NULL,
+        vector F32_BLOB(4) NOT NULL,
+        tags_vector F32_BLOB(4),
+        container_tag TEXT NOT NULL,
+        tags TEXT,
+        type TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        metadata TEXT,
+        display_name TEXT,
+        user_name TEXT,
+        user_email TEXT,
+        project_path TEXT,
+        project_name TEXT,
+        git_repo_url TEXT,
+        is_pinned INTEGER DEFAULT 0
+      )
+    `);
+    await db.run(`ALTER TABLE memories ADD COLUMN session_id TEXT`);
+    await db.run(`ALTER TABLE memories ADD COLUMN deleted_at INTEGER`);
+    await db.run(`PRAGMA user_version = 3`);
+    const now = Date.now();
+    await db.run(
+      `INSERT INTO memories (
+         id, content, vector, container_tag, created_at, updated_at, session_id, deleted_at
+       ) VALUES (?, ?, vector32(?), ?, ?, ?, ?, ?)`,
+      [
+        "mem_active",
+        "keep me",
+        "[1,0,0,0]",
+        "opencode_project_a1b2c3d4e5f67890",
+        now,
+        now,
+        "ses_1",
+        null,
+      ]
+    );
+    await db.run(
+      `INSERT INTO memories (
+         id, content, vector, container_tag, created_at, updated_at, session_id, deleted_at
+       ) VALUES (?, ?, vector32(?), ?, ?, ?, ?, ?)`,
+      [
+        "mem_trash",
+        "trashed",
+        "[0,1,0,0]",
+        "opencode_project_a1b2c3d4e5f67890",
+        now,
+        now,
+        "ses_2",
+        now - 1000,
+      ]
+    );
+    await db.close();
+
+    const { resolveOrCreateDatabaseEncryptionKey } =
+      await import("../src/services/turso/encryption-key.js");
+    const hexkey = resolveOrCreateDatabaseEncryptionKey()!;
+    const { runDatabaseEncryptionMigration } =
+      await import("../src/services/turso/encryption-migrator.js");
+    await runDatabaseEncryptionMigration();
+
+    const encrypted = await connect(dbPath, {
+      encryption: { cipher: "aes256gcm", hexkey },
+      experimental: ["encryption"],
+    });
+    try {
+      const version = await encrypted.prepare("PRAGMA user_version").get();
+      expect(Number((version as { user_version?: number })?.user_version ?? 0)).toBe(3);
+      const active = await encrypted
+        .prepare("SELECT session_id, deleted_at FROM memories WHERE id = ?")
+        .get("mem_active");
+      expect(active?.session_id).toBe("ses_1");
+      expect(active?.deleted_at).toBeNull();
+      const trash = await encrypted
+        .prepare("SELECT session_id, deleted_at FROM memories WHERE id = ?")
+        .get("mem_trash");
+      expect(trash?.session_id).toBe("ses_2");
+      expect(Number(trash?.deleted_at)).toBe(now - 1000);
+    } finally {
+      await encrypted.close();
+    }
+  });
 });
