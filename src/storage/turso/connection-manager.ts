@@ -109,6 +109,8 @@ export class TursoConnectionManager {
   private closingPromise: Promise<void> | null = null;
   private readonly idleTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly idleGeneration = new Map<string, number>();
+  /** Paths held open across long jobs (re-embed). Idle eviction must not close them. */
+  private readonly leases = new Map<string, number>();
   /**
    * Paths that already had a completed recovery attempt this process (no loop).
    * Set after a successful quarantine or a definitive skip — not when quarantine
@@ -119,8 +121,34 @@ export class TursoConnectionManager {
 
   constructor(
     private readonly connectFactory: ConnectFactory = connect,
-    private readonly shardIdleMs: number = SHARD_CONNECTION_IDLE_MS
+    private shardIdleMs: number = SHARD_CONNECTION_IDLE_MS
   ) {}
+
+  /** Test hook: shorten idle eviction so a migration can span several intervals. */
+  setShardIdleMs(ms: number): void {
+    this.shardIdleMs = ms;
+  }
+
+  /**
+   * Keep this path open until the returned function runs. Idle close is skipped
+   * while the lease is held; an explicit closeConnection still works.
+   */
+  leaseConnection(dbPath: string): () => void {
+    this.leases.set(dbPath, (this.leases.get(dbPath) ?? 0) + 1);
+    this.clearIdleTimer(dbPath);
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      const next = (this.leases.get(dbPath) ?? 1) - 1;
+      if (next <= 0) {
+        this.leases.delete(dbPath);
+        if (this.connections.has(dbPath)) this.touchConnection(dbPath);
+      } else {
+        this.leases.set(dbPath, next);
+      }
+    };
+  }
 
   /** Restart the idle-close timer. A newer touch cancels an in-flight timer. */
   private touchConnection(dbPath: string): void {
@@ -132,6 +160,7 @@ export class TursoConnectionManager {
     const timer = setTimeout(() => {
       this.idleTimers.delete(dbPath);
       if (this.idleGeneration.get(dbPath) !== generation) return;
+      if ((this.leases.get(dbPath) ?? 0) > 0) return;
       if (this.closingPromise) return;
       if (this.pending.has(dbPath)) {
         this.touchConnection(dbPath);

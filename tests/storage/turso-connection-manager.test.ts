@@ -234,6 +234,61 @@ describe("turso connection manager", () => {
     }
   });
 
+  it("does not idle-close a leased connection", async () => {
+    baseDir = mkdtempSync(join(tmpdir(), "turso-conn-lease-"));
+    const { CONFIG } = await import("../../src/config.js");
+    CONFIG.storagePath = baseDir;
+    const previousEncryption = CONFIG.databaseEncryptionEnabled;
+    CONFIG.databaseEncryptionEnabled = false;
+    const dbPath = join(baseDir, "leased.db");
+    let opens = 0;
+    const connectFactory = async () => {
+      opens += 1;
+      return {
+        async exec() {},
+        async run() {
+          return { changes: 0, lastInsertRowid: 0 };
+        },
+        async get() {
+          return undefined;
+        },
+        async all() {
+          return [];
+        },
+        async batch() {
+          return [];
+        },
+        transactionAsync() {
+          return {
+            immediate: async () => undefined,
+            deferred: async () => undefined,
+          };
+        },
+        async close() {},
+      } as any;
+    };
+
+    const { TursoConnectionManager } =
+      await import("../../src/storage/turso/connection-manager.js");
+    const manager = new TursoConnectionManager(connectFactory, 40);
+    try {
+      const first = await manager.getConnection(dbPath);
+      const release = manager.leaseConnection(dbPath);
+      await new Promise((resolve) => setTimeout(resolve, 120));
+      const during = await manager.getConnection(dbPath);
+      expect(opens).toBe(1);
+      expect(during).toBe(first);
+      release();
+      await new Promise((resolve) => setTimeout(resolve, 120));
+      const after = await manager.getConnection(dbPath);
+      expect(opens).toBe(2);
+      expect(after).not.toBe(first);
+    } finally {
+      CONFIG.databaseEncryptionEnabled = previousEncryption;
+      await manager.closeAll();
+    }
+  });
+
   it("refuses paths outside storagePath", async () => {
     baseDir = mkdtempSync(join(tmpdir(), "turso-conn-outside-"));
     const { CONFIG } = await import("../../src/config.js");

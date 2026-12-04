@@ -319,4 +319,42 @@ describe("turso re-embed migration safety", () => {
     const count = await db.get(`SELECT COUNT(*) AS count FROM memories`);
     expect(Number(count?.count)).toBe(2);
   });
+
+  it("keeps the staged connection leased across several idle timeouts (#546)", async () => {
+    const shard = await createSourceShard();
+    const { tursoConnectionManager } =
+      await import("../../src/storage/turso/connection-manager.js");
+    const { CONFIG } = await import("../../src/config.js");
+    CONFIG.embeddingDimensions = 4;
+    tursoConnectionManager.setShardIdleMs(30);
+
+    const { embeddingService } = await import("../../src/embedding/embedding.js");
+    const service = embeddingService as any;
+    const original = {
+      warmup: service.warmup,
+      clearCache: service.clearCache,
+      embedWithTimeout: service.embedWithTimeout,
+    };
+    service.warmup = async () => {};
+    service.clearCache = () => {};
+    service.embedWithTimeout = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      return new Float32Array([1, 0, 0, 0]);
+    };
+    restoreEmbedding = () => {
+      Object.assign(service, original);
+      tursoConnectionManager.setShardIdleMs(600_000);
+    };
+
+    const { migrationService } = await import("../../src/memory/migration-service.js");
+    const result = await migrationService.migrateToNewModel("re-embed");
+
+    expect(result.success).toBe(true);
+    expect(result.error).toBeUndefined();
+    expect(result.reEmbeddedMemories).toBe(2);
+
+    const db = await tursoConnectionManager.getConnection(shard.dbPath);
+    const count = await db.get(`SELECT COUNT(*) AS count FROM memories`);
+    expect(Number(count?.count)).toBe(2);
+  }, 15000);
 });
