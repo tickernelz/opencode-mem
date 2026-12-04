@@ -1,6 +1,6 @@
 {
   "name": "opencode-mem",
-  "version": "3.0.1",
+  "version": "3.0.2",
   "description": "OpenCode plugin that gives coding agents persistent memory using local Turso vector search",
   "type": "module",
   "main": "dist/plugin.js",
@@ -67,7 +67,7 @@
     "@huggingface/transformers": "^4.3.2",
     "onnxruntime-node": "1.31.1"
   },
-  "//": "Requires OpenCode v2 (@opencode/plugin). Local embedding stack is optional (#525): default installs still pull @huggingface/transformers + onnxruntime-node@1.31.1. Remote-only/Docker: prune those packages (+ onnxruntime-web) after install \u2014 do not use --omit=optional alone (drops Turso platform bindings). Pin/override onnxruntime-node@1.31.1 for nested OpenCode installs (#184); Ort::Env teardown fix from 1.24.1 (#225). Intel Mac (darwin/x64) unsupported.",
+  "//": "Requires OpenCode v2 (@opencode/plugin). Local embedding stack is optional (#525): default installs still pull @huggingface/transformers + onnxruntime-node@1.31.1. Remote-only/Docker: prune those packages (+ onnxruntime-web) after install — do not use --omit=optional alone (drops Turso platform bindings). Pin/override onnxruntime-node@1.31.1 for nested OpenCode installs (#184); Ort::Env teardown fix from 1.24.1 (#225). Intel Mac (darwin/x64) unsupported.",
   "overrides": {
     "onnxruntime-node": "1.31.1",
     "bun-types": "1.4.5"
