@@ -90,4 +90,26 @@ describe("turso store bootstrap (3.0)", () => {
       await import("../../src/storage/turso/legacy-migrator.js");
     await expect(ensureModernTursoStore()).rejects.toThrow(LEGACY_STORE_UNSUPPORTED);
   });
+
+  it("does not mask open failures as a legacy store", async () => {
+    await withStorage();
+    const projects = join(baseDir, "projects");
+    mkdirSync(projects, { recursive: true });
+    const dbPath = join(projects, "project_0123456789abcdef_shard_0.db");
+    // Truncated/corrupt SQLite header — Turso cannot open it, but there is no
+    // legacy sidecar, so bootstrap must report an open failure instead of 2.x.
+    writeFileSync(dbPath, "not-a-sqlite-database");
+
+    const { ensureModernTursoStore, STORE_OPEN_FAILED_PREFIX, LEGACY_STORE_UNSUPPORTED } =
+      await import("../../src/storage/turso/legacy-migrator.js");
+    let thrown: unknown;
+    try {
+      await ensureModernTursoStore();
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeDefined();
+    expect(String(thrown)).toContain(STORE_OPEN_FAILED_PREFIX);
+    expect(String(thrown)).not.toContain(LEGACY_STORE_UNSUPPORTED);
+  });
 });

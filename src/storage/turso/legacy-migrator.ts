@@ -12,6 +12,8 @@ const BACKUP_SUFFIX = ".legacy.bak";
 export const LEGACY_STORE_UNSUPPORTED =
   "opencode-mem 3.0 no longer migrates legacy libSQL/DiskANN stores. Start once on the latest 2.x release to migrate, then upgrade to 3.0.";
 
+export const STORE_OPEN_FAILED_PREFIX = "opencode-mem: cannot open memory shard";
+
 function listAllShardDbPaths(): string[] {
   const paths: string[] = [];
   for (const dirName of ["users", "projects"] as const) {
@@ -81,16 +83,23 @@ async function shardNeedsLegacyMigration(dbPath: string): Promise<boolean> {
   if (hasPendingLegacySidecar(dbPath)) {
     return true;
   }
+  let db: TursoDb;
   try {
-    const db = await tursoConnectionManager.getConnection(dbPath);
-    if (!(await hasMemoriesTable(db))) {
-      // Empty / brand-new file opened by the engine is fine.
-      return false;
-    }
-    return !(await isTursoVectorShardReady(db));
-  } catch {
-    return true;
+    db = await tursoConnectionManager.getConnection(dbPath);
+  } catch (error) {
+    // Locks, wrong encryption keys, and corrupt files must not be reported as
+    // "legacy store — run 2.x". Only sidecar / vector-shape checks mean legacy.
+    throw new Error(
+      `${STORE_OPEN_FAILED_PREFIX} ${dbPath}: ${String(error)}. ` +
+        `This was not treated as a legacy libSQL/DiskANN store — check locks, encryption keys, and file integrity.`,
+      { cause: error }
+    );
   }
+  if (!(await hasMemoriesTable(db))) {
+    // Empty / brand-new file opened by the engine is fine.
+    return false;
+  }
+  return !(await isTursoVectorShardReady(db));
 }
 
 function backupPath(dbPath: string): string {

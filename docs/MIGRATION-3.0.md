@@ -29,7 +29,9 @@ Breaking changes for the 3.0 cut. Read this before upgrading from 2.x.
 | `embeddingIdleTimeoutMs` default `0`                                          | Default `600000` (10 minutes)                                                                                        |
 | `embeddingUseTaskPrefixes` default `false`                                    | Default `true` (Nomic). Re-embed after upgrade if you relied on unprefixed vectors; set `false` to keep old behavior |
 
-`databaseEncryptionEnabled` remains **opt-in** (`false` by default). If you enable encryption on an already-modern Turso store, 3.0 preserves `session_id`, soft-deleted trash (`deleted_at`), and the schema `user_version` watermark.
+`databaseEncryptionEnabled` remains **opt-in** (`false` by default). If you enable encryption on an already-modern Turso store, 3.0 preserves `session_id`, soft-deleted trash (`deleted_at`), and the schema `user_version` watermark. Interrupted encrypt swaps are recovered from a `.encrypt-swap.json` journal on the next startup (same idea as re-embed).
+
+Shard **open** failures (locks, wrong encryption key, corrupt files) are reported as open errors — they are **not** treated as “legacy store; run 2.x”. Only pending 2.x migration sidecars / non-Turso vector shapes trigger the 2.x prerequisite message.
 
 ## Package exports
 

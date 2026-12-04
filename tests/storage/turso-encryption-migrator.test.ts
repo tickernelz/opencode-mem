@@ -385,4 +385,35 @@ describe("turso encryption migrator", () => {
       await encrypted.close();
     }
   });
+
+  migrationTest("recovers an interrupted encrypt swap from the journal", async () => {
+    await withStorage(false);
+    const dbPath = await createPlaintextShard("project_a1b2c3d4e5f67890_shard_0.db");
+    const stagedPath = `${dbPath}.encrypt-recovery.tmp`;
+    const backupPath = `${dbPath}.pre-encrypt-recovery.bak`;
+    const statePath = `${dbPath}.encrypt-swap.json`;
+
+    // Simulate crash after plaintext was removed but before staged rename finished:
+    // only staged encrypted-looking placeholder + journal remain (file rename recovery).
+    const { copyFileSync, unlinkSync, writeFileSync: writeSync } = await import("node:fs");
+    copyFileSync(dbPath, stagedPath);
+    copyFileSync(dbPath, backupPath);
+    unlinkSync(dbPath);
+    writeSync(statePath, JSON.stringify({ dbPath, stagedPath, backupPath }), "utf-8");
+
+    const { recoverInterruptedEncryptSwaps } =
+      await import("../../src/storage/turso/encryption-migrator.js");
+    await recoverInterruptedEncryptSwaps();
+
+    expect(existsSync(dbPath)).toBe(true);
+    expect(existsSync(statePath)).toBe(false);
+    expect(existsSync(stagedPath)).toBe(false);
+    const plain = await connect(dbPath, { experimental: ["encryption"] });
+    try {
+      const row = await plain.prepare("SELECT id FROM memories WHERE id = ?").get("mem_plain");
+      expect(row?.id).toBe("mem_plain");
+    } finally {
+      await plain.close();
+    }
+  });
 });
