@@ -6,6 +6,9 @@ name: Embedding Backend Verification
 # Windows. The migration off @xenova/transformers was previously reverted
 # (8fb0836) due to native ONNX crashes under Windows + Bun, so Windows is a
 # first-class target here, not an afterthought.
+#
+# PR: fail-fast cascade (ubuntu → windows → nested macOS).
+# Dispatch / schedule: full 5-OS matrix in parallel + nested.
 
 on:
   pull_request:
@@ -21,10 +24,127 @@ on:
       - "tests/shared/runtime-require.test.ts"
       - "tests/embedding/onnxruntime-resolve.test.ts"
       - ".github/workflows/embedding-backend.yml"
+  schedule:
+    # Weekly full-matrix embedding verify (Monday 07:00 UTC)
+    - cron: "0 7 * * 1"
   workflow_dispatch:
 
+concurrency:
+  group: embedding-backend-${{ github.repository }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  verify:
+  # --- PR cascade: short → long ------------------------------------------------
+
+  verify-linux:
+    if: github.event_name == 'pull_request'
+    name: verify-linux
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: oven-sh/setup-bun@v2
+
+      - name: Install (no scripts — mimics OpenCode plugin install)
+        run: bun install --ignore-scripts
+
+      - name: Assert native binaries present without postinstall
+        shell: bash
+        run: |
+          set -e
+          echo "Checking prebuilt sharp (@img) ..."
+          ls node_modules/@img/sharp-*/lib/*.node
+          echo "Checking onnxruntime-node native binding ..."
+          found=$(find node_modules/onnxruntime-node/bin -name '*.node' | head -1)
+          test -n "$found" && echo "onnxruntime binding: $found"
+
+      - name: Embedding smoke (Bun)
+        run: bun scripts/verify-embedding-backend.mjs
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Embedding smoke (Node)
+        run: node scripts/verify-embedding-backend.mjs
+
+  verify-windows:
+    if: github.event_name == 'pull_request'
+    name: verify-windows
+    needs: verify-linux
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: oven-sh/setup-bun@v2
+
+      - name: Install (no scripts — mimics OpenCode plugin install)
+        run: bun install --ignore-scripts
+
+      - name: Assert native binaries present without postinstall
+        shell: bash
+        run: |
+          set -e
+          echo "Checking prebuilt sharp (@img) ..."
+          ls node_modules/@img/sharp-*/lib/*.node
+          echo "Checking onnxruntime-node native binding ..."
+          found=$(find node_modules/onnxruntime-node/bin -name '*.node' | head -1)
+          test -n "$found" && echo "onnxruntime binding: $found"
+
+      - name: Embedding smoke (Bun)
+        run: bun scripts/verify-embedding-backend.mjs
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Embedding smoke (Node)
+        run: node scripts/verify-embedding-backend.mjs
+
+  nested-opencode-regression:
+    if: github.event_name == 'pull_request'
+    name: macos-15 / nested OpenCode fixture
+    needs: verify-windows
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.14"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          package-manager-cache: false
+
+      - name: Install source dependencies
+        run: bun install
+
+      - name: Install web dependencies
+        working-directory: web
+        run: bun install
+
+      - name: Build package
+        run: bun run build
+
+      - name: Nested fixture + compiled host inference/exit (Bun 1.3.14)
+        run: bun scripts/verify-nested-onnxruntime-fixture.mjs
+
+      - name: Nested fixture + embedding (Node 22)
+        # Node cannot Bun --compile; the compiled-host check is Bun-only above.
+        run: node scripts/verify-nested-onnxruntime-fixture.mjs
+        env:
+          SKIP_COMPILE_HOST: "1"
+
+  # --- Dispatch / schedule: full matrix parallel + nested ----------------------
+
+  verify-full:
+    if: github.event_name != 'pull_request'
     name: ${{ matrix.os }} / bun
     strategy:
       fail-fast: false
@@ -88,10 +208,8 @@ jobs:
       - name: Embedding smoke (Node)
         run: node scripts/verify-embedding-backend.mjs
 
-  # Targeted #210 / #225 regression: OpenCode-shaped nested install on Apple Silicon,
-  # using the reporter's Bun/Node versions. Compiled host must run real inference
-  # and exit 0 (no Ort::Env SIGILL). Intel Mac runners are no longer in the matrix.
-  nested-opencode-regression:
+  nested-opencode-regression-full:
+    if: github.event_name != 'pull_request'
     name: macos-15 / nested OpenCode fixture
     runs-on: macos-15
     steps:

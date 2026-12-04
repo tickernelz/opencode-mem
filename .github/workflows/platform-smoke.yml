@@ -1,7 +1,9 @@
 name: Platform Package Smoke
 
 on:
-  pull_request:
+  push:
+    branches:
+      - main
     paths:
       - "package.json"
       - "bun.lock"
@@ -16,7 +18,14 @@ on:
       - ".prettierrc"
       - ".prettierignore"
       - ".github/workflows/platform-smoke.yml"
+  schedule:
+    # Weekly full-matrix smoke (Monday 06:00 UTC)
+    - cron: "0 6 * * 1"
   workflow_dispatch:
+
+concurrency:
+  group: platform-smoke-${{ github.repository }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   package-smoke:

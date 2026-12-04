@@ -1,0 +1,228 @@
+name: CI
+
+on:
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.repository }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: check
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: oven-sh/setup-bun@v2
+
+      - name: Install source dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Install web dependencies
+        working-directory: web
+        run: bun install --frozen-lockfile
+
+      - name: Check formatting
+        run: bun run format:check
+
+      - name: Lint
+        run: bun run lint
+
+      - name: Typecheck
+        run: bun run typecheck
+
+  package-smoke-linux:
+    name: package-smoke-linux
+    needs: check
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: oven-sh/setup-bun@v2
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Install source dependencies
+        run: bun install
+
+      - name: Install web dependencies
+        working-directory: web
+        run: bun install
+
+      - name: Build package artifacts
+        run: bun run build
+
+      - name: Run test suite
+        run: bun test
+
+      - name: Pack and install published package shape
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          pack_dir="$RUNNER_TEMP/opencode-mem-pack"
+          smoke_dir="$RUNNER_TEMP/opencode-mem-smoke"
+          mkdir -p "$pack_dir" "$smoke_dir"
+
+          npm pack --pack-destination "$pack_dir"
+          tarball_path=$(find "$pack_dir" -name "opencode-mem-*.tgz" -print -quit)
+          test -n "$tarball_path"
+
+          cd "$smoke_dir"
+          npm init -y
+          # npm ignores overrides declared by installed dependencies, so mirror the plugin's
+          # native-runtime pin at the temporary root used by this package smoke test.
+          override_version=$(node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            import { resolve } from "node:path";
+            const pkg = JSON.parse(readFileSync(resolve(process.env.GITHUB_WORKSPACE, "package.json"), "utf8"));
+            process.stdout.write(pkg.overrides?.["onnxruntime-node"] ?? "");
+          ')
+          if [ -n "$override_version" ]; then
+            npm pkg set "overrides.onnxruntime-node=$override_version"
+          fi
+          npm install --ignore-scripts "$tarball_path"
+          cp "$GITHUB_WORKSPACE/scripts/native-deps-smoke.mjs" ./native-deps-smoke.mjs
+          cp "$GITHUB_WORKSPACE/scripts/verify-libsql-vector.mjs" ./verify-libsql-vector.mjs
+          cp "$GITHUB_WORKSPACE/scripts/smoke-test.mjs" ./smoke-test.mjs
+          cp "$GITHUB_WORKSPACE/scripts/prune-local-embedding-smoke.mjs" ./prune-local-embedding-smoke.mjs
+          node ./native-deps-smoke.mjs
+          node ./verify-libsql-vector.mjs
+          node ./smoke-test.mjs
+          # Remote-only / Docker shape (#525): prune local embedding stack, keep Turso.
+          node ./prune-local-embedding-smoke.mjs
+
+  package-smoke-macos:
+    name: package-smoke-macos
+    needs: package-smoke-linux
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: oven-sh/setup-bun@v2
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Install source dependencies
+        run: bun install
+
+      - name: Install web dependencies
+        working-directory: web
+        run: bun install
+
+      - name: Build package artifacts
+        run: bun run build
+
+      - name: Run test suite
+        run: bun test
+
+      - name: Pack and install published package shape
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          pack_dir="$RUNNER_TEMP/opencode-mem-pack"
+          smoke_dir="$RUNNER_TEMP/opencode-mem-smoke"
+          mkdir -p "$pack_dir" "$smoke_dir"
+
+          npm pack --pack-destination "$pack_dir"
+          tarball_path=$(find "$pack_dir" -name "opencode-mem-*.tgz" -print -quit)
+          test -n "$tarball_path"
+
+          cd "$smoke_dir"
+          npm init -y
+          # npm ignores overrides declared by installed dependencies, so mirror the plugin's
+          # native-runtime pin at the temporary root used by this package smoke test.
+          override_version=$(node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            import { resolve } from "node:path";
+            const pkg = JSON.parse(readFileSync(resolve(process.env.GITHUB_WORKSPACE, "package.json"), "utf8"));
+            process.stdout.write(pkg.overrides?.["onnxruntime-node"] ?? "");
+          ')
+          if [ -n "$override_version" ]; then
+            npm pkg set "overrides.onnxruntime-node=$override_version"
+          fi
+          npm install --ignore-scripts "$tarball_path"
+          cp "$GITHUB_WORKSPACE/scripts/native-deps-smoke.mjs" ./native-deps-smoke.mjs
+          cp "$GITHUB_WORKSPACE/scripts/verify-libsql-vector.mjs" ./verify-libsql-vector.mjs
+          cp "$GITHUB_WORKSPACE/scripts/smoke-test.mjs" ./smoke-test.mjs
+          cp "$GITHUB_WORKSPACE/scripts/prune-local-embedding-smoke.mjs" ./prune-local-embedding-smoke.mjs
+          node ./native-deps-smoke.mjs
+          node ./verify-libsql-vector.mjs
+          node ./smoke-test.mjs
+          # Remote-only / Docker shape (#525): prune local embedding stack, keep Turso.
+          node ./prune-local-embedding-smoke.mjs
+
+  package-smoke-windows:
+    name: package-smoke-windows
+    needs: package-smoke-macos
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: oven-sh/setup-bun@v2
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Install source dependencies
+        run: bun install
+
+      - name: Install web dependencies
+        working-directory: web
+        run: bun install
+
+      - name: Build package artifacts
+        run: bun run build
+
+      - name: Run test suite
+        run: bun test
+
+      - name: Pack and install published package shape
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          pack_dir="$RUNNER_TEMP/opencode-mem-pack"
+          smoke_dir="$RUNNER_TEMP/opencode-mem-smoke"
+          mkdir -p "$pack_dir" "$smoke_dir"
+
+          npm pack --pack-destination "$pack_dir"
+          tarball_path=$(find "$pack_dir" -name "opencode-mem-*.tgz" -print -quit)
+          test -n "$tarball_path"
+
+          cd "$smoke_dir"
+          npm init -y
+          # npm ignores overrides declared by installed dependencies, so mirror the plugin's
+          # native-runtime pin at the temporary root used by this package smoke test.
+          override_version=$(node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            import { resolve } from "node:path";
+            const pkg = JSON.parse(readFileSync(resolve(process.env.GITHUB_WORKSPACE, "package.json"), "utf8"));
+            process.stdout.write(pkg.overrides?.["onnxruntime-node"] ?? "");
+          ')
+          if [ -n "$override_version" ]; then
+            npm pkg set "overrides.onnxruntime-node=$override_version"
+          fi
+          npm install --ignore-scripts "$tarball_path"
+          cp "$GITHUB_WORKSPACE/scripts/native-deps-smoke.mjs" ./native-deps-smoke.mjs
+          cp "$GITHUB_WORKSPACE/scripts/verify-libsql-vector.mjs" ./verify-libsql-vector.mjs
+          cp "$GITHUB_WORKSPACE/scripts/smoke-test.mjs" ./smoke-test.mjs
+          cp "$GITHUB_WORKSPACE/scripts/prune-local-embedding-smoke.mjs" ./prune-local-embedding-smoke.mjs
+          node ./native-deps-smoke.mjs
+          node ./verify-libsql-vector.mjs
+          node ./smoke-test.mjs
+          # Remote-only / Docker shape (#525): prune local embedding stack, keep Turso.
+          node ./prune-local-embedding-smoke.mjs

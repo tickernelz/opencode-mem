@@ -26,7 +26,9 @@ bun run web:dev                  # UI only (SIM: OPENCODE_MEM_SIM=1)
 
 ## Definition of done (local CI)
 
-GitHub runs a matrix (Quality / package smoke / embedding / nested fixture). Locally, before you call a code change done:
+PR CI is a fail-fast cascade: `check` → Linux smoke → macOS smoke → Windows smoke. Embedding (path-triggered) is likewise staged: Ubuntu → Windows → nested macOS. Full 5-OS matrices run on `main` / weekly / dispatch only.
+
+Locally, before you call a code change done:
 
 1. Touched tests: `bun test <relevant files>`
 2. Always when code/config changed: `bun run check`
