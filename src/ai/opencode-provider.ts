@@ -302,6 +302,8 @@ function sessionPromptFields(args: {
     ...(args.variant ? { variant: args.variant } : {}),
     agent: STRUCTURED_OUTPUT_AGENT,
     system: args.systemPrompt,
+    // OpenCode V2 session.prompt requires top-level `text` in addition to parts.
+    text: args.userPrompt,
     parts: [{ type: "text", text: args.userPrompt }],
     tools: STRUCTURED_OUTPUT_TOOLS,
     // `noReply` suppresses assistant generation in current OpenCode builds,
@@ -335,6 +337,8 @@ function sessionTextJsonPromptFields(args: {
       `${args.systemPrompt}\n\n` +
       `Respond with ONLY a single JSON value that validates against this JSON Schema. ` +
       `No markdown fences, no commentary.\n\nJSON Schema:\n${schemaText}`,
+    // OpenCode V2 session.prompt requires top-level `text` in addition to parts.
+    text: args.userPrompt,
     parts: [{ type: "text", text: args.userPrompt }],
     tools: { "*": false },
     noReply: false,
@@ -342,12 +346,14 @@ function sessionTextJsonPromptFields(args: {
 }
 
 /**
- * Claude / opencode-claude-auth registers as provider `anthropic`. Forced
- * `format: json_schema` often loops; prefer auth-preserving text JSON (#278).
+ * Claude / Google under OpenCode often emit markdown JSON instead of forced
+ * `format: json_schema` tool calls; prefer auth-preserving text JSON (#278, #540).
  */
 export function shouldUseOpencodeTextJson(providerID: string): boolean {
   const id = providerID.trim().toLowerCase();
-  return id === "anthropic" || id.startsWith("anthropic/");
+  return (
+    id === "anthropic" || id.startsWith("anthropic/") || id === "google" || id.startsWith("google/")
+  );
 }
 
 function extractAssistantText(parts: unknown[]): string {

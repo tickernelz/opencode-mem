@@ -278,12 +278,20 @@ export function createMemHostClient(ctx: Context, toastRpc?: ToastEmitter) {
         };
       },
       create: async () => {
-        // OpenCode v2's plugin Generate API is intentionally sessionless.
-        // Keep a synthetic id so the existing structured-output lifecycle can
-        // retain its create/prompt/delete contract without polluting history.
-        const id = randomUUID();
-        generatedSessions.add(id);
-        return { data: { id } };
+        // Prefer a real transient session so providers that abort on the
+        // sessionless Generate API (notably Google/Gemini) can use
+        // session.generate. Fall back to a synthetic id for the same
+        // create/prompt/delete contract when session.create is unavailable.
+        try {
+          const session = await ctx.session.create({ title: "opencode-mem-capture" });
+          const id = session.id;
+          generatedSessions.add(id);
+          return { data: { id } };
+        } catch {
+          const id = randomUUID();
+          generatedSessions.add(id);
+          return { data: { id } };
+        }
       },
       prompt: async (input: any) => {
         const sessionID = sessionIDFrom(input);
@@ -304,11 +312,26 @@ export function createMemHostClient(ctx: Context, toastRpc?: ToastEmitter) {
                     : {}),
                 }
               : undefined;
-          const generated = await ctx.generate.text({
-            prompt: schemaPrompt(body),
-            ...(model ? { model } : {}),
-          });
-          const text = generated?.text ?? "";
+          const prompt = schemaPrompt(body);
+          const text = await (async () => {
+            try {
+              if (model) {
+                try {
+                  await ctx.session.switchModel({ sessionID, model });
+                } catch {
+                  // Keep the session model when switch fails; generate may still work.
+                }
+              }
+              const generated = await ctx.session.generate({ sessionID, prompt });
+              return generated?.text ?? "";
+            } catch {
+              const generated = await ctx.generate.text({
+                prompt,
+                ...(model ? { model } : {}),
+              });
+              return generated?.text ?? "";
+            }
+          })();
           const structured = body.format?.type === "json_schema" ? parseJson(text) : undefined;
           return {
             data: {
@@ -355,7 +378,14 @@ export function createMemHostClient(ctx: Context, toastRpc?: ToastEmitter) {
       },
       delete: async (input: any) => {
         const sessionID = sessionIDFrom(input);
-        if (sessionID) generatedSessions.delete(sessionID);
+        if (sessionID) {
+          generatedSessions.delete(sessionID);
+          try {
+            await ctx.session.remove({ sessionID });
+          } catch {
+            // Best-effort cleanup for real transient capture sessions.
+          }
+        }
         return { data: true };
       },
     },

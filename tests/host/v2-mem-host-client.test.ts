@@ -103,6 +103,65 @@ describe("OpenCode v2 host client", () => {
     expect((await client.session.delete({ sessionID })).data).toBe(true);
   });
 
+  it("prefers session-bound generate for capture sessions when available", async () => {
+    const calls: string[] = [];
+    let removed: string | undefined;
+    const ctx = createContext({
+      session: {
+        get: async () => ({ id: "ses", location: { directory: "/workspace/project" } }),
+        context: async () => [],
+        synthetic: async (input: unknown) => input,
+        prompt: async (input: unknown) => input,
+        interrupt: async () => ({ interrupted: true }),
+        create: async () => {
+          calls.push("create");
+          return { id: "ses_capture_1" };
+        },
+        switchModel: async () => {
+          calls.push("switchModel");
+        },
+        generate: async (input: any) => {
+          calls.push("generate");
+          expect(input.sessionID).toBe("ses_capture_1");
+          expect(input.prompt).toContain("Return only one JSON object");
+          return { text: '{"summary":"bound","tags":["session"]}' };
+        },
+        remove: async (input: any) => {
+          removed = input.sessionID;
+        },
+      },
+      generate: {
+        text: async () => {
+          throw new Error("stateless generate must not be used");
+        },
+      },
+    });
+    const client = createMemHostClient(ctx);
+    const created = await client.session.create({ title: "capture" });
+    expect(created.data.id).toBe("ses_capture_1");
+    const result = await client.session.prompt({
+      sessionID: created.data.id,
+      model: { providerID: "google", modelID: "gemini-3.8-flash" },
+      system: "Summarize the work.",
+      parts: [{ type: "text", text: "Implemented OpenCode v2." }],
+      format: {
+        type: "json_schema",
+        schema: {
+          type: "object",
+          properties: { summary: { type: "string" }, tags: { type: "array" } },
+          required: ["summary", "tags"],
+        },
+      },
+    });
+    expect(calls).toEqual(["create", "switchModel", "generate"]);
+    expect(result.data.info.structured_output).toEqual({
+      summary: "bound",
+      tags: ["session"],
+    });
+    expect((await client.session.delete({ sessionID: created.data.id })).data).toBe(true);
+    expect(removed).toBe("ses_capture_1");
+  });
+
   it("forwards the prompt body variant into ctx.generate.text model and omits it when unset", async () => {
     const generationInputs: any[] = [];
     const ctx = createContext({
