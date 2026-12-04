@@ -455,120 +455,131 @@ export class MigrationService {
     const swapStatePath = `${shard.dbPath}.reembed-swap.json`;
 
     try {
-      const stagedDb = await tursoConnectionManager.getConnection(stagedPath);
-      await tursoShardManager.initShardDb(stagedDb);
+      let stagedDb = await tursoConnectionManager.getConnection(stagedPath);
+      // #546: embedding a large shard can exceed the 10-minute idle close.
+      // Lease the staged handle for the whole rebuild so that timer cannot
+      // evict it between batches, then re-acquire before each write.
+      const releaseStagedLease = tursoConnectionManager.leaseConnection(stagedPath);
+      try {
+        await tursoShardManager.initShardDb(stagedDb);
 
-      // Stage bounded batches. Model or database failures only discard this
-      // temporary shard; the source is not touched until full verification.
-      const batchSize = 50;
-      for (let offset = 0; offset < memories.length; offset += batchSize) {
-        const stagedBatch: Array<{
-          record: MemoryRecord;
-          isPinned: boolean;
-          deletedAt: number | null;
-        }> = [];
-        for (const memory of memories.slice(offset, offset + batchSize)) {
-          const content = String(memory.content);
-          const tags = memory.tags
-            ? String(memory.tags)
-                .split(",")
-                .map((tag) => tag.trim())
-                .filter(Boolean)
-            : [];
-          const embeddingInput = tags.length > 0 ? `${content}\nTags: ${tags.join(", ")}` : content;
-          const vector = await embeddingService.embedWithTimeout(embeddingInput, {
-            task: "document",
-          });
-          const tagsVector =
-            tags.length > 0
-              ? await embeddingService.embedWithTimeout(formatTagsForEmbedding(tags), {
-                  task: "document",
-                })
-              : undefined;
+        // Stage bounded batches. Model or database failures only discard this
+        // temporary shard; the source is not touched until full verification.
+        const batchSize = 50;
+        for (let offset = 0; offset < memories.length; offset += batchSize) {
+          const stagedBatch: Array<{
+            record: MemoryRecord;
+            isPinned: boolean;
+            deletedAt: number | null;
+          }> = [];
+          for (const memory of memories.slice(offset, offset + batchSize)) {
+            const content = String(memory.content);
+            const tags = memory.tags
+              ? String(memory.tags)
+                  .split(",")
+                  .map((tag) => tag.trim())
+                  .filter(Boolean)
+              : [];
+            const embeddingInput =
+              tags.length > 0 ? `${content}\nTags: ${tags.join(", ")}` : content;
+            const vector = await embeddingService.embedWithTimeout(embeddingInput, {
+              task: "document",
+            });
+            const tagsVector =
+              tags.length > 0
+                ? await embeddingService.embedWithTimeout(formatTagsForEmbedding(tags), {
+                    task: "document",
+                  })
+                : undefined;
 
-          stagedBatch.push({
-            record: {
-              id: String(memory.id),
-              content,
-              vector,
-              tagsVector,
-              containerTag: String(memory.container_tag),
-              tags: memory.tags ? String(memory.tags) : undefined,
-              type: memory.type ? String(memory.type) : undefined,
-              createdAt: Number(memory.created_at),
-              updatedAt: Number(memory.updated_at),
-              metadata: memory.metadata ? String(memory.metadata) : undefined,
-              sessionId: memory.session_id ? String(memory.session_id) : undefined,
-              displayName: memory.display_name ? String(memory.display_name) : undefined,
-              userName: memory.user_name ? String(memory.user_name) : undefined,
-              userEmail: memory.user_email ? String(memory.user_email) : undefined,
-              projectPath: memory.project_path ? String(memory.project_path) : undefined,
-              projectName: memory.project_name ? String(memory.project_name) : undefined,
-              gitRepoUrl: memory.git_repo_url ? String(memory.git_repo_url) : undefined,
-            },
-            isPinned: Number(memory.is_pinned ?? 0) === 1,
-            deletedAt:
-              memory.deleted_at == null || memory.deleted_at === ""
-                ? null
-                : Number(memory.deleted_at),
+            stagedBatch.push({
+              record: {
+                id: String(memory.id),
+                content,
+                vector,
+                tagsVector,
+                containerTag: String(memory.container_tag),
+                tags: memory.tags ? String(memory.tags) : undefined,
+                type: memory.type ? String(memory.type) : undefined,
+                createdAt: Number(memory.created_at),
+                updatedAt: Number(memory.updated_at),
+                metadata: memory.metadata ? String(memory.metadata) : undefined,
+                sessionId: memory.session_id ? String(memory.session_id) : undefined,
+                displayName: memory.display_name ? String(memory.display_name) : undefined,
+                userName: memory.user_name ? String(memory.user_name) : undefined,
+                userEmail: memory.user_email ? String(memory.user_email) : undefined,
+                projectPath: memory.project_path ? String(memory.project_path) : undefined,
+                projectName: memory.project_name ? String(memory.project_name) : undefined,
+                gitRepoUrl: memory.git_repo_url ? String(memory.git_repo_url) : undefined,
+              },
+              isPinned: Number(memory.is_pinned ?? 0) === 1,
+              deletedAt:
+                memory.deleted_at == null || memory.deleted_at === ""
+                  ? null
+                  : Number(memory.deleted_at),
+            });
+            onProcessed(String(memory.id));
+          }
+
+          heartbeat();
+          stagedDb = await tursoConnectionManager.getConnection(stagedPath);
+          await stagedDb.transaction("write", async (tx) => {
+            for (const item of stagedBatch) {
+              await tursoVectorSearch.insertVectorInTransaction(tx, item.record);
+              if (item.isPinned) {
+                await tx.execute({
+                  sql: `UPDATE memories SET is_pinned = 1 WHERE id = ?`,
+                  args: [item.record.id],
+                });
+              }
+              if (item.deletedAt != null) {
+                await tx.execute({
+                  sql: `UPDATE memories SET deleted_at = ? WHERE id = ?`,
+                  args: [item.deletedAt, item.record.id],
+                });
+              }
+            }
           });
-          onProcessed(String(memory.id));
+          heartbeat();
         }
 
-        heartbeat();
-        await stagedDb.transaction("write", async (tx) => {
-          for (const item of stagedBatch) {
-            await tursoVectorSearch.insertVectorInTransaction(tx, item.record);
-            if (item.isPinned) {
-              await tx.execute({
-                sql: `UPDATE memories SET is_pinned = 1 WHERE id = ?`,
-                args: [item.record.id],
-              });
-            }
-            if (item.deletedAt != null) {
-              await tx.execute({
-                sql: `UPDATE memories SET deleted_at = ? WHERE id = ?`,
-                args: [item.deletedAt, item.record.id],
-              });
-            }
-          }
-        });
-        heartbeat();
-      }
+        stagedDb = await tursoConnectionManager.getConnection(stagedPath);
+        const countRow = await stagedDb.get(`SELECT COUNT(*) AS count FROM memories`);
+        const stagedCount = Number(countRow?.count ?? 0);
+        if (stagedCount !== memories.length) {
+          throw new Error(
+            `Migration staged count mismatch for shard ${shard.id}: expected ${memories.length}, got ${stagedCount}`
+          );
+        }
 
-      const countRow = await stagedDb.get(`SELECT COUNT(*) AS count FROM memories`);
-      const stagedCount = Number(countRow?.count ?? 0);
-      if (stagedCount !== memories.length) {
-        throw new Error(
-          `Migration staged count mismatch for shard ${shard.id}: expected ${memories.length}, got ${stagedCount}`
+        await tursoConnectionManager.closeConnection(stagedPath);
+        heartbeat();
+        writeFileSync(
+          swapStatePath,
+          JSON.stringify({ dbPath: shard.dbPath, stagedPath, backupPath }),
+          "utf-8"
         );
-      }
+        await tursoConnectionManager.closeConnection(shard.dbPath);
+        heartbeat();
+        await withSqliteFileLockRetry(() => renameSqliteDatabase(shard.dbPath, backupPath));
+        try {
+          await withSqliteFileLockRetry(() => renameSqliteDatabase(stagedPath, shard.dbPath));
+        } catch (error) {
+          await withSqliteFileLockRetry(() => renameSqliteDatabase(backupPath, shard.dbPath));
+          throw error;
+        }
 
-      await tursoConnectionManager.closeConnection(stagedPath);
-      heartbeat();
-      writeFileSync(
-        swapStatePath,
-        JSON.stringify({ dbPath: shard.dbPath, stagedPath, backupPath }),
-        "utf-8"
-      );
-      await tursoConnectionManager.closeConnection(shard.dbPath);
-      heartbeat();
-      await withSqliteFileLockRetry(() => renameSqliteDatabase(shard.dbPath, backupPath));
-      try {
-        await withSqliteFileLockRetry(() => renameSqliteDatabase(stagedPath, shard.dbPath));
-      } catch (error) {
-        await withSqliteFileLockRetry(() => renameSqliteDatabase(backupPath, shard.dbPath));
-        throw error;
+        await tursoShardManager.setVectorCount(shard.id, stagedCount);
+        unlinkSync(swapStatePath);
+        log("Migration: safely replaced re-embedded shard", {
+          shardId: shard.id,
+          memories: stagedCount,
+          backupPath,
+        });
+        return stagedCount;
+      } finally {
+        releaseStagedLease();
       }
-
-      await tursoShardManager.setVectorCount(shard.id, stagedCount);
-      unlinkSync(swapStatePath);
-      log("Migration: safely replaced re-embedded shard", {
-        shardId: shard.id,
-        memories: stagedCount,
-        backupPath,
-      });
-      return stagedCount;
     } catch (error) {
       await tursoConnectionManager.closeConnection(stagedPath);
       if (isTursoLockOwnershipLostError(error)) {
