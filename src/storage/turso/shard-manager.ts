@@ -435,6 +435,34 @@ export class TursoShardManager {
     return row ? this.rowToShardInfo(row) : null;
   }
 
+  /** Custom labels keyed by container tag, for the tag picker. */
+  async getTagLabels(): Promise<Map<string, string>> {
+    const metadataDb = await this.ensureInitialized();
+    const rows = await metadataDb.all<{ container_tag: string; display_name: string }>(
+      `SELECT container_tag, display_name FROM tag_labels`
+    );
+    return new Map(rows.map((r) => [String(r.container_tag), String(r.display_name)]));
+  }
+
+  async setTagLabel(containerTag: string, displayName: string): Promise<void> {
+    const metadataDb = await this.ensureInitialized();
+    await metadataDb.run(
+      `
+      INSERT INTO tag_labels (container_tag, display_name, updated_at)
+      VALUES (?, ?, ?)
+      ON CONFLICT(container_tag) DO UPDATE SET
+        display_name = excluded.display_name,
+        updated_at = excluded.updated_at
+    `,
+      [containerTag, displayName, Date.now()]
+    );
+  }
+
+  async deleteTagLabel(containerTag: string): Promise<void> {
+    const metadataDb = await this.ensureInitialized();
+    await metadataDb.run(`DELETE FROM tag_labels WHERE container_tag = ?`, [containerTag]);
+  }
+
   async getShardByPath(dbPath: string): Promise<ShardInfo | null> {
     const metadataDb = await this.ensureInitialized();
     const fileName = basename(dbPath);

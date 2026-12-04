@@ -210,6 +210,20 @@ export function createMemoriesExplorer() {
     });
   }
 
+  async function renameTag(containerTag: string, label: string) {
+    const result = await fetchAPI("/api/v2/tags", {
+      method: "PUT",
+      body: JSON.stringify({ containerTag, displayName: label }),
+    });
+    await toastApiResult(result, {
+      successKey: "toast-update-success",
+      failKey: "toast-update-failed",
+      onSuccess: async () => {
+        await loadTags();
+      },
+    });
+  }
+
   function onSelect(id: string, selected: boolean) {
     setSelected(toggleInSet(selectedIds, id, selected));
   }
@@ -704,6 +718,7 @@ export function createMemoriesExplorer() {
     performSearch,
     clearSearch,
     onTagFilterChange,
+    renameTag,
     onSelect,
     selectAllCurrentPage,
     deselectAll,

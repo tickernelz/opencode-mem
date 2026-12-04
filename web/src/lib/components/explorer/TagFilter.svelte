@@ -2,6 +2,7 @@
   import Check from "@lucide/svelte/icons/check";
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
   import ListFilter from "@lucide/svelte/icons/list-filter";
+  import Pencil from "@lucide/svelte/icons/pencil";
   import Button from "$lib/components/ui/button.svelte";
   import { FIELD_INPUT, GAP, ICON_SM, ICON_XS } from "$lib/ui/styles";
   import { cn } from "$lib/utils";
@@ -15,6 +16,9 @@
     filterLabel?: string;
     clearLabel?: string;
     searchPlaceholder?: string;
+    renameLabel?: string;
+    saveLabel?: string;
+    onRename?: (tag: string, label: string) => void | Promise<void>;
     onChange: (value: string[]) => void;
   };
 
@@ -25,11 +29,16 @@
     filterLabel = "Filter",
     clearLabel = "Clear selection",
     searchPlaceholder = "Filter…",
+    renameLabel = "Rename tag",
+    saveLabel = "Save",
+    onRename,
     onChange,
   }: Props = $props();
 
   let open = $state(false);
   let query = $state("");
+  let renamingTag = $state<string | null>(null);
+  let draftLabel = $state("");
   let root: HTMLDivElement | undefined = $state();
 
   const selected = $derived(new Set(value));
@@ -53,6 +62,21 @@
     if (next.has(tag)) next.delete(tag);
     else next.add(tag);
     onChange([...next]);
+  }
+
+  function startRename(tag: TagOption) {
+    renamingTag = tag.tag;
+    draftLabel = tag.displayName || tag.tag;
+  }
+
+  async function commitRename() {
+    const tag = renamingTag;
+    if (!tag) return;
+    const label = draftLabel.trim();
+    renamingTag = null;
+    const current = tags.find((t) => t.tag === tag)?.displayName || "";
+    if (!label || label === current) return;
+    await onRename?.(tag, label);
   }
 
   $effect(() => {
@@ -150,31 +174,68 @@
 
           {#each visible as tag (tag.tag)}
             {@const on = selected.has(tag.tag)}
-            <button
-              type="button"
-              role="menuitemcheckbox"
-              aria-checked={on}
-              class={cn(
-                "flex w-full cursor-pointer items-center px-2 py-2 text-left text-sm hover:bg-surface-hover focus-visible:bg-surface-hover focus-visible:outline-none",
-                GAP
-              )}
-              onclick={() => toggle(tag.tag)}
-            >
-              <span
-                class={cn(
-                  "inline-flex size-4 shrink-0 items-center justify-center rounded-lg border shadow-xs",
-                  on
-                    ? "border-primary bg-primary text-primary-foreground"
-                    : "border-input bg-transparent"
-                )}
-                aria-hidden="true"
+            {#if renamingTag === tag.tag}
+              <form
+                class={cn("flex items-center px-2 py-1", GAP)}
+                onsubmit={(event) => {
+                  event.preventDefault();
+                  void commitRename();
+                }}
               >
-                {#if on}
-                  <Check class={ICON_XS} aria-hidden="true" />
+                <input
+                  bind:value={draftLabel}
+                  class={FIELD_INPUT}
+                  aria-label={renameLabel}
+                  maxlength={120}
+                  autofocus
+                  onkeydown={(event) => {
+                    if (event.key === "Escape") renamingTag = null;
+                  }}
+                />
+                <Button type="submit" variant="outline" size="sm">{saveLabel}</Button>
+              </form>
+            {:else}
+              <div class="flex items-center hover:bg-surface-hover">
+                <button
+                  type="button"
+                  role="menuitemcheckbox"
+                  aria-checked={on}
+                  class={cn(
+                    "flex min-w-0 flex-1 cursor-pointer items-center px-2 py-2 text-left text-sm focus-visible:bg-surface-hover focus-visible:outline-none",
+                    GAP
+                  )}
+                  onclick={() => toggle(tag.tag)}
+                >
+                  <span
+                    class={cn(
+                      "inline-flex size-4 shrink-0 items-center justify-center rounded-lg border shadow-xs",
+                      on
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-input bg-transparent"
+                    )}
+                    aria-hidden="true"
+                  >
+                    {#if on}
+                      <Check class={ICON_XS} aria-hidden="true" />
+                    {/if}
+                  </span>
+                  <span class="min-w-0 flex-1 truncate font-normal">
+                    {tag.displayName || tag.tag}
+                  </span>
+                </button>
+                {#if onRename}
+                  <button
+                    type="button"
+                    class="cursor-pointer px-2 py-2 text-muted-foreground hover:text-foreground focus-visible:outline-none"
+                    title={`${renameLabel}: ${tag.displayName || tag.tag}`}
+                    aria-label={`${renameLabel}: ${tag.displayName || tag.tag}`}
+                    onclick={() => startRename(tag)}
+                  >
+                    <Pencil class={ICON_XS} aria-hidden="true" />
+                  </button>
                 {/if}
-              </span>
-              <span class="min-w-0 flex-1 truncate font-normal">{tag.displayName || tag.tag}</span>
-            </button>
+              </div>
+            {/if}
           {:else}
             <p class="px-2 py-6 text-center text-sm text-muted-foreground">—</p>
           {/each}
