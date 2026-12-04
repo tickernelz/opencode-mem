@@ -12,6 +12,8 @@ export async function ensureTursoReady(): Promise<void> {
 
   initPromise = (async () => {
     try {
+      const { recoverInterruptedEncryptSwaps } = await import("./encryption-migrator.js");
+      await recoverInterruptedEncryptSwaps();
       await runLegacyTursoMigration();
       await runDatabaseEncryptionMigration();
       const { shardPathMigrationService } = await import("../shard-path-migration-service.js");

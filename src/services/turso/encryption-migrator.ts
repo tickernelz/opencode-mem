@@ -1,5 +1,12 @@
 import { connect } from "@tursodatabase/database";
-import { existsSync, readdirSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { CONFIG } from "../../config.js";
 import { log } from "../logger.js";
@@ -19,6 +26,7 @@ import { TursoDb, type SqlValue } from "./turso-db.js";
 import { tursoShardManager } from "./shard-manager.js";
 
 const ENCRYPT_MARKER = ".tursodb-encrypted-v1";
+const ENCRYPT_SWAP_SUFFIX = ".encrypt-swap.json";
 
 function asSqlValue(value: unknown): SqlValue {
   if (value == null) return null;
@@ -260,20 +268,99 @@ async function dumpAndReloadEncrypted(dbPath: string, heartbeat: () => void): Pr
     await stagedDb.close();
   }
 
-  // Pre-swap aborts preserve the plaintext original and may leave a staged temp file.
+  // Journal the swap so a crash between backup/remove/rename can be recovered
+  // on the next startup (same pattern as re-embed).
+  const swapStatePath = `${dbPath}${ENCRYPT_SWAP_SUFFIX}`;
   heartbeat();
-  await withSqliteFileLockRetry(() => {
-    copySqliteDatabase(dbPath, backupPath);
-    removeSqliteDatabase(dbPath);
-    renameSqliteDatabase(stagedPath, dbPath);
-  });
-  heartbeat();
+  writeFileSync(swapStatePath, JSON.stringify({ dbPath, stagedPath, backupPath }), "utf-8");
+  try {
+    await withSqliteFileLockRetry(() => {
+      copySqliteDatabase(dbPath, backupPath);
+      removeSqliteDatabase(dbPath);
+      renameSqliteDatabase(stagedPath, dbPath);
+    });
+    heartbeat();
 
-  // Verify encrypted open
-  const verify = await connect(dbPath, buildConnectOptions(encryption));
-  await verify.close();
+    // Verify encrypted open
+    const verify = await connect(dbPath, buildConnectOptions(encryption));
+    await verify.close();
+    unlinkSync(swapStatePath);
+  } catch (error) {
+    if (existsSync(dbPath) && existsSync(swapStatePath)) {
+      unlinkSync(swapStatePath);
+    }
+    if (existsSync(stagedPath) && existsSync(dbPath)) {
+      await withSqliteFileLockRetry(() => removeSqliteDatabase(stagedPath));
+    }
+    throw error;
+  }
 
   log("Encrypted database at rest", { dbPath, backupPath });
+}
+
+/** Recover DB files left mid-swap by a crashed encryption migration. */
+export async function recoverInterruptedEncryptSwaps(): Promise<void> {
+  if (!existsSync(CONFIG.storagePath)) {
+    mkdirSync(CONFIG.storagePath, { recursive: true });
+  }
+
+  const dirs = [
+    CONFIG.storagePath,
+    join(CONFIG.storagePath, "users"),
+    join(CONFIG.storagePath, "projects"),
+  ];
+  for (const dir of dirs) {
+    if (!existsSync(dir)) continue;
+    for (const file of readdirSync(dir)) {
+      if (!file.endsWith(ENCRYPT_SWAP_SUFFIX)) continue;
+      const statePath = join(dir, file);
+      const expectedDbPath = statePath.slice(0, -ENCRYPT_SWAP_SUFFIX.length);
+      try {
+        const state = JSON.parse(readFileSync(statePath, "utf-8")) as {
+          dbPath?: string;
+          stagedPath?: string;
+          backupPath?: string;
+        };
+        const stagedPath = state.stagedPath;
+        const backupPath = state.backupPath;
+        const valid =
+          state.dbPath === expectedDbPath &&
+          typeof stagedPath === "string" &&
+          stagedPath.startsWith(`${expectedDbPath}.encrypt-`) &&
+          stagedPath.endsWith(".tmp") &&
+          typeof backupPath === "string" &&
+          backupPath.startsWith(`${expectedDbPath}.pre-encrypt-`) &&
+          backupPath.endsWith(".bak");
+        if (!valid) {
+          throw new Error("invalid encrypt swap state paths");
+        }
+
+        if (existsSync(expectedDbPath)) {
+          if (existsSync(stagedPath)) {
+            await withSqliteFileLockRetry(() => removeSqliteDatabase(stagedPath));
+          }
+        } else if (existsSync(stagedPath)) {
+          await withSqliteFileLockRetry(() => {
+            if (existsSync(expectedDbPath)) removeSqliteDatabase(expectedDbPath);
+            renameSqliteDatabase(stagedPath, expectedDbPath);
+          });
+        } else if (existsSync(backupPath)) {
+          await withSqliteFileLockRetry(() => {
+            if (existsSync(expectedDbPath)) removeSqliteDatabase(expectedDbPath);
+            renameSqliteDatabase(backupPath, expectedDbPath);
+          });
+        } else {
+          throw new Error("neither staged replacement nor source backup exists");
+        }
+        unlinkSync(statePath);
+        log("Recovered interrupted encryption shard swap", { dbPath: expectedDbPath });
+      } catch (error) {
+        throw new Error(`Failed to recover encrypt swap ${statePath}: ${String(error)}`, {
+          cause: error,
+        });
+      }
+    }
+  }
 }
 
 /**
