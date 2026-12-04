@@ -663,7 +663,7 @@ const CONFIG_TEMPLATE = `{
   // "updateOnCaptureSimilarityThreshold": 0.75,
   // "updateOnCaptureMaxCandidates": 5,
   
-  // Provider type: "api-route" | "atlas-cloud" | "cheaper-inference" | "openai-chat" | "openai-responses" | "anthropic" | "minimax" | "orcarouter" | "runcrate" | "cloudgpu" | "standardcompute" | "martllm" | "aigrow" | "teamorouter" | "onomeo" | "llmtr" | "worldrouter"
+  // Provider type: "api-route" | "atlas-cloud" | "cheaper-inference" | "openai-chat" | "openai-responses" | "anthropic" | "minimax" | "orcarouter" | "runcrate" | "cloudgpu" | "standardcompute" | "martllm" | "aigrow" | "teamorouter" | "onomeo" | "llmtr" | "morse" | "worldrouter" | "worldrouter"
   // Note: "openai-chat" is a generic OpenAI API-compatible mode.
   // Any service that follows the OpenAI Chat Completions API can use it via custom "memoryApiUrl".
   "memoryProvider": "openai-chat",
@@ -843,6 +843,17 @@ const CONFIG_TEMPLATE = `{
   //   // conversation context are sent to llmtr.com.
   //   // "memoryModel": "qwen/qwen3.8-flash"
 
+  // Morse (OpenAI-compatible Chat Completions preset, with session support):
+  //   "memoryProvider": "morse"
+  //   "memoryApiKey": "env://MORSE_API_KEY"
+  //   // memoryApiUrl and memoryModel are optional; they default to
+  //   // https://inference.trymorse.ai/v1 and "deepseek/deepseek-v4.1-flash".
+  //   // Create a key at https://console.trymorse.ai (model list:
+  //   // GET https://inference.trymorse.ai/v1/models).
+  //   // When selected, auto-capture/profile prompts, responses, and relevant
+  //   // conversation context are sent to inference.trymorse.ai.
+  //   // "memoryModel": "deepseek/deepseek-v4.1-flash"
+
   // WorldRouter (OpenAI-compatible Chat Completions preset, with session support):
   //   "memoryProvider": "worldrouter"
   //   "memoryApiKey": "env://WORLDROUTER_API_KEY"
@@ -890,7 +901,7 @@ const CONFIG_TEMPLATE = `{
   // Set to false and add "memoryTemperature": false in config when using such models
   "memoryTemperature": 0.3,
 
-  // Force tool calls on openai-chat / orcarouter / atlas-cloud / cheaper-inference / api-route / runcrate / cloudgpu / standardcompute / martllm / aigrow / teamorouter / onomeo / llmtr / worldrouter (tool_choice: "required"). Default true.
+  // Force tool calls on openai-chat / orcarouter / atlas-cloud / cheaper-inference / api-route / runcrate / cloudgpu / standardcompute / martllm / aigrow / teamorouter / onomeo / llmtr / morse / worldrouter (tool_choice: "required"). Default true.
   // Some thinking/reasoning models reject forced tool choice — set false to fall back to "auto":
   // "forceToolChoice": false,
 

@@ -428,6 +428,30 @@ describe("AI provider config", () => {
     ).toThrow("missing memoryApiKey");
   });
 
+  it("builds morse config from only an API key, defaulting model and endpoint", () => {
+    const providerConfig = buildMemoryProviderConfig({
+      memoryProvider: "morse",
+      memoryApiKey: "morse-test-key",
+    });
+
+    expect(providerConfig).toEqual({
+      model: "",
+      apiUrl: "",
+      apiKey: "morse-test-key",
+      forceToolChoice: undefined,
+      maxIterations: undefined,
+      iterationTimeout: undefined,
+    });
+  });
+
+  it("still requires an API key for the morse provider", () => {
+    expect(() =>
+      buildMemoryProviderConfig({
+        memoryProvider: "morse",
+      })
+    ).toThrow("missing memoryApiKey");
+  });
+
   it("builds worldrouter config from only an API key, defaulting model and endpoint", () => {
     const providerConfig = buildMemoryProviderConfig({
       memoryProvider: "worldrouter",
