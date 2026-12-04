@@ -12,6 +12,7 @@ import { CONFIG } from "../config.js";
 import { resolveNodeHttpIdleTimeoutMs } from "../shared/request-timeouts.js";
 import {
   handleListTags,
+  handleSetTagLabel,
   handleListMemories,
   handleAddMemory,
   handleDeleteMemory,
@@ -526,6 +527,15 @@ export class WebServer {
 
       if (path === "/api/v2/tags" && method === "GET") {
         const result = await handleListTags();
+        return this.jsonResponse(result);
+      }
+
+      if (path === "/api/v2/tags" && method === "PUT") {
+        const body = (await req.json()) as any;
+        const result = await handleSetTagLabel(
+          String(body?.containerTag || ""),
+          String(body?.displayName || "")
+        );
         return this.jsonResponse(result);
       }
 

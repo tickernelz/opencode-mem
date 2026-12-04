@@ -322,6 +322,9 @@
               filterLabel={i18n.t("btn-filter")}
               clearLabel={i18n.t("btn-filter-clear")}
               searchPlaceholder={i18n.t("placeholder-filter")}
+              renameLabel={i18n.t("btn-rename-tag")}
+              saveLabel={i18n.t("btn-save-tag-label")}
+              onRename={explorer.renameTag}
               onChange={explorer.onTagFilterChange}
             />
 

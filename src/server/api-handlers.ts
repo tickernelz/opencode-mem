@@ -180,13 +180,63 @@ export async function handleListTags(): Promise<
     //
     // Return both scopes: the unfiltered explorer list and /api/v2/stats total
     // already include user + project memories, so the tag dropdown must too.
-    const [project, user] = await Promise.all([
+    const [project, user, labels] = await Promise.all([
       collectDistinctTags("project", "_project_"),
       collectDistinctTags("user", "_user_"),
+      tursoShardManager.getTagLabels(),
     ]);
-    return { success: true, data: { project, user } };
+    // Labels live beside the memories so a rename survives later captures,
+    // which would otherwise reintroduce the capture-time display_name.
+    const withLabels = (tags: TagInfo[]): TagInfo[] =>
+      tags.map((tag) => {
+        const label = labels.get(tag.tag);
+        return label ? { ...tag, displayName: label } : tag;
+      });
+    return { success: true, data: { project: withLabels(project), user: withLabels(user) } };
   } catch (error) {
     log("handleListTags: error", { error: String(error) });
+    return { success: false, error: String(error) };
+  }
+}
+
+/** Container tag shape: `{prefix}_{project|user}_{16 hex}`. */
+const TAG_SHAPE_RE = /^[A-Za-z0-9_-]+_(?:project|user)_[a-f0-9]{16}$/;
+const MAX_TAG_LABEL_LENGTH = 120;
+
+/**
+ * Give a tag a human label. The label is stored once per tag instead of being
+ * rewritten onto every memory row, so later captures cannot resurrect the
+ * capture-time display_name.
+ */
+export async function handleSetTagLabel(
+  containerTag: string,
+  displayName: string
+): Promise<ApiResponse<{ tag: string; displayName: string }>> {
+  try {
+    await ensureTursoReady();
+    const tag = String(containerTag || "").trim();
+    if (!TAG_SHAPE_RE.test(tag)) {
+      return { success: false, error: "Invalid container tag" };
+    }
+    // Control characters would break the picker and the prompt-context tags.
+    const label = Array.from(String(displayName || ""))
+      .filter((char) => {
+        const code = char.codePointAt(0) ?? 0;
+        return code >= 0x20 && code !== 0x7f;
+      })
+      .join("")
+      .trim();
+    if (!label) {
+      return { success: false, error: "Label is required" };
+    }
+    if (label.length > MAX_TAG_LABEL_LENGTH) {
+      return { success: false, error: `Label must be at most ${MAX_TAG_LABEL_LENGTH} characters` };
+    }
+
+    await tursoShardManager.setTagLabel(tag, label);
+    return { success: true, data: { tag, displayName: label } };
+  } catch (error) {
+    log("handleSetTagLabel: error", { error: String(error) });
     return { success: false, error: String(error) };
   }
 }

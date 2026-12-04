@@ -185,6 +185,21 @@ export const METADATA_DB_MIGRATIONS: SchemaMigration[] = [
       },
     ],
   },
+  {
+    version: 2,
+    description: "Custom tag labels for the tag picker",
+    statements: [
+      {
+        sql: `
+          CREATE TABLE IF NOT EXISTS tag_labels (
+            container_tag TEXT PRIMARY KEY,
+            display_name TEXT NOT NULL,
+            updated_at INTEGER NOT NULL
+          )
+        `,
+      },
+    ],
+  },
 ];
 
 export const USER_PROMPTS_MIGRATIONS: SchemaMigration[] = [
