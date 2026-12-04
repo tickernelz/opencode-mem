@@ -1,6 +1,11 @@
 import { join, basename, resolve, relative } from "node:path";
 import { existsSync, unlinkSync } from "node:fs";
 import { CONFIG } from "../../config.js";
+import {
+  computeEmbeddingConfigFingerprint,
+  EMBEDDING_CONFIG_FINGERPRINT_KEY,
+  resolveStoredEmbeddingFingerprint,
+} from "../../embedding/embedding.js";
 import { assertSafeScopeHash } from "../../memory/memory-scope.js";
 import { tursoConnectionManager } from "./connection-manager.js";
 import { log } from "../../shared/logger.js";
@@ -262,6 +267,11 @@ export class TursoShardManager {
 
     await this.ensureShardSchema(db, dims);
 
+    const fingerprint = computeEmbeddingConfigFingerprint({
+      model: embeddingModel,
+      dimensions: dims,
+    });
+
     await db.batch([
       {
         sql: `
@@ -276,6 +286,13 @@ export class TursoShardManager {
           VALUES ('embedding_model', ?)
         `,
         args: [embeddingModel],
+      },
+      {
+        sql: `
+          INSERT OR REPLACE INTO shard_metadata (key, value)
+          VALUES (?, ?)
+        `,
+        args: [EMBEDDING_CONFIG_FINGERPRINT_KEY, fingerprint],
       },
     ]);
   }
@@ -301,9 +318,15 @@ export class TursoShardManager {
     };
   }
 
-  private async hasMatchingEmbeddingDimensions(db: TursoDb, shard: ShardInfo): Promise<boolean> {
-    const row = await db.get(`SELECT value FROM shard_metadata WHERE key = 'embedding_dimensions'`);
-    if (!row?.value) {
+  private async hasMatchingEmbeddingConfig(db: TursoDb, shard: ShardInfo): Promise<boolean> {
+    const rows = await db.all(
+      `SELECT key, value FROM shard_metadata
+       WHERE key IN ('embedding_dimensions', 'embedding_model', ?)`,
+      [EMBEDDING_CONFIG_FINGERPRINT_KEY]
+    );
+    const metadata = Object.fromEntries(rows.map((row) => [String(row.key), row.value]));
+    const dimsRaw = metadata.embedding_dimensions;
+    if (dimsRaw == null || dimsRaw === "") {
       log("Shard missing embedding_dimensions metadata", {
         dbPath: shard.dbPath,
         shardId: shard.id,
@@ -311,13 +334,33 @@ export class TursoShardManager {
       return false;
     }
 
-    const storedDimensions = Number(row.value);
-    if (storedDimensions !== getValidatedEmbeddingDimensions()) {
+    const storedDimensions = Number(dimsRaw);
+    const configDimensions = getValidatedEmbeddingDimensions();
+    if (storedDimensions !== configDimensions) {
       log("Shard embedding dimensions mismatch", {
         dbPath: shard.dbPath,
         shardId: shard.id,
         storedDimensions,
         configDimensions: CONFIG.embeddingDimensions,
+      });
+      return false;
+    }
+
+    const storedModel = String(metadata.embedding_model || CONFIG.embeddingModel);
+    const storedFingerprint = resolveStoredEmbeddingFingerprint(
+      metadata[EMBEDDING_CONFIG_FINGERPRINT_KEY] != null
+        ? String(metadata[EMBEDDING_CONFIG_FINGERPRINT_KEY])
+        : undefined,
+      storedModel,
+      storedDimensions
+    );
+    const currentFingerprint = computeEmbeddingConfigFingerprint();
+    if (storedFingerprint !== currentFingerprint) {
+      log("Shard embedding config fingerprint mismatch", {
+        dbPath: shard.dbPath,
+        shardId: shard.id,
+        storedModel,
+        storedDimensions,
       });
       return false;
     }
@@ -358,7 +401,7 @@ export class TursoShardManager {
         return false;
       }
 
-      if (!(await this.hasMatchingEmbeddingDimensions(db, shard))) {
+      if (!(await this.hasMatchingEmbeddingConfig(db, shard))) {
         return false;
       }
 

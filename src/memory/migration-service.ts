@@ -11,7 +11,12 @@ import { tursoShardManager } from "../storage/turso/shard-manager.js";
 import { tursoConnectionManager } from "../storage/turso/connection-manager.js";
 import { tursoVectorSearch } from "../storage/turso/vector-search.js";
 import { ensureTursoReady } from "../storage/turso/ready.js";
-import { embeddingService } from "../embedding/embedding.js";
+import {
+  computeEmbeddingConfigFingerprint,
+  EMBEDDING_CONFIG_FINGERPRINT_KEY,
+  embeddingService,
+  resolveStoredEmbeddingFingerprint,
+} from "../embedding/embedding.js";
 import { CONFIG } from "../config.js";
 import { log } from "../shared/logger.js";
 import { formatTagsForEmbedding } from "../storage/turso/vector-utils.js";
@@ -90,17 +95,26 @@ export async function recoverInterruptedReembedSwaps(): Promise<void> {
   }
 }
 
+export type EmbeddingMismatchReason = "dimensions" | "embedding_config";
+
 export interface DimensionMismatch {
   needsMigration: boolean;
   configDimensions: number;
   configModel: string;
+  configFingerprint: string;
   shardMismatches: Array<{
     shardId: number;
     dbPath: string;
     storedDimensions: number;
     storedModel: string;
+    storedFingerprint: string;
+    reason: EmbeddingMismatchReason;
     vectorCount: number;
   }>;
+}
+
+export interface MigrateToNewModelOptions {
+  force?: boolean;
 }
 
 export interface MigrationProgress {
@@ -125,36 +139,28 @@ export class MigrationService {
 
   async detectDimensionMismatch(): Promise<DimensionMismatch> {
     await ensureTursoReady();
-    const userShards = await tursoShardManager.getAllShards("user", "");
-    const projectShards = await tursoShardManager.getAllShards("project", "");
-    const allShards = [...userShards, ...projectShards];
-
+    const allShards = await this.listAllShards();
+    const configFingerprint = computeEmbeddingConfigFingerprint();
     const mismatches: DimensionMismatch["shardMismatches"] = [];
 
     for (const shard of allShards) {
       try {
-        const db = await tursoConnectionManager.getConnection(shard.dbPath);
-        const metadataResult = await db.all(
-          `
-          SELECT key, value FROM shard_metadata
-          WHERE key IN ('embedding_dimensions', 'embedding_model')
-        `
-        );
+        const entry = await this.readShardEmbeddingState(shard);
+        if (!entry) continue;
 
-        const metadata = Object.fromEntries(metadataResult.map((row) => [row.key, row.value]));
-        const storedDimensions = parseInt(String(metadata.embedding_dimensions || "0"));
-        const storedModel = String(metadata.embedding_model || "unknown");
+        const dimsMismatch = entry.storedDimensions !== CONFIG.embeddingDimensions;
+        const fingerprintMismatch = entry.storedFingerprint !== configFingerprint;
+        if (!dimsMismatch && !fingerprintMismatch) continue;
 
-        if (storedDimensions !== CONFIG.embeddingDimensions) {
-          const vectorCount = await tursoVectorSearch.countAllVectors(db);
-          mismatches.push({
-            shardId: shard.id,
-            dbPath: shard.dbPath,
-            storedDimensions,
-            storedModel,
-            vectorCount,
-          });
-        }
+        mismatches.push({
+          shardId: shard.id,
+          dbPath: shard.dbPath,
+          storedDimensions: entry.storedDimensions,
+          storedModel: entry.storedModel,
+          storedFingerprint: entry.storedFingerprint,
+          reason: dimsMismatch ? "dimensions" : "embedding_config",
+          vectorCount: entry.vectorCount,
+        });
       } catch (error) {
         log("Migration: error checking shard", {
           shardId: shard.id,
@@ -167,13 +173,15 @@ export class MigrationService {
       needsMigration: mismatches.length > 0,
       configDimensions: CONFIG.embeddingDimensions,
       configModel: CONFIG.embeddingModel,
+      configFingerprint,
       shardMismatches: mismatches,
     };
   }
 
   async migrateToNewModel(
     strategy: "fresh-start" | "re-embed",
-    progressCallback?: (progress: MigrationProgress) => void
+    progressCallback?: (progress: MigrationProgress) => void,
+    options?: MigrateToNewModelOptions
   ): Promise<MigrationResult> {
     if (this.isRunning) {
       throw new Error("Migration already running");
@@ -187,8 +195,13 @@ export class MigrationService {
     try {
       releaseOperationLock = acquireTursoOperationLock(`dimension-${strategy}`);
       const heartbeat = releaseOperationLock.heartbeat;
-      const mismatch = await this.detectDimensionMismatch();
+      let mismatch = await this.detectDimensionMismatch();
       heartbeat();
+
+      if (!mismatch.needsMigration && options?.force) {
+        mismatch = await this.collectAllShardsForMigration();
+        heartbeat();
+      }
 
       if (!mismatch.needsMigration) {
         return {
@@ -220,6 +233,77 @@ export class MigrationService {
       this.isRunning = false;
       this.progressCallback = undefined;
     }
+  }
+
+  private async listAllShards(): Promise<ShardInfo[]> {
+    const userShards = await tursoShardManager.getAllShards("user", "");
+    const projectShards = await tursoShardManager.getAllShards("project", "");
+    return [...userShards, ...projectShards];
+  }
+
+  private async readShardEmbeddingState(shard: ShardInfo): Promise<{
+    storedDimensions: number;
+    storedModel: string;
+    storedFingerprint: string;
+    vectorCount: number;
+  } | null> {
+    const db = await tursoConnectionManager.getConnection(shard.dbPath);
+    const metadataResult = await db.all(
+      `
+          SELECT key, value FROM shard_metadata
+          WHERE key IN ('embedding_dimensions', 'embedding_model', ?)
+        `,
+      [EMBEDDING_CONFIG_FINGERPRINT_KEY]
+    );
+
+    const metadata = Object.fromEntries(metadataResult.map((row) => [String(row.key), row.value]));
+    const storedDimensions = parseInt(String(metadata.embedding_dimensions || "0"));
+    const storedModel = String(metadata.embedding_model || "unknown");
+    const storedFingerprint = resolveStoredEmbeddingFingerprint(
+      metadata[EMBEDDING_CONFIG_FINGERPRINT_KEY] != null
+        ? String(metadata[EMBEDDING_CONFIG_FINGERPRINT_KEY])
+        : undefined,
+      storedModel,
+      storedDimensions
+    );
+    const vectorCount = await tursoVectorSearch.countAllVectors(db);
+    return { storedDimensions, storedModel, storedFingerprint, vectorCount };
+  }
+
+  /** Force path: treat every readable shard as needing migration. */
+  private async collectAllShardsForMigration(): Promise<DimensionMismatch> {
+    const configFingerprint = computeEmbeddingConfigFingerprint();
+    const mismatches: DimensionMismatch["shardMismatches"] = [];
+
+    for (const shard of await this.listAllShards()) {
+      try {
+        const entry = await this.readShardEmbeddingState(shard);
+        if (!entry) continue;
+        const dimsMismatch = entry.storedDimensions !== CONFIG.embeddingDimensions;
+        mismatches.push({
+          shardId: shard.id,
+          dbPath: shard.dbPath,
+          storedDimensions: entry.storedDimensions,
+          storedModel: entry.storedModel,
+          storedFingerprint: entry.storedFingerprint,
+          reason: dimsMismatch ? "dimensions" : "embedding_config",
+          vectorCount: entry.vectorCount,
+        });
+      } catch (error) {
+        log("Migration: error collecting shard for force migrate", {
+          shardId: shard.id,
+          error: String(error),
+        });
+      }
+    }
+
+    return {
+      needsMigration: mismatches.length > 0,
+      configDimensions: CONFIG.embeddingDimensions,
+      configModel: CONFIG.embeddingModel,
+      configFingerprint,
+      shardMismatches: mismatches,
+    };
   }
 
   private async freshStartMigration(

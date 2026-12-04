@@ -1146,6 +1146,7 @@ export async function handleDetectMigration(): Promise<
     needsMigration: boolean;
     configDimensions: number;
     configModel: string;
+    configFingerprint: string;
     shardMismatches: any[];
   }>
 > {
@@ -1159,7 +1160,10 @@ export async function handleDetectMigration(): Promise<
   }
 }
 
-export async function handleRunMigration(strategy: "fresh-start" | "re-embed"): Promise<
+export async function handleRunMigration(
+  strategy: "fresh-start" | "re-embed",
+  options?: { force?: boolean }
+): Promise<
   ApiResponse<{
     success: boolean;
     strategy: string;
@@ -1171,7 +1175,7 @@ export async function handleRunMigration(strategy: "fresh-start" | "re-embed"): 
 > {
   try {
     const { migrationService } = await import("../memory/migration-service.js");
-    const result = await migrationService.migrateToNewModel(strategy);
+    const result = await migrationService.migrateToNewModel(strategy, undefined, options);
     return { success: result.success, data: result };
   } catch (error) {
     log("handleRunMigration: error", { error: String(error) });
