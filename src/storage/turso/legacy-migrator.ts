@@ -340,6 +340,8 @@ async function migrateMemoryShard(
   const rows = await db.all(`SELECT * FROM memories`);
   const records: MemoryRecord[] = [];
   const pinnedIds: string[] = [];
+  /** Soft-deleted rows — insert then restore deleted_at (same pattern as re-embed). */
+  const deletedAtById = new Map<string, number>();
   const skippedIds: string[] = [];
 
   for (const row of rows) {
@@ -352,6 +354,12 @@ async function migrateMemoryShard(
     records.push(record);
     if (Number(row.is_pinned) === 1) {
       pinnedIds.push(record.id);
+    }
+    if (row.deleted_at != null && row.deleted_at !== "") {
+      const deletedAt = Number(row.deleted_at);
+      if (Number.isFinite(deletedAt)) {
+        deletedAtById.set(record.id, deletedAt);
+      }
     }
   }
 
@@ -425,6 +433,12 @@ async function migrateMemoryShard(
       await tx.execute({
         sql: `UPDATE memories SET is_pinned = 1 WHERE id = ?`,
         args: [memoryId],
+      });
+    }
+    for (const [memoryId, deletedAt] of deletedAtById) {
+      await tx.execute({
+        sql: `UPDATE memories SET deleted_at = ? WHERE id = ?`,
+        args: [deletedAt, memoryId],
       });
     }
   });

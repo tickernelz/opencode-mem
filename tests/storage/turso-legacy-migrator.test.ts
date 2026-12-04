@@ -106,6 +106,100 @@ describe("turso legacy migrator", () => {
     expect(registered[0]?.vectorCount).toBe(1);
   });
 
+  migrationTest("preserves soft-deleted trash (deleted_at) across legacy→Turso", async () => {
+    baseDir = mkdtempSync(join(tmpdir(), "turso-migrate-trash-"));
+    const projectsDir = join(baseDir, "projects");
+    mkdirSync(projectsDir, { recursive: true });
+
+    const scopeHash = "b2c3d4e5f6789012";
+    const dbPath = join(projectsDir, `project_${scopeHash}_shard_0.db`);
+    const db = new Database(dbPath);
+    db.exec(`CREATE TABLE memories (
+          id TEXT PRIMARY KEY,
+          content TEXT NOT NULL,
+          vector BLOB NOT NULL,
+          tags_vector BLOB,
+          container_tag TEXT NOT NULL,
+          tags TEXT,
+          type TEXT,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL,
+          metadata TEXT,
+          session_id TEXT,
+          display_name TEXT,
+          user_name TEXT,
+          user_email TEXT,
+          project_path TEXT,
+          project_name TEXT,
+          git_repo_url TEXT,
+          is_pinned INTEGER DEFAULT 0,
+          deleted_at INTEGER
+        )`);
+    const insert = db.prepare(
+      `INSERT INTO memories (id, content, vector, container_tag, created_at, updated_at, session_id, is_pinned, deleted_at)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    );
+    const active = new Float32Array(4);
+    active[0] = 1;
+    const trashed = new Float32Array(4);
+    trashed[1] = 1;
+    const deletedAt = 1_700_000_000_000;
+    insert.run(
+      "mem_active",
+      "still active",
+      new Uint8Array(active.buffer),
+      `opencode_project_${scopeHash}`,
+      100,
+      100,
+      "ses_keep",
+      0,
+      null
+    );
+    insert.run(
+      "mem_trash",
+      "in the bin",
+      new Uint8Array(trashed.buffer),
+      `opencode_project_${scopeHash}`,
+      200,
+      200,
+      "ses_trash",
+      1,
+      deletedAt
+    );
+    insert.finalize();
+    db.close();
+
+    const { CONFIG } = await import("../../src/config.js");
+    CONFIG.storagePath = baseDir;
+    CONFIG.embeddingDimensions = 4;
+    CONFIG.databaseEncryptionEnabled = false;
+    CONFIG.databaseEncryptionKey = undefined;
+
+    const { runLegacyTursoMigration } = await import("../../src/storage/turso/legacy-migrator.js");
+    await runLegacyTursoMigration();
+
+    const { tursoConnectionManager } =
+      await import("../../src/storage/turso/connection-manager.js");
+    const migrated = await tursoConnectionManager.getConnection(dbPath);
+    const rows = await migrated.all(
+      `SELECT id, session_id, is_pinned, deleted_at FROM memories ORDER BY id`
+    );
+    expect(rows).toHaveLength(2);
+
+    const activeRow = rows.find((row) => String(row.id) === "mem_active");
+    const trashRow = rows.find((row) => String(row.id) === "mem_trash");
+    expect(activeRow?.deleted_at == null).toBe(true);
+    expect(String(activeRow?.session_id)).toBe("ses_keep");
+    expect(Number(trashRow?.deleted_at)).toBe(deletedAt);
+    expect(Number(trashRow?.is_pinned)).toBe(1);
+    expect(String(trashRow?.session_id)).toBe("ses_trash");
+
+    const activeCount = await migrated.get(
+      `SELECT COUNT(*) AS count FROM memories WHERE deleted_at IS NULL`
+    );
+    expect(Number(activeCount?.count)).toBe(1);
+  });
+
   for (const change of ["insert", "delete"] as const) {
     migrationTest(`keeps migration complete after a normal ${change}`, async () => {
       baseDir = mkdtempSync(join(tmpdir(), "turso-migrate-completed-"));
