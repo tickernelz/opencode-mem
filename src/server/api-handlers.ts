@@ -1769,6 +1769,28 @@ function modelProviderStatus(): ModelProviderStatus {
   };
 }
 
+/** Keep the first entry per model id so keyed UI lists cannot crash (#535). */
+export function dedupeProviderModelsById(
+  models: Array<{ id: string; name: string }>
+): Array<{ id: string; name: string }> {
+  const seen = new Map<string, { id: string; name: string }>();
+  for (const model of models) {
+    const id = String(model.id ?? "").trim();
+    if (!id || seen.has(id)) continue;
+    seen.set(id, { id, name: String(model.name ?? id) });
+  }
+  return [...seen.values()];
+}
+
+export function normalizeProviderDirectory(
+  providers: ProviderDirectoryEntry[]
+): ProviderDirectoryEntry[] {
+  return providers.map((provider) => ({
+    ...provider,
+    models: dedupeProviderModelsById(provider.models ?? []),
+  }));
+}
+
 export async function handleGetModelProvider(
   loadDirectory?: () => Promise<ProviderDirectoryEntry[]>
 ): Promise<ApiResponse<ModelProviderCatalog>> {
@@ -1786,6 +1808,7 @@ export async function handleGetModelProvider(
     if (catalog.length === 0 && loadDirectory) {
       catalog = await loadDirectory();
     }
+    catalog = normalizeProviderDirectory(catalog);
     if (catalog.length === 0) {
       return {
         success: true,

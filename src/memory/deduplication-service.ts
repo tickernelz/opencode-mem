@@ -26,6 +26,101 @@ interface DeduplicationResult {
   nearDuplicateGroups: DuplicateGroup[];
 }
 
+type PreparedMemory = {
+  id: string;
+  content: string;
+  containerTag: string;
+  createdAt: number;
+  vector: Float32Array;
+};
+
+/** Yield periodically so a long O(n²) scan cannot starve the event loop. */
+const COMPARISON_YIELD_EVERY = 250;
+
+function yieldEventLoop(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve));
+}
+
+/**
+ * Prepare unique post-exact-dedupe memories once: parse each vector a single
+ * time and group by container tag so near-dup scanning never re-parses JSON.
+ */
+export function prepareMemoriesForNearDuplicateScan(
+  memories: ReadonlyArray<Record<string, unknown> & { vector_json?: unknown }>
+): Map<string, PreparedMemory[]> {
+  const byTag = new Map<string, PreparedMemory[]>();
+  for (const memory of memories) {
+    const vector = parseExtractedVector(memory.vector_json);
+    if (!vector) continue;
+    const containerTag = String(memory.container_tag ?? "");
+    const entry: PreparedMemory = {
+      id: String(memory.id ?? ""),
+      content: String(memory.content ?? ""),
+      containerTag,
+      createdAt: Number(memory.created_at ?? 0),
+      vector,
+    };
+    const list = byTag.get(containerTag);
+    if (list) list.push(entry);
+    else byTag.set(containerTag, [entry]);
+  }
+  return byTag;
+}
+
+export async function findNearDuplicateGroups(
+  byTag: Map<string, PreparedMemory[]>,
+  threshold: number,
+  options?: { yieldEvery?: number }
+): Promise<DuplicateGroup[]> {
+  const yieldEvery = options?.yieldEvery ?? COMPARISON_YIELD_EVERY;
+  const nearDuplicateGroups: DuplicateGroup[] = [];
+  let comparisons = 0;
+
+  for (const entries of byTag.values()) {
+    const processedIds = new Set<string>();
+
+    for (let i = 0; i < entries.length; i++) {
+      const mem1 = entries[i]!;
+      if (processedIds.has(mem1.id)) continue;
+
+      const similarGroup: DuplicateGroup = {
+        representative: {
+          id: mem1.id,
+          content: mem1.content,
+          containerTag: mem1.containerTag,
+          createdAt: mem1.createdAt,
+        },
+        duplicates: [],
+      };
+
+      for (let j = i + 1; j < entries.length; j++) {
+        const mem2 = entries[j]!;
+        if (processedIds.has(mem2.id)) continue;
+
+        const similarity = cosineSimilarity(mem1.vector, mem2.vector);
+        if (++comparisons % yieldEvery === 0) {
+          await yieldEventLoop();
+        }
+
+        if (similarity >= threshold && similarity < 1.0) {
+          similarGroup.duplicates.push({
+            id: mem2.id,
+            content: mem2.content,
+            similarity,
+          });
+          processedIds.add(mem2.id);
+        }
+      }
+
+      if (similarGroup.duplicates.length > 0) {
+        nearDuplicateGroups.push(similarGroup);
+      }
+    }
+  }
+
+  return nearDuplicateGroups;
+}
+
 export class DeduplicationService {
   private isRunning: boolean = false;
 
@@ -85,45 +180,12 @@ export class DeduplicationService {
         }
 
         const uniqueMemories = Array.from(contentMap.values()).map((arr) => arr[0]!);
-        const processedIds = new Set<string>();
-
-        for (let i = 0; i < uniqueMemories.length; i++) {
-          const mem1 = uniqueMemories[i]!;
-          const vector1 = parseExtractedVector(mem1.vector_json);
-          if (!vector1 || processedIds.has(String(mem1.id))) continue;
-
-          const similarGroup: DuplicateGroup = {
-            representative: {
-              id: String(mem1.id),
-              content: String(mem1.content),
-              containerTag: String(mem1.container_tag),
-              createdAt: Number(mem1.created_at),
-            },
-            duplicates: [],
-          };
-
-          for (let j = i + 1; j < uniqueMemories.length; j++) {
-            const mem2 = uniqueMemories[j]!;
-            const vector2 = parseExtractedVector(mem2.vector_json);
-            if (!vector2 || processedIds.has(String(mem2.id))) continue;
-            if (mem1.container_tag !== mem2.container_tag) continue;
-
-            const similarity = cosineSimilarity(vector1, vector2);
-
-            if (similarity >= CONFIG.deduplicationSimilarityThreshold && similarity < 1.0) {
-              similarGroup.duplicates.push({
-                id: String(mem2.id),
-                content: String(mem2.content),
-                similarity,
-              });
-              processedIds.add(String(mem2.id));
-            }
-          }
-
-          if (similarGroup.duplicates.length > 0) {
-            nearDuplicateGroups.push(similarGroup);
-          }
-        }
+        const prepared = prepareMemoriesForNearDuplicateScan(uniqueMemories);
+        const groups = await findNearDuplicateGroups(
+          prepared,
+          CONFIG.deduplicationSimilarityThreshold
+        );
+        nearDuplicateGroups.push(...groups);
       }
 
       return {

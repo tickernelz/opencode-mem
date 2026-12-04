@@ -36,9 +36,19 @@
   let selectedModel = $state("");
   let savingModel = $state(false);
 
-  const modelOptions = $derived(
-    catalog?.providers.find((provider) => provider.id === selectedProvider)?.models ?? []
-  );
+  // Catalogs (e.g. vercel) can repeat model ids; keyed each requires uniqueness (#535).
+  const modelOptions = $derived.by(() => {
+    const models =
+      catalog?.providers.find((provider) => provider.id === selectedProvider)?.models ?? [];
+    const seen = new Set<string>();
+    const unique: Array<{ id: string; name: string }> = [];
+    for (const model of models) {
+      if (!model.id || seen.has(model.id)) continue;
+      seen.add(model.id);
+      unique.push(model);
+    }
+    return unique;
+  });
   const selectionDirty = $derived(
     selectedProvider !== (catalog?.providerID ?? "") || selectedModel !== (catalog?.modelID ?? "")
   );
