@@ -173,16 +173,15 @@ export function applyEmbeddingTaskPrefix(
   return `${prefix}${text}`;
 }
 
-function embeddingCacheFingerprint(): string {
-  return [
-    CONFIG.embeddingModel,
-    CONFIG.embeddingPooling,
-    CONFIG.embeddingQueryPrefix ?? "",
-    CONFIG.embeddingDocumentPrefix ?? "",
-    CONFIG.embeddingUseTaskPrefixes ? "1" : "0",
-    CONFIG.embeddingDtype ?? "",
-  ].join("\0");
-}
+export {
+  computeEmbeddingConfigFingerprint,
+  EMBEDDING_CONFIG_FINGERPRINT_KEY,
+  legacyEmbeddingConfigFingerprint,
+  resolveStoredEmbeddingFingerprint,
+  type EmbeddingConfigFingerprintParts,
+} from "./embedding-config-fingerprint.js";
+
+import { computeEmbeddingConfigFingerprint } from "./embedding-config-fingerprint.js";
 
 type HfTransformers = typeof import("@huggingface/transformers");
 
@@ -505,7 +504,7 @@ export class EmbeddingService {
   }
 
   async embed(text: string, options?: EmbedOptions): Promise<Float32Array> {
-    const fingerprint = embeddingCacheFingerprint();
+    const fingerprint = computeEmbeddingConfigFingerprint();
     if (this.cachedFingerprint !== fingerprint) {
       this.clearCache();
       this.cachedFingerprint = fingerprint;

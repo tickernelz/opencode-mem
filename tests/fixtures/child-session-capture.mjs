@@ -107,6 +107,14 @@ async function v2Adapter() {
       },
       tool: { transform: async () => {} },
       session: { hook: async (name, callback) => hooks.set(name, callback) },
+      event: {
+        async *subscribe({ signal }) {
+          await new Promise((resolve) =>
+            signal.addEventListener("abort", () => resolve(), { once: true })
+          );
+          yield* [];
+        },
+      },
     },
     { ...runtime, dispose: async () => {} }
   );

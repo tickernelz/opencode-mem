@@ -221,9 +221,14 @@ export const translations = {
     "label-ai-cleanup-analyze": "Analyze Selected",
     "label-ai-cleanup-selected": "{count} selected",
     "migration-shards-mismatch": "{count} shard(s) have different dimensions",
+    "migration-shards-config-mismatch":
+      "{count} shard(s) have a different embedding config (prefixes/pooling)",
     "migration-dimension-mismatch": "dimension mismatch detected",
+    "migration-config-mismatch": "embedding config mismatch detected",
     "migration-mismatch-details":
       "Model mismatch: Config uses {configDimensions}D ({configModel}), but {shardInfo}.",
+    "migration-config-mismatch-details":
+      "Embedding config mismatch for {configModel} ({configDimensions}D): {shardInfo}. Re-embed to align prefixes/pooling.",
     "auth-warning-text": "Cross-origin editing disabled. Set webServerAuthPassword to enable.",
     "btn-pin": "Pin",
     "btn-unpin": "Unpin",
@@ -496,9 +501,14 @@ export const translations = {
     "label-ai-cleanup-analyze": "Auswahl analysieren",
     "label-ai-cleanup-selected": "{count} ausgewählt",
     "migration-shards-mismatch": "{count} Shard(s) haben unterschiedliche Dimensionen",
+    "migration-shards-config-mismatch":
+      "{count} Shard(s) haben eine andere Embedding-Konfiguration (Prefixes/Pooling)",
     "migration-dimension-mismatch": "Dimensionsabweichung erkannt",
+    "migration-config-mismatch": "Abweichende Embedding-Konfiguration erkannt",
     "migration-mismatch-details":
       "Modellabweichung: Konfiguration nutzt {configDimensions}D ({configModel}), aber {shardInfo}.",
+    "migration-config-mismatch-details":
+      "Embedding-Konfiguration weicht ab für {configModel} ({configDimensions}D): {shardInfo}. Re-Embed für Prefixes/Pooling.",
     "auth-warning-text":
       "Cross-Origin-Bearbeitung deaktiviert. Setze webServerAuthPassword zum Aktivieren.",
     "btn-pin": "Anheften",
@@ -768,9 +778,13 @@ export const translations = {
     "label-ai-cleanup-analyze": "分析选中项",
     "label-ai-cleanup-selected": "已选 {count} 项",
     "migration-shards-mismatch": "{count} 个分片具有不同的维度",
+    "migration-shards-config-mismatch": "{count} 个分片的嵌入配置不同（前缀/池化）",
     "migration-dimension-mismatch": "检测到维度不匹配",
+    "migration-config-mismatch": "检测到嵌入配置不匹配",
     "migration-mismatch-details":
       "模型不匹配：配置使用 {configDimensions}D ({configModel})，但{shardInfo}。",
+    "migration-config-mismatch-details":
+      "嵌入配置不匹配：{configModel}（{configDimensions}D）：{shardInfo}。请重新嵌入以对齐前缀/池化。",
     "auth-warning-text": "跨源编辑已禁用. 设置 webServerAuthPassword 即可启用.",
     "btn-pin": "置顶",
     "btn-unpin": "取消置顶",
@@ -1073,11 +1087,16 @@ export const translations = {
     "label-ai-cleanup-selected": "{count} محدد",
 
     "migration-shards-mismatch": "{count} من الأجزاء تحتوي على أبعاد مختلفة",
+    "migration-shards-config-mismatch":
+      "{count} من الأجزاء لديها إعداد تضمين مختلف (البادئات/التجميع)",
 
     "migration-dimension-mismatch": "تم اكتشاف عدم تطابق في الأبعاد",
+    "migration-config-mismatch": "تم اكتشاف عدم تطابق في إعداد التضمين",
 
     "migration-mismatch-details":
       "عدم تطابق النموذج: يستخدم الإعداد {configDimensions}D ({configModel}) بينما {shardInfo}.",
+    "migration-config-mismatch-details":
+      "عدم تطابق إعداد التضمين لـ {configModel} ({configDimensions}D): {shardInfo}. أعد التضمين لمواءمة البادئات/التجميع.",
 
     "auth-warning-text": "التحرير عبر المصادر معطّل. قم بتعيين webServerAuthPassword لتفعيله.",
     "btn-pin": "تثبيت",
@@ -1350,9 +1369,14 @@ export const translations = {
     "label-ai-cleanup-analyze": "Seçilenleri analiz et",
     "label-ai-cleanup-selected": "{count} seçili",
     "migration-shards-mismatch": "{count} parçada farklı boyutlar var",
+    "migration-shards-config-mismatch":
+      "{count} parçada farklı gömme yapılandırması var (önekler/havuzlama)",
     "migration-dimension-mismatch": "boyut uyumsuzluğu algılandı",
+    "migration-config-mismatch": "gömme yapılandırması uyumsuzluğu algılandı",
     "migration-mismatch-details":
       "Model uyumsuzluğu: Yapılandırma {configDimensions}D ({configModel}) kullanıyor, ancak {shardInfo}.",
+    "migration-config-mismatch-details":
+      "Gömme yapılandırması uyumsuzluğu ({configModel}, {configDimensions}D): {shardInfo}. Önek/havuzlama için yeniden gömün.",
     "auth-warning-text":
       "Çapraz kaynak düzenleme devre dışı. Etkinleştirmek için webServerAuthPassword ayarlayın.",
     "btn-pin": "Sabitle",
@@ -1626,9 +1650,14 @@ export const translations = {
     "label-ai-cleanup-analyze": "Selectie analyseren",
     "label-ai-cleanup-selected": "{count} geselecteerd",
     "migration-shards-mismatch": "{count} shard(s) hebben afwijkende dimensies",
+    "migration-shards-config-mismatch":
+      "{count} shard(s) hebben een andere embedding-config (prefixes/pooling)",
     "migration-dimension-mismatch": "afwijkende dimensies gedetecteerd",
+    "migration-config-mismatch": "afwijkende embedding-config gedetecteerd",
     "migration-mismatch-details":
       "Modelmismatch: configuratie gebruikt {configDimensions}D ({configModel}), maar {shardInfo}.",
+    "migration-config-mismatch-details":
+      "Embedding-config wijkt af voor {configModel} ({configDimensions}D): {shardInfo}. Re-embed voor prefixes/pooling.",
     "auth-warning-text":
       "Bewerken vanuit andere bronnen is uitgeschakeld. Stel webServerAuthPassword in om dit in te schakelen.",
     "btn-pin": "Vastzetten",
@@ -1901,9 +1930,14 @@ export const translations = {
     "label-ai-cleanup-analyze": "Analyser la sélection",
     "label-ai-cleanup-selected": "{count} sélectionné(s)",
     "migration-shards-mismatch": "{count} shard(s) ont des dimensions différentes",
+    "migration-shards-config-mismatch":
+      "{count} shard(s) ont une autre config d'embedding (préfixes/pooling)",
     "migration-dimension-mismatch": "différence de dimensions détectée",
+    "migration-config-mismatch": "différence de config d'embedding détectée",
     "migration-mismatch-details":
       "Modèle incompatible : la config utilise {configDimensions}D ({configModel}), mais {shardInfo}.",
+    "migration-config-mismatch-details":
+      "Config d'embedding incompatible pour {configModel} ({configDimensions}D) : {shardInfo}. Ré-embarquez pour aligner préfixes/pooling.",
     "auth-warning-text":
       "Modification cross-origin désactivée. Définissez webServerAuthPassword pour l'activer.",
     "btn-pin": "Épingler",

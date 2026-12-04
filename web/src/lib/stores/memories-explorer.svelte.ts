@@ -129,18 +129,28 @@ export function createMemoriesExplorer() {
       needsMigration: boolean;
       configDimensions: number;
       configModel: string;
-      shardMismatches: unknown[];
+      shardMismatches: Array<{ reason?: string }>;
     }>("/api/v2/migration/detect");
     if (result.success && result.data?.needsMigration) {
+      const mismatches = result.data.shardMismatches ?? [];
+      const hasDimensionMismatch = mismatches.some((m) => m.reason === "dimensions");
       const shardInfo =
-        result.data.shardMismatches.length > 0
-          ? t("migration-shards-mismatch", { count: result.data.shardMismatches.length })
-          : t("migration-dimension-mismatch");
-      migrationMessage = t("migration-mismatch-details", {
-        configDimensions: result.data.configDimensions,
-        configModel: result.data.configModel,
-        shardInfo,
-      });
+        mismatches.length > 0
+          ? t(
+              hasDimensionMismatch
+                ? "migration-shards-mismatch"
+                : "migration-shards-config-mismatch",
+              { count: mismatches.length }
+            )
+          : t(hasDimensionMismatch ? "migration-dimension-mismatch" : "migration-config-mismatch");
+      migrationMessage = t(
+        hasDimensionMismatch ? "migration-mismatch-details" : "migration-config-mismatch-details",
+        {
+          configDimensions: result.data.configDimensions,
+          configModel: result.data.configModel,
+          shardInfo,
+        }
+      );
       migrationNeeded = true;
     }
   }

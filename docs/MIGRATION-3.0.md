@@ -18,16 +18,16 @@ Deliberate upgrade:
 
 ## Config removals / renames
 
-| Before (2.x)                                                                  | After (3.0)                                                                                                          |
-| ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `chatMessage.injectOn`                                                        | Removed — context refreshes on every authored turn                                                                   |
-| `chatMessage.recall: "recent"`                                                | Use `"relevant"` or `"both"` (warns, then falls back to `"relevant"`)                                                |
-| `maxProfileItems`, `userProfileDisplayPreferences` / `Patterns` / `Workflows` | Removed (ignored with a warning)                                                                                     |
-| `memoryProvider: "uberllm"`                                                   | `"martllm"` (or a `memoryProviders` entry)                                                                           |
-| `memoryProvider: "google-gemini"`                                             | Removed — use a protocol / preset / `memoryProviders` entry                                                          |
-| Embedding key via bare `OPENAI_API_KEY`                                       | Set `embeddingApiKey` explicitly (`env://…` / literal / `file://…`)                                                  |
-| `embeddingIdleTimeoutMs` default `0`                                          | Default `600000` (10 minutes)                                                                                        |
-| `embeddingUseTaskPrefixes` default `false`                                    | Default `true` (Nomic). Re-embed after upgrade if you relied on unprefixed vectors; set `false` to keep old behavior |
+| Before (2.x)                                                                  | After (3.0)                                                                                                                                                     |
+| ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `chatMessage.injectOn`                                                        | Removed — context refreshes on every authored turn                                                                                                              |
+| `chatMessage.recall: "recent"`                                                | Use `"relevant"` or `"both"` (warns, then falls back to `"relevant"`)                                                                                           |
+| `maxProfileItems`, `userProfileDisplayPreferences` / `Patterns` / `Workflows` | Removed (ignored with a warning)                                                                                                                                |
+| `memoryProvider: "uberllm"`                                                   | `"martllm"` (or a `memoryProviders` entry)                                                                                                                      |
+| `memoryProvider: "google-gemini"`                                             | Removed — use a protocol / preset / `memoryProviders` entry                                                                                                     |
+| Embedding key via bare `OPENAI_API_KEY`                                       | Set `embeddingApiKey` explicitly (`env://…` / literal / `file://…`)                                                                                             |
+| `embeddingIdleTimeoutMs` default `0`                                          | Default `600000` (10 minutes)                                                                                                                                   |
+| `embeddingUseTaskPrefixes` default `false`                                    | Default `true` (Nomic). Web UI detects the prefix/config fingerprint mismatch and offers re-embed; set `false` to keep old unprefixed vectors without migrating |
 
 `databaseEncryptionEnabled` remains **opt-in** (`false` by default). If you enable encryption on an already-modern Turso store, 3.0 preserves `session_id`, soft-deleted trash (`deleted_at`), and the schema `user_version` watermark. Interrupted encrypt swaps are recovered from a `.encrypt-swap.json` journal on the next startup (same idea as re-embed).
 
@@ -77,5 +77,5 @@ Built-in vendor presets remain selectable via `memoryProvider`, but new vendors 
 - [ ] First boot after upgrade completed (legacy stores convert automatically)
 - [ ] Remove `injectOn`, profile display keys, `uberllm` / `google-gemini`
 - [ ] Point any external HTTP clients at `/api/v2/…`
-- [ ] If recall quality drops after Nomic prefixes: run Web UI re-embed, or set `embeddingUseTaskPrefixes: false`
+- [ ] If the Web UI shows an embedding-config migration banner (Nomic prefixes / pooling): run re-embed, or set `embeddingUseTaskPrefixes: false` to keep 2.x vectors
 - [ ] Clear stale OpenCode package cache wrappers if the host still loads an old major

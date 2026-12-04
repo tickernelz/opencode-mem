@@ -108,6 +108,12 @@ describe("turso re-embed migration safety", () => {
       `SELECT value FROM shard_metadata WHERE key = 'embedding_dimensions'`
     );
     expect(Number(metadata?.value)).toBe(4);
+    const { computeEmbeddingConfigFingerprint, EMBEDDING_CONFIG_FINGERPRINT_KEY } =
+      await import("../../src/embedding/embedding.js");
+    const fingerprint = await db.get(`SELECT value FROM shard_metadata WHERE key = ?`, [
+      EMBEDDING_CONFIG_FINGERPRINT_KEY,
+    ]);
+    expect(String(fingerprint?.value)).toBe(computeEmbeddingConfigFingerprint());
   });
 
   it("preserves session_id and soft-deleted trash across re-embed", async () => {

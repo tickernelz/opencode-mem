@@ -103,6 +103,28 @@ export function attachNodeDisconnectHandlers(
   res.on("close", disconnectOnce);
 }
 
+/**
+ * Decide whether the Node IncomingMessage carries a body that must be
+ * wrapped as a WHATWG ReadableStream.
+ *
+ * Attaching `Readable.toWeb(req)` for every non-GET/HEAD method leaves the
+ * stream unread when clients send no body (common for Web UI POSTs). Then
+ * `req.complete` stays false and keepAlive/headersTimeout (~10s) destroy the
+ * socket while long-running handlers are still awaiting — see #542.
+ */
+export function nodeIncomingHasBody(
+  req: { headers: IncomingMessage["headers"] },
+  method: string
+): boolean {
+  if (method === "GET" || method === "HEAD") return false;
+  if (req.headers["transfer-encoding"]) return true;
+  const raw = req.headers["content-length"];
+  if (raw == null) return false;
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  const length = Number(value);
+  return Number.isFinite(length) && length > 0;
+}
+
 function serveFetch(opts: {
   port: number;
   hostname: string;
@@ -138,7 +160,7 @@ function serveFetch(opts: {
     try {
       const url = `http://${opts.hostname}:${opts.port}${req.url ?? "/"}`;
       const method = req.method ?? "GET";
-      const hasBody = method !== "GET" && method !== "HEAD";
+      const hasBody = nodeIncomingHasBody(req, method);
       const webReq = new Request(url, {
         method,
         headers: req.headers as Record<string, string>,
@@ -706,7 +728,9 @@ export class WebServer {
         if (strategy !== "fresh-start" && strategy !== "re-embed") {
           return this.jsonResponse({ success: false, error: "Invalid strategy" });
         }
-        const result = await handleRunMigration(strategy);
+        const result = await handleRunMigration(strategy, {
+          force: body.force === true,
+        });
         return this.jsonResponse(result);
       }
 

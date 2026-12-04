@@ -5,7 +5,9 @@ const tagsModule = await import("opencode-mem/tags");
 
 assert.equal(typeof pluginModule.default, "object", "default export must be a plugin object");
 assert.equal(pluginModule.default.id, "opencode-mem", "plugin id must match package name");
-assert.equal(typeof pluginModule.default.server, "function", "plugin server must be callable");
+assert.equal(typeof pluginModule.default.setup, "function", "plugin setup must be callable");
+// OpenCode V2-native 3.0: no plugin.server entry (web UI starts from setup).
+assert.equal(pluginModule.default.server, undefined, "plugin must not export server");
 
 assert.equal(typeof tagsModule.getTags, "function", "getTags export must be callable");
 assert.equal(
