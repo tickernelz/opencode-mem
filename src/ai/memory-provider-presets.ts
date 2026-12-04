@@ -21,6 +21,7 @@ export const MEMORY_PROVIDER_PRESET_IDS = [
   "onomeo",
   "llmtr",
   "morse",
+  "worldrouter",
 ] as const;
 
 export type MemoryProviderPresetId = (typeof MEMORY_PROVIDER_PRESET_IDS)[number];
@@ -123,6 +124,11 @@ export const MEMORY_PROVIDER_PRESET_DEFAULTS: Record<
     apiUrl: "https://inference.trymorse.ai/v1",
     model: "deepseek/deepseek-v4.1-flash",
     envKeys: ["MORSE_API_KEY"],
+  },
+  worldrouter: {
+    apiUrl: "https://inference-api.worldrouter.ai/v1",
+    model: "deepseek-v4-flash",
+    envKeys: ["WORLDROUTER_API_KEY"],
   },
 };
 
