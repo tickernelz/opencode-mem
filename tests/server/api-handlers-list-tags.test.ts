@@ -56,7 +56,7 @@ describe("handleListTags scope coverage", () => {
       content: "project scoped memory",
       vector,
       containerTag: projectTag,
-      displayName: "demo-app",
+      displayName: "/tmp/demo-app",
       projectPath: "/tmp/demo-app",
       projectName: "demo-app",
       createdAt: Date.now(),

@@ -135,7 +135,13 @@ function tagInfoFromDistinctRow(t: Record<string, unknown>): TagInfo | null {
   if (!t.container_tag) return null;
   return {
     tag: String(t.container_tag),
-    displayName: t.display_name ? String(t.display_name) : undefined,
+    // Project captures store the project root as display_name, which reads as a
+    // full path in the tag picker. Prefer the basename; user tags keep theirs.
+    displayName: t.project_name
+      ? String(t.project_name)
+      : t.display_name
+        ? String(t.display_name)
+        : undefined,
     userName: t.user_name ? String(t.user_name) : undefined,
     userEmail: t.user_email ? String(t.user_email) : undefined,
     projectPath: t.project_path ? String(t.project_path) : undefined,
