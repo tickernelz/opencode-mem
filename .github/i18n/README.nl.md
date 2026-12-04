@@ -91,7 +91,7 @@ kunnen `ui.toast` niet rechtstreeks aanroepen). Je hebt geen tweede entry in
 draait, registreer `opencode-mem/tui` in de pluginlijst van die CLI (bijvoorbeeld
 `cli.json`) zodat de companion kan inschrijven op toast-RPC-events.
 
-Met `@latest` (of een semver-bereik) en `autoUpdate: true` in `opencode-mem.jsonc` (standaard) wist de plugin de gecachte OpenCode-installatie wanneer een nieuwere npm-release beschikbaar is en vraagt je om te herstarten. Vastgezette versies zoals `opencode-mem@2.26.0` worden nooit automatisch bijgewerkt.
+Met `@latest` (of een semver-bereik) en `autoUpdate: true` in `opencode-mem.jsonc` (standaard) wist de plugin de gecachte OpenCode-installatie wanneer een nieuwere **same-major**-npm-release beschikbaar is en vraagt je om te herstarten. Majors (bijv. `2.x` → `3.0`) worden aangekondigd maar niet automatisch toegepast — lees [docs/MIGRATION-3.0.md](docs/MIGRATION-3.0.md) en draai eerst de laatste vorige major vóór je migreert. Vastgezette versies zoals `opencode-mem@2.26.0` worden nooit automatisch bijgewerkt.
 
 ### Automatische geheugencontext op OpenCode v2
 
@@ -238,7 +238,7 @@ Vaak aangepaste opties op het hoogste niveau:
 | `deduplicationEnabled` / `deduplicationSimilarityThreshold`           | `true` / `0.9`                  | Detecteert en verwijdert dubbele herinneringen.                                                                                       |
 | `autoCleanupEnabled` / `autoCleanupRetentionDays`                     | `true` / `30`                   | Verwijdert maximaal één keer per dag prompts die ouder zijn dan de bewaartermijn en herinneringen die niet binnen die termijn zijn bijgewerkt. Vastgezette herinneringen blijven behouden. |
 | `showAutoCaptureToasts` / `showUserProfileToasts` / `showErrorToasts` | `true`                          | Toasts voor auto-capture, profielupdates en fouten.                                                                                   |
-| `autoUpdate`                                                          | `true`                          | Wist de gecachte installatie van OpenCode wanneer er een nieuwere npm-release beschikbaar is.                                         |
+| `autoUpdate`                                                          | `true`                          | Wist de gecachte installatie van OpenCode bij een nieuwere same-major-release (majors vereisen een handmatige upgrade).                 |
 
 ### Markdown-vault-backend (`memoryBackend`)
 
@@ -341,7 +341,7 @@ opgeschoond.
 
 Embeddings voeden similarity search voor herinneringen en het gebruikersprofiel. Configureer ze in hetzelfde bestand (`~/.config/opencode/opencode-mem.jsonc`). Er is **geen MLX-backend** — lokale embeddings gebruiken `@huggingface/transformers` met ONNX, niet Apple MLX.
 
-**Lokaal (standaard):** stel alleen `embeddingModel` in. Bij eerste gebruik wordt het model gedownload van Hugging Face en gecached onder `{storagePath}/.cache` (standaard `~/.opencode-mem/data/.cache`). De gewichten blijven geladen zolang het hostproces draait; stel `embeddingIdleTimeoutMs` in om ze na dat aantal inactieve milliseconden vrij te geven, waarna de volgende geheugenoperatie ze opnieuw opwarmt vanuit de lokale cache (ongeveer een seconde, geen nieuwe download).
+**Lokaal (standaard):** stel alleen `embeddingModel` in. Bij eerste gebruik wordt het model gedownload van Hugging Face en gecached onder `{storagePath}/.cache` (standaard `~/.opencode-mem/data/.cache`). De gewichten blijven geladen tot `embeddingIdleTimeoutMs` inactiviteit (standaard 10 minuten); daarna warmt de volgende geheugenoperatie ze opnieuw op vanuit de lokale cache (ongeveer een seconde, geen nieuwe download). Met `embeddingIdleTimeoutMs: 0` blijven ze geladen zolang het proces draait.
 
 **Remote (OpenAI-compatibel):** stel zowel `embeddingApiUrl` als `embeddingApiKey` in. De plugin roept dan `{embeddingApiUrl}/embeddings` aan met een Bearer-token. `embeddingApiKey` accepteert dezelfde geheime formaten als `memoryApiKey` (`literal`, `env://…`, `file://…`).
 
@@ -356,7 +356,7 @@ Embeddings voeden similarity search voor herinneringen en het gebruikersprofiel.
 | `embeddingDocumentPrefix`  | Prefix voor document-task-embeddings (zelfde resolutieregels als `embeddingQueryPrefix`)                                                              |
 | `embeddingUseTaskPrefixes` | Opt-in Nomic `search_query:` / `search_document:`-prefixes wanneer custom/preset-prefixes unset zijn. Standaard `true`                               |
 | `embeddingDtype`           | Optionele lokale ONNX-dtype-override (bijv. `"q8"`, `"fp32"`). Indien gezet, doorgegeven aan transformers.js `pipeline({ dtype })`                    |
-| `embeddingIdleTimeoutMs`   | Geef het lokale model vrij na dit aantal inactieve milliseconden (bijv. `600000` voor 10 minuten). `0` (standaard) houdt het geladen zolang het proces draait |
+| `embeddingIdleTimeoutMs`   | Geef het lokale model vrij na dit aantal inactieve milliseconden. Standaard `600000` (10 minuten). `0` houdt het geladen zolang het proces draait |
 | `embeddingApiUrl`          | Basis-URL voor een OpenAI-compatibele embeddings-API (geen trailing path voorbij `/v1`)                                                               |
 | `embeddingApiKey`          | API-sleutel voor dat endpoint (vereist samen met `embeddingApiUrl`)                                                                                   |
 

@@ -316,10 +316,10 @@ export function applyStructuredOutputChatParams(
   output: { options?: Record<string, unknown> } | undefined
 ): void {
   if (!output || input.agent !== STRUCTURED_OUTPUT_AGENT) return;
-  output.options = {
-    ...(output.options ?? {}),
-    thinking: { type: "disabled" },
-  };
+  // Mutate in place so host SessionContext.options stays the same object
+  // reference the runtime already holds (#253).
+  const options = (output.options ??= {});
+  options.thinking = { type: "disabled" };
 }
 
 export async function configureOpencodeHostTransport(ctx: {

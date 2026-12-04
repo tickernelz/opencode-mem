@@ -73,6 +73,110 @@ async function canOpenPlain(dbPath: string): Promise<boolean> {
   }
 }
 
+async function tableColumns(db: TursoDb, table: string): Promise<Set<string>> {
+  const rows = await db.all<{ name?: string }>(`PRAGMA table_info(${table})`);
+  return new Set(rows.map((row) => String(row.name)));
+}
+
+async function ensureStagedColumn(
+  stagedDb: TursoDb,
+  stagedColumns: Set<string>,
+  column: string,
+  ddlType: string
+): Promise<void> {
+  if (stagedColumns.has(column)) return;
+  await stagedDb.run(`ALTER TABLE memories ADD COLUMN ${column} ${ddlType}`);
+  stagedColumns.add(column);
+}
+
+async function copyMemoriesEncrypted(
+  sourceDb: TursoDb,
+  stagedDb: TursoDb,
+  heartbeat: () => void
+): Promise<void> {
+  const sourceColumns = await tableColumns(sourceDb, "memories");
+  const stagedColumns = await tableColumns(stagedDb, "memories");
+
+  // sqlite_master CREATE often predates ALTER-added columns; materialize them
+  // on the staged DB before copying so modern shards keep session_id/deleted_at.
+  if (sourceColumns.has("session_id")) {
+    await ensureStagedColumn(stagedDb, stagedColumns, "session_id", "TEXT");
+  }
+  if (sourceColumns.has("deleted_at")) {
+    await ensureStagedColumn(stagedDb, stagedColumns, "deleted_at", "INTEGER");
+  }
+
+  const hasSessionId = sourceColumns.has("session_id") && stagedColumns.has("session_id");
+  const hasDeletedAt = sourceColumns.has("deleted_at") && stagedColumns.has("deleted_at");
+
+  const selectExtra = [
+    hasSessionId ? "session_id" : null,
+    hasDeletedAt ? "deleted_at" : null,
+  ].filter(Boolean);
+  const selectSql = `
+    SELECT
+      id, content,
+      vector_extract(vector) AS vector,
+      CASE WHEN tags_vector IS NOT NULL THEN vector_extract(tags_vector) ELSE NULL END AS tags_vector,
+      container_tag, tags, type, created_at, updated_at, metadata,
+      display_name, user_name, user_email, project_path, project_name, git_repo_url, is_pinned
+      ${selectExtra.length ? `, ${selectExtra.join(", ")}` : ""}
+    FROM memories
+  `;
+  const rows = await sourceDb.all(selectSql);
+
+  const insertCols = [
+    "id",
+    "content",
+    "vector",
+    "tags_vector",
+    "container_tag",
+    "tags",
+    "type",
+    "created_at",
+    "updated_at",
+    "metadata",
+    "display_name",
+    "user_name",
+    "user_email",
+    "project_path",
+    "project_name",
+    "git_repo_url",
+    "is_pinned",
+    ...(hasSessionId ? ["session_id"] : []),
+    ...(hasDeletedAt ? ["deleted_at"] : []),
+  ];
+
+  for (const row of rows) {
+    const hasTagsVector = row.tags_vector != null;
+    const valueSql = insertCols
+      .map((col) => {
+        if (col === "vector") return "vector32(?)";
+        if (col === "tags_vector") return hasTagsVector ? "vector32(?)" : "NULL";
+        return "?";
+      })
+      .join(", ");
+    const args: SqlValue[] = [];
+    for (const col of insertCols) {
+      if (col === "tags_vector" && !hasTagsVector) continue;
+      if (col === "vector" || col === "tags_vector") {
+        args.push(String(row[col]));
+        continue;
+      }
+      if (col === "is_pinned") {
+        args.push(asSqlValue(row.is_pinned ?? 0));
+        continue;
+      }
+      args.push(asSqlValue(row[col]));
+    }
+    await stagedDb.run(
+      `INSERT OR REPLACE INTO memories (${insertCols.join(", ")}) VALUES (${valueSql})`,
+      args
+    );
+    heartbeat();
+  }
+}
+
 async function dumpAndReloadEncrypted(dbPath: string, heartbeat: () => void): Promise<void> {
   const encryption = resolveDatabaseEncryption();
   if (!encryption) {
@@ -91,6 +195,10 @@ async function dumpAndReloadEncrypted(dbPath: string, heartbeat: () => void): Pr
   const stagedDb = new TursoDb(staged);
 
   try {
+    const sourceUserVersion = Number(
+      (await sourceDb.get<{ user_version?: number }>(`PRAGMA user_version`))?.user_version ?? 0
+    );
+
     const tables = await sourceDb.all<{ name: string }>(
       `SELECT name FROM sqlite_master
        WHERE type = 'table'
@@ -110,70 +218,7 @@ async function dumpAndReloadEncrypted(dbPath: string, heartbeat: () => void): Pr
       await stagedDb.run(String(create.sql));
 
       if (table === "memories") {
-        const rows = await sourceDb.all(`
-          SELECT
-            id, content,
-            vector_extract(vector) AS vector,
-            CASE WHEN tags_vector IS NOT NULL THEN vector_extract(tags_vector) ELSE NULL END AS tags_vector,
-            container_tag, tags, type, created_at, updated_at, metadata,
-            display_name, user_name, user_email, project_path, project_name, git_repo_url, is_pinned
-          FROM memories
-        `);
-        for (const row of rows) {
-          if (row.tags_vector == null) {
-            await stagedDb.run(
-              `INSERT OR REPLACE INTO memories (
-                id, content, vector, tags_vector, container_tag, tags, type, created_at, updated_at,
-                metadata, display_name, user_name, user_email, project_path, project_name, git_repo_url, is_pinned
-              ) VALUES (?, ?, vector32(?), NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-              [
-                asSqlValue(row.id),
-                asSqlValue(row.content),
-                String(row.vector),
-                asSqlValue(row.container_tag),
-                asSqlValue(row.tags),
-                asSqlValue(row.type),
-                asSqlValue(row.created_at),
-                asSqlValue(row.updated_at),
-                asSqlValue(row.metadata),
-                asSqlValue(row.display_name),
-                asSqlValue(row.user_name),
-                asSqlValue(row.user_email),
-                asSqlValue(row.project_path),
-                asSqlValue(row.project_name),
-                asSqlValue(row.git_repo_url),
-                asSqlValue(row.is_pinned ?? 0),
-              ]
-            );
-          } else {
-            await stagedDb.run(
-              `INSERT OR REPLACE INTO memories (
-                id, content, vector, tags_vector, container_tag, tags, type, created_at, updated_at,
-                metadata, display_name, user_name, user_email, project_path, project_name, git_repo_url, is_pinned
-              ) VALUES (?, ?, vector32(?), vector32(?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-              [
-                asSqlValue(row.id),
-                asSqlValue(row.content),
-                String(row.vector),
-                String(row.tags_vector),
-                asSqlValue(row.container_tag),
-                asSqlValue(row.tags),
-                asSqlValue(row.type),
-                asSqlValue(row.created_at),
-                asSqlValue(row.updated_at),
-                asSqlValue(row.metadata),
-                asSqlValue(row.display_name),
-                asSqlValue(row.user_name),
-                asSqlValue(row.user_email),
-                asSqlValue(row.project_path),
-                asSqlValue(row.project_name),
-                asSqlValue(row.git_repo_url),
-                asSqlValue(row.is_pinned ?? 0),
-              ]
-            );
-          }
-          heartbeat();
-        }
+        await copyMemoriesEncrypted(sourceDb, stagedDb, heartbeat);
         continue;
       }
 
@@ -206,6 +251,10 @@ async function dumpAndReloadEncrypted(dbPath: string, heartbeat: () => void): Pr
       }
       heartbeat();
     }
+
+    // Preserve schema migration watermark so ensureShardSchema does not re-run
+    // ALTER ADD on columns already present from a modern source shard.
+    await stagedDb.run(`PRAGMA user_version = ${Math.trunc(sourceUserVersion)}`);
   } finally {
     await sourceDb.close();
     await stagedDb.close();

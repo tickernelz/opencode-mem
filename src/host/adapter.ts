@@ -42,6 +42,17 @@ const memoryInput = {
 } as const;
 
 export async function registerMemoryPlugin(ctx: Context, runtime: MemoryRuntime) {
+  if (typeof ctx.session?.hook !== "function") {
+    throw new Error(
+      "opencode-mem: OpenCode v2 session.hook is required (OpenCode v1 / incomplete host APIs are unsupported)"
+    );
+  }
+  if (typeof ctx.event?.subscribe !== "function") {
+    throw new Error(
+      "opencode-mem: OpenCode v2 event.subscribe is required (OpenCode v1 / incomplete host APIs are unsupported)"
+    );
+  }
+
   const contexts = new Map<string, string>();
   const messageIDs = new Map<string, string>();
   const suppressed = new Set<string>();
@@ -174,10 +185,16 @@ export async function registerMemoryPlugin(ctx: Context, runtime: MemoryRuntime)
     const injected = suppressed.has(event.sessionID) ? undefined : contexts.get(event.sessionID);
     if (injected) event.system.push({ type: "text", text: injected });
 
-    await runtime.handleChatParams({
-      message: { id: messageIDs.get(event.sessionID) ?? event.sessionID },
-      model: { providerID: event.model.providerID, id: event.model.id },
-    });
+    // Pass the live SessionContext so thinking-disable (#253) mutates
+    // event.options in place when this is the internal structured agent.
+    await runtime.handleChatParams(
+      {
+        message: { id: messageIDs.get(event.sessionID) ?? event.sessionID },
+        model: { providerID: event.model.providerID, id: event.model.id },
+        agent: event.agent,
+      },
+      event
+    );
   });
 
   const controller = new AbortController();

@@ -354,9 +354,13 @@ export class MigrationService {
     onProcessed: (memoryId: string) => void
   ): Promise<number> {
     const sourceDb = await tursoConnectionManager.getConnection(shard.dbPath);
+    await tursoShardManager.ensureShardSchema(sourceDb);
+    // Keep session_id + soft-deleted trash rows. Omitting deleted_at resurrected
+    // trash as active and dropped the indexed session column on rebuild.
     const memories = await sourceDb.all(`
       SELECT
         id, content, container_tag, tags, type, created_at, updated_at, metadata,
+        session_id, deleted_at,
         display_name, user_name, user_email, project_path, project_name, git_repo_url, is_pinned
       FROM memories
       ORDER BY created_at DESC
@@ -374,7 +378,11 @@ export class MigrationService {
       // temporary shard; the source is not touched until full verification.
       const batchSize = 50;
       for (let offset = 0; offset < memories.length; offset += batchSize) {
-        const stagedBatch: Array<{ record: MemoryRecord; isPinned: boolean }> = [];
+        const stagedBatch: Array<{
+          record: MemoryRecord;
+          isPinned: boolean;
+          deletedAt: number | null;
+        }> = [];
         for (const memory of memories.slice(offset, offset + batchSize)) {
           const content = String(memory.content);
           const tags = memory.tags
@@ -415,6 +423,10 @@ export class MigrationService {
               gitRepoUrl: memory.git_repo_url ? String(memory.git_repo_url) : undefined,
             },
             isPinned: Number(memory.is_pinned ?? 0) === 1,
+            deletedAt:
+              memory.deleted_at == null || memory.deleted_at === ""
+                ? null
+                : Number(memory.deleted_at),
           });
           onProcessed(String(memory.id));
         }
@@ -427,6 +439,12 @@ export class MigrationService {
               await tx.execute({
                 sql: `UPDATE memories SET is_pinned = 1 WHERE id = ?`,
                 args: [item.record.id],
+              });
+            }
+            if (item.deletedAt != null) {
+              await tx.execute({
+                sql: `UPDATE memories SET deleted_at = ? WHERE id = ?`,
+                args: [item.deletedAt, item.record.id],
               });
             }
           }

@@ -91,7 +91,7 @@ können `ui.toast` nicht direkt aufrufen). Du brauchst keinen zweiten Eintrag in
 betreibst, registriere `opencode-mem/tui` in der Plugin-Liste dieser CLI (z. B.
 `cli.json`), damit der Companion Toast-RPC-Events abonnieren kann.
 
-Mit `@latest` (oder einem Semver-Bereich) und `autoUpdate: true` in `opencode-mem.jsonc` (Standard) löscht das Plugin den von OpenCode zwischengespeicherten Install, sobald eine neuere npm-Version verfügbar ist, und bittet dich um einen Neustart. Gepinnte Versionen wie `opencode-mem@2.26.0` werden nie automatisch aktualisiert.
+Mit `@latest` (oder einem Semver-Bereich) und `autoUpdate: true` in `opencode-mem.jsonc` (Standard) löscht das Plugin den von OpenCode zwischengespeicherten Install, sobald eine neuere **same-major**-npm-Version verfügbar ist, und bittet dich um einen Neustart. Majors (z. B. `2.x` → `3.0`) werden angekündigt, aber nicht automatisch angewendet — nach [docs/MIGRATION-3.0.md](docs/MIGRATION-3.0.md) und einmaligem Lauf der letzten vorherigen Major bewusst upgraden. Gepinnte Versionen wie `opencode-mem@2.26.0` werden nie automatisch aktualisiert.
 
 ### Automatischer Speicher-Kontext unter OpenCode v2
 
@@ -238,7 +238,7 @@ Häufig angepasste Top-Level-Optionen:
 | `deduplicationEnabled` / `deduplicationSimilarityThreshold`           | `true` / `0.9`                  | Erkennt und entfernt doppelte Memories.                                                                                                    |
 | `autoCleanupEnabled` / `autoCleanupRetentionDays`                     | `true` / `30`                   | Löscht höchstens einmal täglich Prompts, die älter als der Aufbewahrungszeitraum sind, und Memories, die innerhalb dieses Zeitraums nicht aktualisiert wurden. Angepinnte Memories bleiben erhalten. |
 | `showAutoCaptureToasts` / `showUserProfileToasts` / `showErrorToasts` | `true`                          | Toasts für auto-capture, Profil-Updates und Fehler.                                                                                        |
-| `autoUpdate`                                                          | `true`                          | Leert die zwischengespeicherte Installation von OpenCode, wenn ein neueres npm-Release verfügbar ist.                                      |
+| `autoUpdate`                                                          | `true`                          | Leert die zwischengespeicherte Installation von OpenCode bei neuerem same-major-Release (Majors erfordern manuelles Upgrade).               |
 
 ### Markdown-Vault-Backend (`memoryBackend`)
 
@@ -338,7 +338,7 @@ nach `dreaming.trashRetentionDays` beim Cleanup hart bereinigt.
 
 Embeddings treiben die Ähnlichkeitssuche für Memories und das Benutzerprofil. Konfiguration in derselben Datei (`~/.config/opencode/opencode-mem.jsonc`). Es gibt **kein MLX-Backend** — lokale Embeddings nutzen `@huggingface/transformers` mit ONNX, nicht Apple MLX.
 
-**Lokal (Standard):** nur `embeddingModel` setzen. Beim ersten Einsatz wird das Modell von Hugging Face heruntergeladen und unter `{storagePath}/.cache` zwischengespeichert (Standard `~/.opencode-mem/data/.cache`). Die Gewichte bleiben für die Lebensdauer des Host-Prozesses im Speicher; `embeddingIdleTimeoutMs` setzen, um sie nach so vielen Millisekunden Leerlauf freizugeben. Die nächste Memory-Operation lädt sie dann wieder aus dem lokalen Cache (etwa eine Sekunde, kein erneuter Download).
+**Lokal (Standard):** nur `embeddingModel` setzen. Beim ersten Einsatz wird das Modell von Hugging Face heruntergeladen und unter `{storagePath}/.cache` zwischengespeichert (Standard `~/.opencode-mem/data/.cache`). Die Gewichte bleiben bis `embeddingIdleTimeoutMs` Leerlauf im Speicher (Standard 10 Minuten); danach lädt die nächste Memory-Operation sie wieder aus dem lokalen Cache (etwa eine Sekunde, kein erneuter Download). `embeddingIdleTimeoutMs: 0` hält sie für die Prozesslebensdauer geladen.
 
 **Remote (OpenAI-kompatibel):** sowohl `embeddingApiUrl` als auch `embeddingApiKey` setzen. Das Plugin ruft dann `{embeddingApiUrl}/embeddings` mit Bearer-Token auf. `embeddingApiKey` akzeptiert dieselben Secret-Formate wie `memoryApiKey` (`literal`, `env://…`, `file://…`).
 
@@ -353,7 +353,7 @@ Embeddings treiben die Ähnlichkeitssuche für Memories und das Benutzerprofil. 
 | `embeddingDocumentPrefix`  | Präfix für Document-Task-Embeddings (gleiche Auflösungsregeln wie `embeddingQueryPrefix`)                                                                   |
 | `embeddingUseTaskPrefixes` | Opt-in für Nomic-Präfixe `search_query:` / `search_document:`, wenn Custom-/Preset-Präfixe nicht gesetzt sind. Standard `true`                             |
 | `embeddingDtype`           | Optionaler lokaler ONNX-Dtype-Override (z. B. `"q8"`, `"fp32"`). Wenn gesetzt, an transformers.js `pipeline({ dtype })` übergeben                           |
-| `embeddingIdleTimeoutMs`   | Lokales Modell nach so vielen Millisekunden Leerlauf freigeben (z. B. `600000` für 10 Minuten). `0` (Standard) hält es für die Prozesslebensdauer geladen |
+| `embeddingIdleTimeoutMs`   | Lokales Modell nach so vielen Millisekunden Leerlauf freigeben. Standard `600000` (10 Minuten). `0` hält es für die Prozesslebensdauer geladen |
 | `embeddingApiUrl`          | Basis-URL für eine OpenAI-kompatible Embeddings-API (kein trailing Path über `/v1` hinaus)                                                                  |
 | `embeddingApiKey`          | API-Key für diesen Endpoint (zusammen mit `embeddingApiUrl` erforderlich)                                                                                   |
 

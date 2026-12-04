@@ -91,7 +91,7 @@ OpenCode 也会自动加载该包的 `./tui` 配套组件，以便
 请在该 CLI 的插件列表中注册 `opencode-mem/tui`（例如
 `cli.json`），以便配套组件可以订阅 toast RPC 事件。
 
-使用 `@latest`（或 semver 范围）且 `opencode-mem.jsonc` 中 `autoUpdate: true`（默认）时，当有更新的 npm 发布可用时，插件会清除 OpenCode 的缓存安装并提示你重启。像 `opencode-mem@2.26.0` 这样的固定版本永远不会自动更新。
+使用 `@latest`（或 semver 范围）且 `opencode-mem.jsonc` 中 `autoUpdate: true`（默认）时，当有更新的**同主版本** npm 发布可用时，插件会清除 OpenCode 的缓存安装并提示你重启。主版本升级（例如 `2.x` → `3.0`）仅会提示，不会自动应用——请阅读 [docs/MIGRATION-3.0.md](docs/MIGRATION-3.0.md) 并在先前主版本上运行一次后再手动升级。像 `opencode-mem@2.26.0` 这样的固定版本永远不会自动更新。
 
 ### OpenCode v2 上的自动记忆上下文
 
@@ -237,7 +237,7 @@ memory({ mode: "import", inputPath: "./memories.json" });
 | `deduplicationEnabled` / `deduplicationSimilarityThreshold`           | `true` / `0.9`                  | 检测并移除重复记忆。                                                                                   |
 | `autoCleanupEnabled` / `autoCleanupRetentionDays`                     | `true` / `30`                   | 每天最多一次，删除早于保留期的提示词，以及在保留期内未更新的记忆。已置顶的记忆会被保留。                                       |
 | `showAutoCaptureToasts` / `showUserProfileToasts` / `showErrorToasts` | `true`                          | auto-capture、画像更新与错误的提示通知。                                                               |
-| `autoUpdate`                                                          | `true`                          | 当有更新的 npm 版本可用时，清除 OpenCode 缓存的安装。                                                  |
+| `autoUpdate`                                                          | `true`                          | 当有更新的同主版本 npm 发布可用时清除缓存安装（主版本需手动升级）。                                                  |
 
 ### Markdown vault 后端（`memoryBackend`）
 
@@ -313,7 +313,7 @@ memory({ mode: "import", inputPath: "./memories.json" });
 
 嵌入为记忆与用户画像提供相似性搜索能力。在同一文件中配置（`~/.config/opencode/opencode-mem.jsonc`）。**没有 MLX 后端** — 本地嵌入使用带 ONNX 的 `@huggingface/transformers`，而非 Apple MLX。
 
-**本地（默认）：** 仅设置 `embeddingModel`。首次使用时模型从 Hugging Face 下载并缓存在 `{storagePath}/.cache`（默认 `~/.opencode-mem/data/.cache`）下。模型权重会在宿主进程的整个生命周期内常驻内存；设置 `embeddingIdleTimeoutMs` 可在空闲达到该毫秒数后释放它们，下一次记忆操作会从本地缓存重新预热（约一秒，而非重新下载）。
+**本地（默认）：** 仅设置 `embeddingModel`。首次使用时模型从 Hugging Face 下载并缓存在 `{storagePath}/.cache`（默认 `~/.opencode-mem/data/.cache`）下。模型权重会在空闲 `embeddingIdleTimeoutMs`（默认 10 分钟）后释放；下一次记忆操作会从本地缓存重新预热（约一秒，而非重新下载）。将 `embeddingIdleTimeoutMs` 设为 `0` 可使其在进程生命周期内保持加载。
 
 **远程（OpenAI 兼容）：** 同时设置 `embeddingApiUrl` 与 `embeddingApiKey`。插件随后使用 Bearer 令牌调用 `{embeddingApiUrl}/embeddings`。`embeddingApiKey` 接受与 `memoryApiKey` 相同的密钥格式（`literal`、`env://…`、`file://…`）。
 
@@ -328,7 +328,7 @@ memory({ mode: "import", inputPath: "./memories.json" });
 | `embeddingDocumentPrefix`  | 文档任务嵌入的前缀（与 `embeddingQueryPrefix` 相同的解析规则）                                              |
 | `embeddingUseTaskPrefixes` | 当自定义/预设前缀未设置时，可选启用 Nomic 的 `search_query:` / `search_document:` 前缀。默认 `true`        |
 | `embeddingDtype`           | 可选的本地 ONNX dtype 覆盖（例如 `"q8"`、`"fp32"`）。设置后会传给 transformers.js 的 `pipeline({ dtype })`  |
-| `embeddingIdleTimeoutMs`   | 空闲达到该毫秒数后释放本地模型（例如 `600000` 表示 10 分钟）。`0`（默认）在进程生命周期内保持加载          |
+| `embeddingIdleTimeoutMs`   | 空闲达到该毫秒数后释放本地模型。默认 `600000`（10 分钟）。`0` 在进程生命周期内保持加载          |
 | `embeddingApiUrl`          | OpenAI 兼容嵌入 API 的基础 URL（末尾路径不超过 `/v1`）                                                      |
 | `embeddingApiKey`          | 该端点的 API 密钥（需与 `embeddingApiUrl` 一起设置）                                                        |
 

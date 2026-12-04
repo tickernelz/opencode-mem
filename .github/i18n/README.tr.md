@@ -91,7 +91,7 @@ ihtiyacınız yoktur. Uzak bir OpenCode sunucusuna karşı yalnızca CLI TUI
 çalıştırıyorsanız, eşlikçinin toast RPC olaylarına abone olabilmesi için
 o CLI’nin eklenti listesine (örneğin `cli.json`) `opencode-mem/tui` kaydedin.
 
-`@latest` (veya bir semver aralığı) ve `opencode-mem.jsonc` içinde `autoUpdate: true` (varsayılan) ile eklenti, daha yeni bir npm sürümü mevcut olduğunda OpenCode’un önbelleğe alınmış kurulumunu temizler ve yeniden başlatmanızı ister. `opencode-mem@2.26.0` gibi sabitlenmiş sürümler asla otomatik güncellenmez.
+`@latest` (veya bir semver aralığı) ve `opencode-mem.jsonc` içinde `autoUpdate: true` (varsayılan) ile eklenti, daha yeni bir **same-major** npm sürümü mevcut olduğunda OpenCode’un önbelleğe alınmış kurulumunu temizler ve yeniden başlatmanızı ister. Majörler (örn. `2.x` → `3.0`) duyurulur ama otomatik uygulanmaz — [docs/MIGRATION-3.0.md](docs/MIGRATION-3.0.md) okuyun ve önceki majörün son sürümünü bir kez çalıştırdıktan sonra bilinçli yükseltin. `opencode-mem@2.26.0` gibi sabitlenmiş sürümler asla otomatik güncellenmez.
 
 ### OpenCode v2’de otomatik bellek bağlamı
 
@@ -240,7 +240,7 @@ Sık ayarlanan üst düzey seçenekler:
 | `deduplicationEnabled` / `deduplicationSimilarityThreshold`           | `true` / `0.9`                  | Yinelenen bellekleri tespit eder ve kaldırır.                                                                                                   |
 | `autoCleanupEnabled` / `autoCleanupRetentionDays`                     | `true` / `30`                   | Günde en fazla bir kez, saklama süresinden eski istemleri ve bu süre içinde güncellenmemiş bellekleri siler. Sabitlenmiş bellekler korunur.                                   |
 | `showAutoCaptureToasts` / `showUserProfileToasts` / `showErrorToasts` | `true`                          | auto-capture, profil güncellemeleri ve hatalar için bildirimler.                                                                                |
-| `autoUpdate`                                                          | `true`                          | Daha yeni bir npm sürümü mevcut olduğunda OpenCode’un önbelleğe alınmış kurulumunu temizler.                                                    |
+| `autoUpdate`                                                          | `true`                          | Daha yeni same-major npm sürümünde OpenCode önbelleğini temizler (majörler manuel yükseltme ister).                                                    |
 
 ### Markdown vault backend (`memoryBackend`)
 
@@ -340,7 +340,7 @@ proje etiketleri arasında gruplanır; kullanıcı kapsamı ayrı kalır.
 
 Embedding’ler bellekler ve kullanıcı profili için benzerlik aramasını güçlendirir. Bunları aynı dosyada yapılandırın (`~/.config/opencode/opencode-mem.jsonc`). **MLX backend yoktur** — yerel embedding’ler Apple MLX değil, ONNX ile `@huggingface/transformers` kullanır.
 
-**Yerel (varsayılan):** yalnızca `embeddingModel` ayarlayın. İlk kullanımda model Hugging Face’ten indirilir ve `{storagePath}/.cache` altında önbelleğe alınır (varsayılan `~/.opencode-mem/data/.cache`). Ağırlıklar ana süreç yaşadığı sürece bellekte kalır; bunları o kadar milisaniyelik boşta kalma süresinden sonra serbest bırakmak için `embeddingIdleTimeoutMs` ayarlayın; sonraki bellek işlemi onları yerel önbellekten yeniden ısıtır (yeniden indirme değil, yaklaşık bir saniye).
+**Yerel (varsayılan):** yalnızca `embeddingModel` ayarlayın. İlk kullanımda model Hugging Face’ten indirilir ve `{storagePath}/.cache` altında önbelleğe alınır (varsayılan `~/.opencode-mem/data/.cache`). Ağırlıklar `embeddingIdleTimeoutMs` boşta kalana kadar bellekte kalır (varsayılan 10 dakika); sonraki bellek işlemi onları yerel önbellekten yeniden ısıtır (yeniden indirme değil, yaklaşık bir saniye). `embeddingIdleTimeoutMs: 0` onları süreç ömrü boyunca yüklü tutar.
 
 **Uzak (OpenAI uyumlu):** hem `embeddingApiUrl` hem `embeddingApiKey` ayarlayın. Eklenti ardından Bearer belirteciyle `{embeddingApiUrl}/embeddings` çağırır. `embeddingApiKey`, `memoryApiKey` ile aynı gizli biçimleri kabul eder (`literal`, `env://…`, `file://…`).
 
@@ -355,7 +355,7 @@ Embedding’ler bellekler ve kullanıcı profili için benzerlik aramasını gü
 | `embeddingDocumentPrefix`  | Belge-görevi embedding’leri için önek (`embeddingQueryPrefix` ile aynı çözüm kuralları)                                                            |
 | `embeddingUseTaskPrefixes` | Özel/ön ayar önekleri ayarlanmamışken Nomic `search_query:` / `search_document:` öneklerine katılma. Varsayılan `true`                            |
 | `embeddingDtype`           | İsteğe bağlı yerel ONNX dtype geçersiz kılması (örn. `"q8"`, `"fp32"`). Ayarlandığında transformers.js `pipeline({ dtype })`’a iletilir            |
-| `embeddingIdleTimeoutMs`   | Yerel modeli bu kadar milisaniye boşta kaldıktan sonra serbest bırakır (örn. 10 dakika için `600000`). `0` (varsayılan) süreç ömrü boyunca yüklü tutar |
+| `embeddingIdleTimeoutMs`   | Yerel modeli bu kadar milisaniye boşta kaldıktan sonra serbest bırakır. Varsayılan `600000` (10 dakika). `0` süreç ömrü boyunca yüklü tutar |
 | `embeddingApiUrl`          | OpenAI uyumlu bir embeddings API’si için temel URL (`/v1` ötesinde sondaki yol yok)                                                                |
 | `embeddingApiKey`          | O uç nokta için API anahtarı (`embeddingApiUrl` ile birlikte gerekli)                                                                              |
 

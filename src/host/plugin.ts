@@ -12,6 +12,13 @@ const memoryPlugin: Plugin = {
     // Server Context has no ui.toast; bridge toast intents to the ./tui companion.
     const toastRpc = await ctx.rpc.register(MemToast, {});
     const client = createMemHostClient(ctx, toastRpc);
+
+    // Register the host client before startMemoryRuntime so early async work
+    // (provider refresh, pending captures) never hits "v2 client not initialized".
+    const { setV2Client, setStructuredOutputTimeoutConfig } = await loadOpencodeProvider();
+    setV2Client(client);
+    setStructuredOutputTimeoutConfig(CONFIG.opencodeTimeoutMs);
+
     const runtime = await startMemoryRuntime({
       client,
       directory: ctx.location.directory,
@@ -39,12 +46,6 @@ const memoryPlugin: Plugin = {
         }));
       },
     });
-
-    // Route internal structured-output calls through the host client. The
-    // bundled provider module must not import config.js itself.
-    const { setV2Client, setStructuredOutputTimeoutConfig } = await loadOpencodeProvider();
-    setV2Client(client);
-    setStructuredOutputTimeoutConfig(CONFIG.opencodeTimeoutMs);
 
     return registerMemoryPlugin(ctx, runtime);
   },

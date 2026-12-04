@@ -81,7 +81,7 @@
   // "webServerAuthPassword": "",
   // "webServerAuthUsername": "",
 
-  // Required when webServerHost is not loopback. Protects /api/* with Bearer / X-Opencode-Mem-Token.
+  // Required when webServerHost is not loopback. Protects /api/v2/* with Bearer / X-Opencode-Mem-Token.
   // "webServerApiToken": "env://OPENCODE_MEM_WEB_TOKEN",
 
   // ============================================

@@ -124,7 +124,7 @@ cannot call `ui.toast` directly). You do not need a second entry in
 register `opencode-mem/tui` in that CLI's plugin list (for example
 `cli.json`) so the companion can subscribe to toast RPC events.
 
-With `@latest` (or a semver range) and `autoUpdate: true` in `opencode-mem.jsonc` (default), the plugin clears OpenCode's cached install when a newer npm release is available and asks you to restart. Pinned versions like `opencode-mem@2.26.0` are never auto-updated.
+With `@latest` (or a semver range) and `autoUpdate: true` in `opencode-mem.jsonc` (default), the plugin clears OpenCode's cached install when a newer **same-major** npm release is available and asks you to restart. Majors (for example `2.x` → `3.0`) are announced but not applied automatically — upgrade deliberately after reading [docs/MIGRATION-3.0.md](docs/MIGRATION-3.0.md) and running the latest previous major once against your `storagePath`. Pinned versions like `opencode-mem@2.26.0` are never auto-updated.
 
 ### Automatic memory context on OpenCode v2
 
@@ -298,7 +298,7 @@ Commonly tuned top-level options:
 | `deduplicationEnabled` / `deduplicationSimilarityThreshold`           | `true` / `0.9`                  | Detect and remove duplicate memories.                                                                                           |
 | `autoCleanupEnabled` / `autoCleanupRetentionDays`                     | `true` / `30`                   | At most once a day, delete prompts older than, and memories not updated within, the retention window. Pinned memories are kept. |
 | `showAutoCaptureToasts` / `showUserProfileToasts` / `showErrorToasts` | `true`                          | Toasts for auto-capture, profile updates and errors.                                                                            |
-| `autoUpdate`                                                          | `true`                          | Clear OpenCode's cached install when a newer npm release is available.                                                          |
+| `autoUpdate`                                                          | `true`                          | Clear OpenCode's cached install when a newer same-major npm release is available (majors require a manual upgrade).             |
 
 Profile context limits are set by `userProfileInjectPreferences` (default `5`), `userProfileInjectPatterns` (`5`), and `userProfileInjectWorkflows` (`3`). These control how many items are injected into the LLM conversation, not how many are displayed in the web UI.
 

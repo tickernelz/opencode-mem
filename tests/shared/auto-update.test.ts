@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import {
   checkAutoUpdate,
   isAutoUpdatableSpec,
+  isSameMajor,
   isVersionNewer,
   startAutoUpdate,
   updateRemoveDir,
@@ -18,6 +19,14 @@ describe("auto-update helpers", () => {
     expect(isVersionNewer("2.26.0", "2.26.0-beta.1")).toBe(true);
     expect(isVersionNewer("2.26.1-beta.1", "2.26.0")).toBe(true);
     expect(isVersionNewer("2.26.0-beta.2", "2.26.0-beta.1")).toBe(true);
+  });
+
+  it("isSameMajor only matches within a major line", () => {
+    expect(isSameMajor("2.45.0", "2.44.0")).toBe(true);
+    expect(isSameMajor("2.44.1", "2.44.0")).toBe(true);
+    expect(isSameMajor("3.0.0", "2.44.0")).toBe(false);
+    expect(isSameMajor("3.0.0", "3.0.0-beta.1")).toBe(true);
+    expect(isSameMajor("bogus", "2.44.0")).toBe(false);
   });
 
   it("isAutoUpdatableSpec allows latest and ranges", () => {
@@ -128,6 +137,30 @@ describe("auto-update checkAutoUpdate", () => {
       fetchLatestVersion: async () => "2.26.0",
     });
     expect(result).toEqual({ updated: false });
+  });
+
+  it("skips major bumps without removing the install", async () => {
+    const rootDir = await mkdtemp(join(tmpdir(), "mem-check-major-"));
+    await writePackageJson(rootDir, { name: "opencode-mem", version: "2.44.0" });
+    const removed: string[] = [];
+
+    const result = await checkAutoUpdate(AbortSignal.timeout(1000), {
+      findPackageDir: async () => rootDir,
+      fetchLatestVersion: async () => "3.0.0",
+      updateRemoveDir: async () => join(rootDir, "opencode-mem@latest"),
+      removeDir: async (path) => {
+        removed.push(path);
+      },
+    });
+
+    expect(result).toEqual({
+      updated: false,
+      skippedMajor: true,
+      name: "opencode-mem",
+      current: "2.44.0",
+      latest: "3.0.0",
+    });
+    expect(removed).toEqual([]);
   });
 
   it("returns updated:false when install is not auto-updatable", async () => {

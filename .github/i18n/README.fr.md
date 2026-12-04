@@ -94,7 +94,7 @@ Pour OpenCode v2, ajoutez le paquet à la liste native `plugins` :
 
 OpenCode charge aussi automatiquement le compagnon `./tui` du paquet pour que les toasts d'auto-capture / de profil / d'erreur s'affichent dans le TUI (les plugins serveur ne peuvent pas appeler `ui.toast` directement). Pas besoin d'une deuxième entrée dans `plugins`. Si vous utilisez un TUI CLI seul face à un serveur OpenCode distant, enregistrez `opencode-mem/tui` dans la liste de plugins de ce CLI (par exemple `cli.json`) pour que le compagnon puisse s'abonner aux événements RPC de toast.
 
-Avec `@latest` (ou une plage semver) et `autoUpdate: true` dans `opencode-mem.jsonc` (par défaut), le plugin vide l'installation en cache d'OpenCode quand une nouvelle release npm est disponible et vous demande de redémarrer. Les versions épinglées comme `opencode-mem@2.26.0` ne sont jamais mises à jour automatiquement.
+Avec `@latest` (ou une plage semver) et `autoUpdate: true` dans `opencode-mem.jsonc` (par défaut), le plugin vide l'installation en cache d'OpenCode quand une nouvelle release npm **du même major** est disponible et vous demande de redémarrer. Les majors (p. ex. `2.x` → `3.0`) sont annoncées mais pas appliquées automatiquement — lisez [docs/MIGRATION-3.0.md](docs/MIGRATION-3.0.md) et lancez d'abord le dernier major précédent avant de migrer. Les versions épinglées comme `opencode-mem@2.26.0` ne sont jamais mises à jour automatiquement.
 
 ### Contexte mémoire automatique sur OpenCode v2
 
@@ -241,7 +241,7 @@ Options de premier niveau couramment ajustées :
 | `deduplicationEnabled` / `deduplicationSimilarityThreshold` | `true` / `0.9` | Détecte et retire les mémoires en double. |
 | `autoCleanupEnabled` / `autoCleanupRetentionDays` | `true` / `30` | Au plus une fois par jour, supprime les prompts plus vieux que la fenêtre de rétention et les mémoires non mises à jour dans cette fenêtre. Les mémoires épinglées sont conservées. |
 | `showAutoCaptureToasts` / `showUserProfileToasts` / `showErrorToasts` | `true` | Toasts pour l'auto-capture, les mises à jour du profil et les erreurs. |
-| `autoUpdate` | `true` | Vide l'installation en cache d'OpenCode quand une nouvelle release npm est disponible. |
+| `autoUpdate` | `true` | Vide l'installation en cache d'OpenCode pour une release npm same-major (les majors exigent une mise à niveau manuelle). |
 
 Les limites de contexte du profil sont définies par `userProfileInjectPreferences` (défaut `5`), `userProfileInjectPatterns` (`5`) et `userProfileInjectWorkflows` (`3`). Elles contrôlent le nombre d'éléments injectés dans la conversation LLM, pas le nombre affiché dans l'interface web. Les clés `maxProfileItems` / `userProfileDisplay*` ont été retirées en 3.0 ; utilisez `userProfileInjectPreferences`, `userProfileInjectPatterns` et `userProfileInjectWorkflows`.
 
@@ -313,7 +313,7 @@ Passe d'arrière-plan opt-in qui trouve les mémoires **liées** (via `dreaming.
 
 Les embeddings alimentent la recherche de similarité des mémoires et du profil utilisateur. Configurez-les dans le même fichier (`~/.config/opencode/opencode-mem.jsonc`). Il n'y a **pas de backend MLX** — les embeddings locaux utilisent `@huggingface/transformers` avec ONNX, pas Apple MLX.
 
-**Local (défaut) :** ne définissez qu'`embeddingModel`. Au premier usage, le modèle est téléchargé depuis Hugging Face et mis en cache sous `{storagePath}/.cache` (défaut `~/.opencode-mem/data/.cache`). Les poids restent résidents pendant toute la vie du processus hôte ; définissez `embeddingIdleTimeoutMs` pour les libérer après ce nombre de millisecondes d'inactivité, et la prochaine opération de mémoire les réchauffe depuis le cache local (environ une seconde, pas un re-téléchargement).
+**Local (défaut) :** ne définissez qu'`embeddingModel`. Au premier usage, le modèle est téléchargé depuis Hugging Face et mis en cache sous `{storagePath}/.cache` (défaut `~/.opencode-mem/data/.cache`). Les poids restent résidents jusqu'à `embeddingIdleTimeoutMs` d'inactivité (défaut 10 minutes) ; la prochaine opération de mémoire les réchauffe depuis le cache local (environ une seconde, pas un re-téléchargement). `embeddingIdleTimeoutMs: 0` les garde chargés pendant toute la vie du processus.
 
 **Distant (compatible OpenAI) :** définissez à la fois `embeddingApiUrl` et `embeddingApiKey`. Le plugin appelle alors `{embeddingApiUrl}/embeddings` avec un jeton Bearer. `embeddingApiKey` accepte les mêmes formats de secret que `memoryApiKey` (`literal`, `env://…`, `file://…`).
 
@@ -328,7 +328,7 @@ Les embeddings alimentent la recherche de similarité des mémoires et du profil
 | `embeddingDocumentPrefix` | Préfixe pour les embeddings de tâche de document (mêmes règles de résolution qu'`embeddingQueryPrefix`) |
 | `embeddingUseTaskPrefixes` | Préfixes Nomic `search_query:` / `search_document:` opt-in quand les préfixes personnalisés/préréglés ne sont pas définis. Défaut `true` |
 | `embeddingDtype` | Remplacement optionnel du dtype ONNX local (p. ex. `"q8"`, `"fp32"`). Une fois défini, passé à `pipeline({ dtype })` de transformers.js |
-| `embeddingIdleTimeoutMs` | Libère le modèle local après ce nombre de millisecondes d'inactivité (p. ex. `600000` pour 10 minutes). `0` (défaut) le garde chargé pendant toute la vie du processus |
+| `embeddingIdleTimeoutMs` | Libère le modèle local après ce nombre de millisecondes d'inactivité. Défaut `600000` (10 minutes). `0` le garde chargé pendant toute la vie du processus |
 | `embeddingApiUrl` | URL de base d'une API d'embeddings compatible OpenAI (pas de chemin au-delà de `/v1`) |
 | `embeddingApiKey` | Clé API pour cet endpoint (requise avec `embeddingApiUrl`) |
 

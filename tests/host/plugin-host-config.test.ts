@@ -200,15 +200,15 @@ describe("structured-output agent config (issue #189)", () => {
 
 describe("structured-output chat.params thinking disable (issue #253)", () => {
   it("forces thinking disabled after variant merge for the structured agent", () => {
-    const output = {
-      options: {
-        reasoningEffort: "high",
-        thinking: { type: "enabled" },
-      },
+    const options = {
+      reasoningEffort: "high",
+      thinking: { type: "enabled" },
     };
+    const output = { options };
 
     applyStructuredOutputChatParams({ agent: STRUCTURED_OUTPUT_AGENT }, output);
 
+    expect(output.options).toBe(options);
     expect(output.options).toEqual({
       reasoningEffort: "high",
       thinking: { type: "disabled" },

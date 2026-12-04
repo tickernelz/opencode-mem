@@ -91,7 +91,7 @@ opencode-mem **لا** يتطلب وحدة معالجة رسومات (GPU). تع�
 سجّل `opencode-mem/tui` في قائمة مكونات ذلك CLI (مثلًا
 `cli.json`) حتى يتمكن الرفيق من الاشتراك في أحداث toast عبر RPC.
 
-مع `@latest` (أو نطاق semver) و`autoUpdate: true` في `opencode-mem.jsonc` (الافتراضي)، يمسح المكون الإضافي تثبيت OpenCode المخزَّن مؤقتًا عندما يتوفر إصدار npm أحدث ويطلب منك إعادة التشغيل. الإصدارات المثبتة مثل `opencode-mem@2.26.0` لا تُحدَّث تلقائيًا أبدًا.
+مع `@latest` (أو نطاق semver) و`autoUpdate: true` في `opencode-mem.jsonc` (الافتراضي)، يمسح المكون الإضافي تثبيت OpenCode المخزَّن مؤقتًا عندما يتوفر إصدار npm أحدث **لنفس الإصدار الرئيسي** ويطلب منك إعادة التشغيل. الإصدارات الرئيسية (مثل `2.x` → `3.0`) تُعلن دون تطبيق تلقائي — اقرأ [docs/MIGRATION-3.0.md](docs/MIGRATION-3.0.md) وشغِّل أحدث الإصدار الرئيسي السابق مرة واحدة قبل الترقية يدويًا. الإصدارات المثبتة مثل `opencode-mem@2.26.0` لا تُحدَّث تلقائيًا أبدًا.
 
 ### سياق الذاكرة التلقائي على OpenCode v2
 
@@ -238,7 +238,7 @@ memory({ mode: "import", inputPath: "./memories.json" });
 | `deduplicationEnabled` / `deduplicationSimilarityThreshold`           | `true` / `0.9`                  | اكتشاف الذكريات المكررة وإزالتها.                                                                                    |
 | `autoCleanupEnabled` / `autoCleanupRetentionDays`                     | `true` / `30`                   | مرة واحدة يوميًا على الأكثر، حذف المطالبات الأقدم من فترة الاحتفاظ والذكريات التي لم تُحدَّث خلالها. الذكريات المثبّتة تُحفظ.               |
 | `showAutoCaptureToasts` / `showUserProfileToasts` / `showErrorToasts` | `true`                          | إشعارات منبثقة لـ auto-capture وتحديثات الملف الشخصي والأخطاء.                                                        |
-| `autoUpdate`                                                          | `true`                          | مسح التثبيت المخزّن مؤقتًا لـ OpenCode عند توفر إصدار npm أحدث.                                                       |
+| `autoUpdate`                                                          | `true`                          | مسح التثبيت المخزّن مؤقتًا لـ OpenCode عند توفر إصدار npm أحدث لنفس الإصدار الرئيسي (الترقية الرئيسية يدوية).                                                       |
 
 ### خلفية Markdown vault (`memoryBackend`)
 
@@ -336,7 +336,7 @@ memory({ mode: "import", inputPath: "./memories.json" });
 
 تشغّل التضمينات البحث بالتشابه للذكريات وملف المستخدم. أعدها في نفس الملف (`~/.config/opencode/opencode-mem.jsonc`). **لا توجد خلفية MLX** — التضمينات المحلية تستخدم `@huggingface/transformers` مع ONNX، وليس Apple MLX.
 
-**محلي (الافتراضي):** عيّن فقط `embeddingModel`. عند أول استخدام يُنزَّل النموذج من Hugging Face ويُخزَّن مؤقتًا تحت `{storagePath}/.cache` (الافتراضي `~/.opencode-mem/data/.cache`). تبقى الأوزان محمّلة في الذاكرة طوال عمر العملية المضيفة؛ عيّن `embeddingIdleTimeoutMs` لتحريرها بعد ذلك العدد من أجزاء الثانية من الخمول، وستعيد عملية الذاكرة التالية تحميلها من ذاكرة التخزين المؤقت المحلية (حوالي ثانية، وليس إعادة تنزيل).
+**محلي (الافتراضي):** عيّن فقط `embeddingModel`. عند أول استخدام يُنزَّل النموذج من Hugging Face ويُخزَّن مؤقتًا تحت `{storagePath}/.cache` (الافتراضي `~/.opencode-mem/data/.cache`). تبقى الأوزان محمّلة حتى انقضاء `embeddingIdleTimeoutMs` من الخمول (الافتراضي 10 دقائق)؛ وستعيد عملية الذاكرة التالية تحميلها من ذاكرة التخزين المؤقت المحلية (حوالي ثانية، وليس إعادة تنزيل). عيّن `embeddingIdleTimeoutMs: 0` لإبقائها محمّلة طوال عمر العملية.
 
 **بعيد (متوافق مع OpenAI):** عيّن كلًا من `embeddingApiUrl` و`embeddingApiKey`. يستدعي المكون الإضافي حينها `{embeddingApiUrl}/embeddings` برمز Bearer. يقبل `embeddingApiKey` نفس صيغ الأسرار التي يقبلها `memoryApiKey` (`literal`، `env://…`، `file://…`).
 
@@ -351,7 +351,7 @@ memory({ mode: "import", inputPath: "./memories.json" });
 | `embeddingDocumentPrefix`  | بادئة لتضمينات مهمة المستند (نفس قواعد الحل مثل `embeddingQueryPrefix`)                                                                    |
 | `embeddingUseTaskPrefixes` | الاشتراك الاختياري في بادئات Nomic `search_query:` / `search_document:` عندما تكون البادئات المخصصة/المسبقة غير معيَّنة. الافتراضي `true` |
 | `embeddingDtype`           | تجاوز اختياري لنوع بيانات ONNX المحلي (مثل `"q8"`، `"fp32"`). عند التعيين، يُمرَّر إلى transformers.js `pipeline({ dtype })`               |
-| `embeddingIdleTimeoutMs`   | تحرير النموذج المحلي بعد هذا العدد من أجزاء الثانية من الخمول (مثل `600000` لـ 10 دقائق). `0` (الافتراضي) يبقيه محمّلًا طوال عمر العملية |
+| `embeddingIdleTimeoutMs`   | تحرير النموذج المحلي بعد هذا العدد من أجزاء الثانية من الخمول. الافتراضي `600000` (10 دقائق). `0` يبقيه محمّلًا طوال عمر العملية |
 | `embeddingApiUrl`          | عنوان URL الأساسي لـ API تضمينات متوافق مع OpenAI (بدون مسار لاحق بعد `/v1`)                                                               |
 | `embeddingApiKey`          | مفتاح API لتلك النقطة (مطلوب مع `embeddingApiUrl`)                                                                                         |
 

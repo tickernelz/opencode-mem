@@ -6,6 +6,15 @@ Breaking changes for the 3.0 cut. Read this before upgrading from 2.x.
 
 1. OpenCode **v2** is required (`@opencode/plugin`). The V1 plugin API is gone.
 2. Run the **latest 2.x** release once against your existing `storagePath` so legacy libSQL/DiskANN shards finish converting. **3.0 fails fast** on legacy stores.
+3. Prefer installing **`opencode-mem@3`** (or a `3.x` range) after that — do not rely on `autoUpdate` to cross majors.
+
+## Auto-update and majors
+
+`autoUpdate` (default `true`) only pulls **same-major** releases (`2.x→2.y`, `3.x→3.y`). When a new major is on npm, the plugin logs/toasts that it is available but **does not** clear the install. Upgrade deliberately:
+
+1. Run latest `2.x` once (legacy store conversion).
+2. Clean OpenCode's cached package if needed, e.g. remove `~/.cache/opencode/**/opencode-mem@*` wrappers after switching the plugin spec.
+3. Point the host at `opencode-mem@3` / `@3` / a pinned `3.x` version and restart.
 
 ## Config removals / renames
 
@@ -20,7 +29,7 @@ Breaking changes for the 3.0 cut. Read this before upgrading from 2.x.
 | `embeddingIdleTimeoutMs` default `0`                                          | Default `600000` (10 minutes)                                                                                        |
 | `embeddingUseTaskPrefixes` default `false`                                    | Default `true` (Nomic). Re-embed after upgrade if you relied on unprefixed vectors; set `false` to keep old behavior |
 
-`databaseEncryptionEnabled` remains **opt-in** (`false` by default).
+`databaseEncryptionEnabled` remains **opt-in** (`false` by default). If you enable encryption on an already-modern Turso store, 3.0 preserves `session_id`, soft-deleted trash (`deleted_at`), and the schema `user_version` watermark.
 
 ## Package exports
 
@@ -54,6 +63,8 @@ Internal handlers use native OpenCode v2 names only:
 - Compaction memory inject: `session.compaction.ended`
 - Capture evidence: `session.inbox.delivered`, `session.step.started`, `session.text.ended`, `session.tool.*` (no V1 `message.updated` / `message.part.updated`)
 
+Structured output for capture / profile learning uses the host `session.generate` / `generate.text` path (no separate host agent registration required).
+
 ## Providers
 
 Built-in vendor presets remain selectable via `memoryProvider`, but new vendors should be added through **`memoryProviders`** (user registry) instead of first-class code. Prefer protocol ids (`openai-chat`, `openai-responses`, `anthropic`, `minimax`) plus registry entries for custom endpoints.
@@ -61,7 +72,8 @@ Built-in vendor presets remain selectable via `memoryProvider`, but new vendors 
 ## After upgrade checklist
 
 - [ ] Latest 2.x ran successfully against this `storagePath`
-- [ ] OpenCode plugins list uses `opencode-mem@3` (or `@latest` on 3.x)
+- [ ] OpenCode plugins list uses `opencode-mem@3` (or a `3.x` range — not only `@latest` while still on 2.x auto-update)
 - [ ] Remove `injectOn`, profile display keys, `uberllm` / `google-gemini`
 - [ ] Point any external HTTP clients at `/api/v2/…`
 - [ ] If recall quality drops after Nomic prefixes: run Web UI re-embed, or set `embeddingUseTaskPrefixes: false`
+- [ ] Clear stale OpenCode package cache wrappers if the host still loads an old major

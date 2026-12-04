@@ -116,8 +116,8 @@ describe("OpenCode v2 plugin adapter", () => {
         capturePrompt: async () => true,
         load: async () => "remembered context",
       },
-      handleChatParams: async (input: any) => {
-        modelInput = input;
+      handleChatParams: async (input: any, output?: any) => {
+        modelInput = { input, output };
       },
       handleEvent: async (input: any) => {
         eventInput = input;
@@ -152,15 +152,22 @@ describe("OpenCode v2 plugin adapter", () => {
     const contextEvent = {
       sessionID: "ses-1",
       model: { providerID: "anthropic", id: "claude" },
+      agent: "build",
+      options: { temperature: 0.2 },
       system: [] as Array<{ type: string; text: string }>,
     };
     await hooks.get("context")?.(contextEvent);
 
     expect(contextEvent.system).toEqual([{ type: "text", text: "remembered context" }]);
     expect(modelInput).toEqual({
-      message: { id: "msg-1" },
-      model: { providerID: "anthropic", id: "claude" },
+      input: {
+        message: { id: "msg-1" },
+        model: { providerID: "anthropic", id: "claude" },
+        agent: "build",
+      },
+      output: contextEvent,
     });
+    expect(contextEvent.options).toEqual({ temperature: 0.2 });
 
     await eventHandled;
     expect(eventInput).toEqual({
@@ -169,5 +176,29 @@ describe("OpenCode v2 plugin adapter", () => {
 
     await cleanup();
     expect(disposed).toBe(true);
+  });
+
+  it("fails closed when the host lacks OpenCode v2 session.hook", async () => {
+    const ctx = {
+      location: { directory: "/workspace/project" },
+      tool: { transform: async () => {} },
+      session: {},
+      event: { subscribe: async function* () {} },
+    } as any;
+
+    await expect(
+      registerMemoryPlugin(ctx, {
+        executeMemoryTool: async () => "{}",
+        handleChatParams: async () => {},
+        handleEvent: async () => {},
+        dispose: async () => {},
+        memoryContext: {
+          enabled: () => true,
+          refreshOnPrompt: () => false,
+          capturePrompt: async () => true,
+          load: async () => "",
+        },
+      })
+    ).rejects.toThrow(/session\.hook is required/);
   });
 });

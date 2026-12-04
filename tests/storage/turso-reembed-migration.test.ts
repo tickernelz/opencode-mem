@@ -110,6 +110,42 @@ describe("turso re-embed migration safety", () => {
     expect(Number(metadata?.value)).toBe(4);
   });
 
+  it("preserves session_id and soft-deleted trash across re-embed", async () => {
+    const shard = await createSourceShard();
+    const { tursoConnectionManager } =
+      await import("../../src/storage/turso/connection-manager.js");
+    const { tursoVectorSearch } = await import("../../src/storage/turso/vector-search.js");
+    const source = await tursoConnectionManager.getConnection(shard.dbPath);
+    await source.run(`UPDATE memories SET session_id = ? WHERE id = ?`, ["ses_keep", "mem_one"]);
+    await source.run(`UPDATE memories SET session_id = ? WHERE id = ?`, ["ses_trash", "mem_two"]);
+    await tursoVectorSearch.softDeleteVector(source, "mem_two");
+    const trashBefore = await source.get(`SELECT deleted_at FROM memories WHERE id = ?`, [
+      "mem_two",
+    ]);
+    expect(trashBefore?.deleted_at).not.toBeNull();
+
+    await stubEmbedding();
+    const { CONFIG } = await import("../../src/config.js");
+    CONFIG.embeddingDimensions = 4;
+
+    const { migrationService } = await import("../../src/memory/migration-service.js");
+    const result = await migrationService.migrateToNewModel("re-embed");
+    expect(result.success).toBe(true);
+    expect(result.reEmbeddedMemories).toBe(2);
+
+    const db = await tursoConnectionManager.getConnection(shard.dbPath);
+    const active = await db.get(`SELECT session_id, deleted_at FROM memories WHERE id = ?`, [
+      "mem_one",
+    ]);
+    expect(active?.session_id).toBe("ses_keep");
+    expect(active?.deleted_at).toBeNull();
+    const trash = await db.get(`SELECT session_id, deleted_at FROM memories WHERE id = ?`, [
+      "mem_two",
+    ]);
+    expect(trash?.session_id).toBe("ses_trash");
+    expect(trash?.deleted_at).not.toBeNull();
+  });
+
   it("leaves the source shard untouched when any embedding fails", async () => {
     const shard = await createSourceShard();
     await stubEmbedding("content 1");
