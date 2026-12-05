@@ -411,14 +411,15 @@ export async function startMemoryRuntime(ctx: MemoryRuntimeHost): Promise<Memory
   // run and let the next execution-terminal event re-arm the idle delay, so an
   // actively worked session never spends model time on a mid-work summary.
   // Nothing is lost — the prompts stay pending and the next capture (or the
-  // startup recovery sweep) covers them.
-  const cancelPendingIdleCapture = (sessionID: string | undefined, reason: string): void => {
+  // startup recovery sweep) covers them. session.deleted uses the same helper
+  // before capturing immediately.
+  const cancelPendingIdleCapture = (sessionID: string | undefined, reason?: string): void => {
     if (!sessionID) return;
     const pendingIdle = idleTimers.get(sessionID);
     if (!pendingIdle) return;
     clearTimeout(pendingIdle);
     idleTimers.delete(sessionID);
-    log("Deferred pending auto-capture", { sessionID, reason });
+    if (reason) log("Deferred pending auto-capture", { sessionID, reason });
   };
   // Aborted on plugin dispose: queued-but-not-started auto-capture jobs are
   // skipped; in-flight work keeps its original (uncancellable) semantics.
@@ -1301,11 +1302,7 @@ export async function startMemoryRuntime(ctx: MemoryRuntimeHost): Promise<Memory
           const sessionID = event.properties?.sessionID ?? event.properties?.info?.id;
           if (typeof sessionID === "string") {
             // Deletion supersedes a pending idle debounce for the same session.
-            const pendingIdle = idleTimers.get(sessionID);
-            if (pendingIdle) {
-              clearTimeout(pendingIdle);
-              idleTimers.delete(sessionID);
-            }
+            cancelPendingIdleCapture(sessionID);
             // Evidence checkpoint is best-effort above; still attempt recovery.
             void performAutoCapture(ctx, sessionID, directory, {
               signal: pluginLifetime.signal,
