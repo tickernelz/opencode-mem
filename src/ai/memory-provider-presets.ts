@@ -23,6 +23,7 @@ export const MEMORY_PROVIDER_PRESET_IDS = [
   "morse",
   "worldrouter",
   "requesty",
+  "rapid-mlx",
 ] as const;
 
 export type MemoryProviderPresetId = (typeof MEMORY_PROVIDER_PRESET_IDS)[number];
@@ -39,6 +40,8 @@ export interface MemoryProviderPresetDefaults {
   label?: string;
   /** Environment variables tried in order when `memoryApiKey` is omitted. */
   envKeys?: readonly string[];
+  /** Allows requests to servers that can run without authentication. */
+  apiKeyOptional?: boolean;
 }
 
 /** Wire protocol for a user-registered memory provider. Defaults to openai-chat. */
@@ -136,6 +139,13 @@ export const MEMORY_PROVIDER_PRESET_DEFAULTS: Record<
     model: "openai/gpt-4o-mini",
     envKeys: ["REQUESTY_API_KEY"],
   },
+  "rapid-mlx": {
+    apiUrl: "http://127.0.0.1:8000/v1",
+    model: "default",
+    label: "Rapid-MLX",
+    envKeys: ["RAPID_MLX_API_KEY"],
+    apiKeyOptional: true,
+  },
 };
 
 const MEMORY_PROVIDER_PRESET_ID_SET: ReadonlySet<string> = new Set(MEMORY_PROVIDER_PRESET_IDS);
@@ -177,6 +187,13 @@ export function isUserRegisteredMemoryProvider(provider: string | undefined): bo
 /** Builtin preset or user registry entry — key-only configs are allowed. */
 export function isKeyOnlyMemoryProvider(provider: string | undefined): boolean {
   return isMemoryProviderPreset(provider) || isUserRegisteredMemoryProvider(provider);
+}
+
+export function isMemoryProviderApiKeyOptional(provider: string | undefined): boolean {
+  return (
+    isMemoryProviderPreset(provider) &&
+    MEMORY_PROVIDER_PRESET_DEFAULTS[provider].apiKeyOptional === true
+  );
 }
 
 function registryEntryToDefaults(entry: MemoryProviderRegistryEntry): MemoryProviderPresetDefaults {

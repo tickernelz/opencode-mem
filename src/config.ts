@@ -7,6 +7,7 @@ import { isPlaceholderApiKey } from "./ai/api-key-placeholder.js";
 import type { AIProviderType } from "./ai/ai-provider-type.js";
 import {
   isKeyOnlyMemoryProvider,
+  isMemoryProviderApiKeyOptional,
   normalizeMemoryProviders,
   resolveMemoryProviderPresetApiKey,
   resolveMemoryProviderPresetDefaults,
@@ -697,7 +698,7 @@ const CONFIG_TEMPLATE = `{
   // "updateOnCaptureSimilarityThreshold": 0.75,
   // "updateOnCaptureMaxCandidates": 5,
   
-  // Provider type: "api-route" | "atlas-cloud" | "cheaper-inference" | "openai-chat" | "openai-responses" | "anthropic" | "minimax" | "orcarouter" | "runcrate" | "cloudgpu" | "standardcompute" | "martllm" | "aigrow" | "teamorouter" | "onomeo" | "llmtr" | "morse" | "worldrouter" | "requesty"
+  // Provider type: "api-route" | "atlas-cloud" | "cheaper-inference" | "openai-chat" | "openai-responses" | "anthropic" | "minimax" | "orcarouter" | "runcrate" | "cloudgpu" | "standardcompute" | "martllm" | "aigrow" | "teamorouter" | "onomeo" | "llmtr" | "morse" | "worldrouter" | "requesty" | "rapid-mlx"
   // Note: "openai-chat" is a generic OpenAI API-compatible mode.
   // Any service that follows the OpenAI Chat Completions API can use it via custom "memoryApiUrl".
   "memoryProvider": "openai-chat",
@@ -912,6 +913,13 @@ const CONFIG_TEMPLATE = `{
   //   // conversation context are sent to router.requesty.ai.
   //   // "memoryModel": "anthropic/claude-haiku-4-5"
 
+  // Rapid-MLX (local OpenAI-compatible Chat Completions preset for Apple Silicon):
+  //   "memoryProvider": "rapid-mlx",
+  //   // Defaults: "memoryApiUrl": "http://127.0.0.1:8000/v1", "memoryModel": "default".
+  //   // Set memoryModel to a served id or alias to select a specific model.
+  //   // Only set memoryApiKey or RAPID_MLX_API_KEY if the server uses --api-key.
+  //   // Start with: rapid-mlx serve qwen3.5-4b-4bit --port 8000
+
   // Groq (OpenAI-compatible, use openai-chat provider):
   //   "memoryProvider": "openai-chat"
   //   "memoryModel": "llama-3.3-70b-versatile"
@@ -947,7 +955,7 @@ const CONFIG_TEMPLATE = `{
   // Set to false and add "memoryTemperature": false in config when using such models
   "memoryTemperature": 0.3,
 
-  // Force tool calls on openai-chat / orcarouter / atlas-cloud / cheaper-inference / api-route / runcrate / cloudgpu / standardcompute / martllm / aigrow / teamorouter / onomeo / llmtr / morse / worldrouter / requesty (tool_choice: "required"). Default true.
+  // Force tool calls on openai-chat / orcarouter / atlas-cloud / cheaper-inference / api-route / runcrate / cloudgpu / standardcompute / martllm / aigrow / teamorouter / onomeo / llmtr / morse / worldrouter / requesty / rapid-mlx (tool_choice: "required"). Default true.
   // Some thinking/reasoning models reject forced tool choice — set false to fall back to "auto":
   // "forceToolChoice": false,
 
@@ -1781,12 +1789,13 @@ export function getAutoCaptureProviderStatus(
   const hasPlaceholderMemoryApiKey = isPlaceholderApiKey(config.memoryApiKey);
 
   // Preset providers fill endpoint/model themselves (and buildConfig resolves
-  // those defaults into CONFIG), so only an API key is required for the manual
-  // fallback path.
+  // those defaults into CONFIG), so only the preset's API key policy applies.
   if (isKeyOnlyMemoryProvider(config.memoryProvider)) {
-    if (!hasMemoryApiKey) issues.push("memoryApiKey is not configured");
+    const hasRequiredApiKey =
+      hasMemoryApiKey || isMemoryProviderApiKeyOptional(config.memoryProvider);
+    if (!hasRequiredApiKey) issues.push("memoryApiKey is not configured");
     if (hasPlaceholderMemoryApiKey) issues.push("memoryApiKey contains a placeholder value");
-    if (hasMemoryApiKey && !hasPlaceholderMemoryApiKey) {
+    if (hasRequiredApiKey && !hasPlaceholderMemoryApiKey) {
       return { ready: true, mode: "manual", issues: [] };
     }
     return { ready: false, issues };

@@ -140,12 +140,13 @@ describe("preset OpenAI chat providers", () => {
         } as Response;
       }) as typeof fetch;
 
-      const { provider, sessionManager } = makeProvider(presetId);
+      const apiKey = defaults.apiKeyOptional ? "" : "sk-preset-test";
+      const { provider, sessionManager } = makeProvider(presetId, { apiKey });
       const result = await provider.executeToolCall("system", "user", toolSchema, "session-id");
 
       expect(sessionManager.lastCreateSessionArgs?.provider).toBe(presetId);
       expect(capturedUrl).toBe(`${defaults.apiUrl}/chat/completions`);
-      expect(capturedHeaders?.["Authorization"]).toBe("Bearer sk-preset-test");
+      expect(capturedHeaders?.["Authorization"]).toBe(apiKey ? `Bearer ${apiKey}` : undefined);
       expect(capturedBody?.model).toBe(defaults.model);
       expect(capturedBody?.tool_choice).toBe("required");
       expect(result.success).toBe(true);
