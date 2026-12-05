@@ -6,6 +6,8 @@ import {
   initConfig,
   CONFIG,
   normalizeOpencodeTimeoutMs,
+  normalizeAutoCaptureIdleDelayMs,
+  AUTO_CAPTURE_IDLE_DELAY_MS_DEFAULT,
   outerStructuredOutputTimeoutMs,
   OPENCODE_TIMEOUT_MS_DEFAULT,
 } from "../../src/config.js";
@@ -1259,5 +1261,25 @@ describe("structured-output timeout derivation", () => {
     expect(normalizeOpencodeTimeoutMs(" 240000 ")).toBe(240_000);
     expect(normalizeOpencodeTimeoutMs("abc")).toBe(OPENCODE_TIMEOUT_MS_DEFAULT);
     expect(normalizeOpencodeTimeoutMs("")).toBe(OPENCODE_TIMEOUT_MS_DEFAULT);
+  });
+});
+
+describe("auto-capture idle delay config", () => {
+  it("normalizeAutoCaptureIdleDelayMs clamps and falls back to 10000", () => {
+    expect(normalizeAutoCaptureIdleDelayMs(1_200_000)).toBe(1_200_000);
+    expect(normalizeAutoCaptureIdleDelayMs(0)).toBe(0);
+    // Below the floor: negative delays would fire the timer in the past.
+    expect(normalizeAutoCaptureIdleDelayMs(-5_000)).toBe(0);
+    expect(normalizeAutoCaptureIdleDelayMs(7_200_000)).toBe(3_600_000);
+    expect(normalizeAutoCaptureIdleDelayMs(undefined)).toBe(AUTO_CAPTURE_IDLE_DELAY_MS_DEFAULT);
+    expect(normalizeAutoCaptureIdleDelayMs(Number.NaN)).toBe(AUTO_CAPTURE_IDLE_DELAY_MS_DEFAULT);
+    expect(normalizeAutoCaptureIdleDelayMs("1200000")).toBe(1_200_000);
+    expect(normalizeAutoCaptureIdleDelayMs("soon")).toBe(AUTO_CAPTURE_IDLE_DELAY_MS_DEFAULT);
+  });
+
+  it("defaults keep the historical 10 s debounce and no prompt opt-out", () => {
+    expect(AUTO_CAPTURE_IDLE_DELAY_MS_DEFAULT).toBe(10_000);
+    expect(CONFIG.autoCaptureIdleDelayMs).toBe(AUTO_CAPTURE_IDLE_DELAY_MS_DEFAULT);
+    expect(CONFIG.autoCaptureIdleResetOnPrompt).toBe(false);
   });
 });
