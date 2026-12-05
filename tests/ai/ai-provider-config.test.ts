@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it } from "bun:test"
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { MEMORY_PROVIDER_PRESET_IDS } from "../../src/ai/memory-provider-presets.js";
 import { buildMemoryProviderConfig } from "../../src/ai/provider-config.js";
 import { applySafeExtraParams } from "../../src/ai/providers/base-provider.js";
 import { OpenAIChatCompletionProvider } from "../../src/ai/providers/openai-chat-completion.js";
@@ -492,12 +493,24 @@ describe("AI provider config", () => {
     });
   });
 
-  it("still requires an API key for the requesty provider", () => {
+  it.each(MEMORY_PROVIDER_PRESET_IDS.filter((id) => id !== "rapid-mlx"))(
+    "still requires an API key for the %s provider",
+    (memoryProvider) => {
+      expect(() => buildMemoryProviderConfig({ memoryProvider })).toThrow("missing memoryApiKey");
+    }
+  );
+
+  it("builds a Rapid-MLX provider config without an API key", () => {
+    expect(buildMemoryProviderConfig({ memoryProvider: "rapid-mlx" }).apiKey).toBe("");
+  });
+
+  it("rejects a placeholder Rapid-MLX API key", () => {
     expect(() =>
       buildMemoryProviderConfig({
-        memoryProvider: "requesty",
+        memoryProvider: "rapid-mlx",
+        memoryApiKey: "sk-...",
       })
-    ).toThrow("missing memoryApiKey");
+    ).toThrow("replace the placeholder memoryApiKey value");
   });
 
   it("omits temperature for openai-chat when memoryTemperature is false", async () => {

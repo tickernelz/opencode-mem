@@ -1,6 +1,9 @@
 import type { ProviderConfig } from "./providers/base-provider.js";
 import { isPlaceholderApiKey } from "./api-key-placeholder.js";
-import { isKeyOnlyMemoryProvider } from "./memory-provider-presets.js";
+import {
+  isKeyOnlyMemoryProvider,
+  isMemoryProviderApiKeyOptional,
+} from "./memory-provider-presets.js";
 
 interface MemoryProviderRuntimeConfig {
   memoryProvider?: string;
@@ -25,17 +28,18 @@ export function buildMemoryProviderConfig(
 ): ProviderConfig {
   const memoryModel = config.memoryModel;
   const memoryApiUrl = config.memoryApiUrl;
-  const memoryApiKey = config.memoryApiKey;
+  const apiKeyOptional = isMemoryProviderApiKeyOptional(config.memoryProvider);
+  const memoryApiKey = apiKeyOptional ? config.memoryApiKey?.trim() : config.memoryApiKey;
   const issues: string[] = [];
 
   // Preset providers fill endpoint/model themselves (and config resolution
   // materializes those defaults into CONFIG), so memoryModel / memoryApiUrl
-  // are optional there. An API key is always required.
+  // are optional there.
   const isPresetProvider = isKeyOnlyMemoryProvider(config.memoryProvider);
 
   if (!memoryModel && !isPresetProvider) issues.push("missing memoryModel");
   if (!memoryApiUrl && !isPresetProvider) issues.push("missing memoryApiUrl");
-  if (!memoryApiKey) issues.push("missing memoryApiKey");
+  if (!memoryApiKey && !apiKeyOptional) issues.push("missing memoryApiKey");
   if (isPlaceholderApiKey(memoryApiKey)) issues.push("replace the placeholder memoryApiKey value");
 
   if (issues.length > 0) {

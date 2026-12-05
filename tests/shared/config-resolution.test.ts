@@ -7,6 +7,7 @@ import {
   CONFIG,
   normalizeOpencodeTimeoutMs,
   normalizeAutoCaptureIdleDelayMs,
+  getAutoCaptureProviderStatus,
   AUTO_CAPTURE_IDLE_DELAY_MS_DEFAULT,
   outerStructuredOutputTimeoutMs,
   OPENCODE_TIMEOUT_MS_DEFAULT,
@@ -1238,6 +1239,57 @@ describe("project-scoped config resolution", () => {
 
     expect(() => initConfig("/my/project")).toThrow(
       /Project config cannot set remote provider fields: memoryProvider/
+    );
+  });
+
+  it.each([
+    { description: "without an API key", envKey: undefined },
+    { description: "with RAPID_MLX_API_KEY", envKey: "rapid-mlx-test-key" },
+  ])("resolves Rapid-MLX defaults and marks manual ready $description", ({ envKey }) => {
+    const originalApiKey = process.env.RAPID_MLX_API_KEY;
+    if (envKey === undefined) {
+      delete process.env.RAPID_MLX_API_KEY;
+    } else {
+      process.env.RAPID_MLX_API_KEY = envKey;
+    }
+
+    try {
+      existsSpy = spyOn(fs, "existsSync").mockImplementation((p: unknown) =>
+        normalizePath(p).includes(".config/opencode/opencode-mem")
+      );
+      readSpy = spyOn(fs, "readFileSync").mockReturnValue(
+        JSON.stringify({ memoryProvider: "rapid-mlx" })
+      );
+
+      initConfig("/my/project");
+
+      expect(CONFIG.memoryProvider).toBe("rapid-mlx");
+      expect(CONFIG.memoryApiKey).toBe(envKey);
+      expect(CONFIG.autoCaptureProviderStatus).toEqual({
+        ready: true,
+        mode: "manual",
+        issues: [],
+      });
+      expect(buildMemoryProviderConfig(CONFIG)).toMatchObject({
+        model: "default",
+        apiUrl: "http://127.0.0.1:8000/v1",
+        apiKey: envKey ?? "",
+      });
+    } finally {
+      if (originalApiKey === undefined) {
+        delete process.env.RAPID_MLX_API_KEY;
+      } else {
+        process.env.RAPID_MLX_API_KEY = originalApiKey;
+      }
+    }
+  });
+
+  it("rejects placeholder Rapid-MLX keys and missing keys for other presets", () => {
+    expect(
+      getAutoCaptureProviderStatus({ memoryProvider: "rapid-mlx", memoryApiKey: "sk-..." }).issues
+    ).toContain("memoryApiKey contains a placeholder value");
+    expect(getAutoCaptureProviderStatus({ memoryProvider: "requesty" }).issues).toContain(
+      "memoryApiKey is not configured"
     );
   });
 });
