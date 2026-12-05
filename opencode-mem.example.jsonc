@@ -209,6 +209,19 @@
 
   "autoCaptureEnabled": true,
 
+  // How long a session must stay idle before its summary run starts, in
+  // milliseconds. Default 10000, clamped to 0..3600000. Raise it (for example
+  // 1200000 = 20 minutes) when background summaries queue up against the same
+  // model you use interactively.
+  // "autoCaptureIdleDelayMs": 1200000,
+
+  // Opt-in: when you return to a session that still has a pending summary run,
+  // drop that pending run instead of executing it — the next idle period
+  // re-arms it, so an actively worked session does not spend model time on a
+  // mid-work summary. Prompts stay pending and are covered by the next capture.
+  // Default false (a pending run fires even if you return first).
+  // "autoCaptureIdleResetOnPrompt": true,
+
   // Opt-in: before saving a new auto-capture memory, search for similar entries
   // and let the model choose add / update / supersede (old rows go to trash).
   // "updateOnCaptureEnabled": true,

@@ -238,6 +238,16 @@ must run.
 This is not a global database-size cap, and deleting rows need not immediately shrink DB/WAL
 files. No historical memories or provider-history settings are changed.
 
+**Scheduling the summary.** Auto-capture debounces the session's execution-terminal event: the
+summary runs `autoCaptureIdleDelayMs` after the last turn (default `10000`, clamped to
+`0..3600000`). Raise it — for example `1200000` (20 minutes) — when the summary model is the same
+model you use interactively and background captures keep queueing against it. With
+`autoCaptureIdleResetOnPrompt: true` (opt-in) a pending summary is dropped when you send a new
+prompt into that session instead of running anyway: the summary is not urgent while you work, and
+the next idle period re-arms the delay. Nothing is skipped — the prompts stay pending, and the next
+capture (or the startup recovery sweep after a restart) covers them. Deleting a session still
+captures immediately, and plugin shutdown clears pending timers.
+
 ### User profile
 
 The **User Profile** is a separate, cross-project summary of how you like to work (preferences, habits). It is updated on an interval (`userProfileAnalysisInterval`, default every 10 analyzed prompts), shown in the web UI’s profile view, and readable via `memory({ mode: "profile" })`. You do not populate it by hand for normal use — profile learning fills it when a provider is ready. Output language follows `autoCaptureLanguage` (default `"auto"`, mirroring the language of your prompts), the same setting used for auto-captured memories.
@@ -293,6 +303,7 @@ Commonly tuned top-level options:
 | `storagePath`                                                         | `"~/.opencode-mem/data"`        | Where the memory databases live.                                                                                                |
 | `webServerEnabled` / `webServerPort` / `webServerHost`                | `true` / `4747` / `"127.0.0.1"` | Web UI server switch, port and bind address.                                                                                    |
 | `autoCaptureEnabled`                                                  | `true`                          | Summarize idle sessions into memories (needs a provider, see [Auto-Capture AI Provider](#auto-capture-ai-provider)).            |
+| `autoCaptureIdleDelayMs` / `autoCaptureIdleResetOnPrompt`             | `10000` / `false`               | Idle wait before that summary runs, and whether returning to the session drops a pending run.                                   |
 | `similarityThreshold` / `maxMemories`                                 | `0.6` / `10`                    | Minimum similarity score and maximum number of results for memory search.                                                       |
 | `injectProfile`                                                       | `true`                          | Inject the user profile (preferences, patterns, workflows) into the AI context.                                                 |
 | `deduplicationEnabled` / `deduplicationSimilarityThreshold`           | `true` / `0.9`                  | Detect and remove duplicate memories.                                                                                           |

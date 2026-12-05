@@ -396,6 +396,30 @@ export async function startMemoryRuntime(ctx: MemoryRuntimeHost): Promise<Memory
   // (starving a finished session's summary forever once no further idle
   // events arrive).
   const idleTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  // Idle delay is configurable ("autoCaptureIdleDelayMs"). The literal fallback
+  // keeps a CONFIG object without the key (older config files, partially mocked
+  // CONFIG in tests) on the historical 10 s debounce instead of firing at once.
+  const AUTO_CAPTURE_IDLE_DELAY_FALLBACK_MS = 10_000;
+  const autoCaptureIdleDelayMs = (): number => {
+    const configured = CONFIG.autoCaptureIdleDelayMs;
+    return typeof configured === "number" && Number.isFinite(configured)
+      ? configured
+      : AUTO_CAPTURE_IDLE_DELAY_FALLBACK_MS;
+  };
+  // A pending idle timer means "this session stopped producing work". When the
+  // user returns to that session the summary is not urgent: drop the pending
+  // run and let the next execution-terminal event re-arm the idle delay, so an
+  // actively worked session never spends model time on a mid-work summary.
+  // Nothing is lost — the prompts stay pending and the next capture (or the
+  // startup recovery sweep) covers them.
+  const cancelPendingIdleCapture = (sessionID: string | undefined, reason: string): void => {
+    if (!sessionID) return;
+    const pendingIdle = idleTimers.get(sessionID);
+    if (!pendingIdle) return;
+    clearTimeout(pendingIdle);
+    idleTimers.delete(sessionID);
+    log("Deferred pending auto-capture", { sessionID, reason });
+  };
   // Aborted on plugin dispose: queued-but-not-started auto-capture jobs are
   // skipped; in-flight work keeps its original (uncancellable) semantics.
   const pluginLifetime = new AbortController();
@@ -864,7 +888,15 @@ export async function startMemoryRuntime(ctx: MemoryRuntimeHost): Promise<Memory
       capturePrompt: async (
         input: { sessionID: string },
         output: { message: { id: string }; parts: MemPart[] }
-      ) => capturePrompt(input.sessionID, output.message.id, output.parts),
+      ) => {
+        // The prompt hook is the "the user is back in this session" signal, so
+        // it also opts out of a summary that is still waiting to run. Gated on
+        // config because dropping it changes long-standing default behaviour.
+        if (CONFIG.autoCaptureIdleResetOnPrompt === true) {
+          cancelPendingIdleCapture(input.sessionID, "authored prompt in idle session");
+        }
+        return capturePrompt(input.sessionID, output.message.id, output.parts);
+      },
       load: async (sessionID: string) => {
         initConfig(directory, { onlyIfChanged: true });
         if (
@@ -1310,6 +1342,7 @@ export async function startMemoryRuntime(ctx: MemoryRuntimeHost): Promise<Memory
 
         // Same-session idles debounce into one capture; different sessions
         // each keep their own pending timer (see idleTimers comment above).
+        // The debounce window itself is configurable: "autoCaptureIdleDelayMs".
         const existingTimer = idleTimers.get(sessionID);
         if (existingTimer) clearTimeout(existingTimer);
 
@@ -1345,7 +1378,7 @@ export async function startMemoryRuntime(ctx: MemoryRuntimeHost): Promise<Memory
             // session may have re-armed a fresh timer while we ran.
             if (idleTimers.get(sessionID) === timer) idleTimers.delete(sessionID);
           }
-        }, 10000);
+        }, autoCaptureIdleDelayMs());
         idleTimers.set(sessionID, timer);
         // Dispose may have cleared the map between the cleanedUp check above
         // and this set; never leave an orphan timer armed after cleanup.

@@ -91,6 +91,25 @@ interface OpenCodeMemConfig {
   autoCaptureMaxContextBytes?: number;
   autoCaptureLanguage?: string;
   /**
+   * Milliseconds a session must stay idle before its auto-capture summary runs
+   * (the execution-terminal event is debounced by this much). Default 10000,
+   * clamped to 0..3600000; non-number/non-finite values (and non-numeric
+   * strings) fall back to the default, numeric strings are coerced. Raise it
+   * when background summaries compete for the same model you use
+   * interactively; combine with `autoCaptureIdleResetOnPrompt` so an actively
+   * worked session never spends model time on a mid-work summary.
+   */
+  autoCaptureIdleDelayMs?: number;
+  /**
+   * When true, an authored prompt in a session that already has a pending
+   * auto-capture drops that pending run: the user is back, so the summary is
+   * not urgent, and the next execution-terminal event re-arms the idle delay.
+   * Nothing is lost — the prompts stay pending and the next capture (or the
+   * startup recovery sweep) covers them. Default false (a pending capture
+   * fires even when the user returns first).
+   */
+  autoCaptureIdleResetOnPrompt?: boolean;
+  /**
    * When true, auto-capture searches for similar memories before insert and
    * may update or supersede an existing entry instead of always adding.
    * Default false (opt-in).
@@ -346,6 +365,8 @@ const DEFAULTS: Required<
   autoCaptureIterationTimeout: 30000,
   autoCaptureMaxRetries: 3,
   autoCaptureMaxContextBytes: 131072,
+  autoCaptureIdleDelayMs: 10_000,
+  autoCaptureIdleResetOnPrompt: false,
   autoCaptureProviderOrder: "opencode-first",
   updateOnCaptureEnabled: false,
   updateOnCaptureSimilarityThreshold: 0.75,
@@ -656,6 +677,19 @@ const CONFIG_TEMPLATE = `{
   // Note: Ollama may not support tool calling. Use OpenAI, Anthropic, or Groq for best results.
   
   "autoCaptureEnabled": true,
+
+  // How long a session must stay idle before its summary run starts, in
+  // milliseconds. Default 10000, clamped to 0..3600000. Raise it (for example
+  // 1200000 = 20 minutes) when background summaries queue up against the same
+  // model you use interactively.
+  // "autoCaptureIdleDelayMs": 1200000,
+
+  // Opt-in: when you return to a session that still has a pending summary run,
+  // drop that pending run instead of executing it — the next idle period
+  // re-arms it, so an actively worked session does not spend model time on a
+  // mid-work summary. Prompts stay pending and are covered by the next capture.
+  // Default false (a pending run fires even if you return first).
+  // "autoCaptureIdleResetOnPrompt": true,
 
   // Opt-in: before saving a new auto-capture memory, search for similar entries
   // and let the model choose add / update / supersede (old rows go to trash).
@@ -1289,6 +1323,25 @@ export function normalizeUserProfileCleanupTimeoutMs(value: unknown): number {
   });
 }
 
+export const AUTO_CAPTURE_IDLE_DELAY_MS_MIN = 0;
+export const AUTO_CAPTURE_IDLE_DELAY_MS_MAX = 3_600_000;
+export const AUTO_CAPTURE_IDLE_DELAY_MS_DEFAULT = 10_000;
+
+/**
+ * Idle debounce before a session's auto-capture summary runs: non-number/
+ * non-finite values fall back to the historical 10000 default (numeric strings
+ * are coerced first), otherwise the value is clamped to
+ * [AUTO_CAPTURE_IDLE_DELAY_MS_MIN, AUTO_CAPTURE_IDLE_DELAY_MS_MAX]. `0`
+ * schedules the capture immediately after the execution-terminal event.
+ */
+export function normalizeAutoCaptureIdleDelayMs(value: unknown): number {
+  return normalizeClampedTimeoutMs(value, {
+    min: AUTO_CAPTURE_IDLE_DELAY_MS_MIN,
+    max: AUTO_CAPTURE_IDLE_DELAY_MS_MAX,
+    fallback: AUTO_CAPTURE_IDLE_DELAY_MS_DEFAULT,
+  });
+}
+
 function normalizeClampedTimeoutMs(
   value: unknown,
   opts: { min: number; max: number; fallback: number }
@@ -1531,6 +1584,9 @@ function buildConfig(fileConfig: OpenCodeMemConfig) {
     autoCaptureMaxRetries: fileConfig.autoCaptureMaxRetries ?? DEFAULTS.autoCaptureMaxRetries,
     autoCaptureMaxContextBytes,
     autoCaptureLanguage: fileConfig.autoCaptureLanguage,
+    autoCaptureIdleDelayMs: normalizeAutoCaptureIdleDelayMs(fileConfig.autoCaptureIdleDelayMs),
+    autoCaptureIdleResetOnPrompt:
+      fileConfig.autoCaptureIdleResetOnPrompt ?? DEFAULTS.autoCaptureIdleResetOnPrompt,
     autoCaptureProviderOrder: normalizeAutoCaptureProviderOrder(
       fileConfig.autoCaptureProviderOrder
     ),

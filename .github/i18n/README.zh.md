@@ -181,6 +181,8 @@ Web UI 的 **Stats** 选项卡（`/stats`）一眼展示记忆系统健康状况
 
 功能列表中的这一说法即**自动捕获**：对话结束后，后台 AI 请求会总结技术工作并将其保存为记忆。你无需特殊提示。设置了 `opencodeProvider` / `opencodeModel` 时使用它们，否则回退到手动的 `memoryProvider`。
 
+**摘要的调度。** 自动捕获会对会话的执行结束事件做防抖：摘要在最后一轮之后 `autoCaptureIdleDelayMs` 才运行（默认 `10000`，限定在 `0..3600000`）。当摘要模型就是你交互使用的那个模型、后台捕获总排在它后面时，调大这个值 — 例如 `1200000`（20 分钟）。启用 `autoCaptureIdleResetOnPrompt: true`（需显式开启）后，若你在该会话中发送新的提示词，待处理的摘要会被丢弃而不是照常运行：你在工作时摘要并不紧急，下一段空闲期会重新计时。不会遗漏任何内容 — 提示词仍保持待处理状态，下一次捕获（或重启后的启动恢复扫描）会涵盖它们。删除会话仍会立即捕获，插件关闭时会清除待处理的计时器。
+
 ### 用户画像
 
 **用户画像**是一份独立的、跨项目的关于你工作方式的摘要（偏好、习惯）。它按间隔更新（`userProfileAnalysisInterval`，默认每分析 10 条提示），显示在 Web UI 的画像视图中，并可通过 `memory({ mode: "profile" })` 读取。正常使用时你无需手动填充 — 当提供商就绪时，画像学习会填充它。输出语言遵循 `autoCaptureLanguage`（默认 `"auto"`，镜像你提示的语言），与自动捕获记忆使用相同设置。
@@ -232,6 +234,7 @@ memory({ mode: "import", inputPath: "./memories.json" });
 | `storagePath`                                                         | `"~/.opencode-mem/data"`        | 记忆数据库的存放位置。                                                                                 |
 | `webServerEnabled` / `webServerPort` / `webServerHost`                | `true` / `4747` / `"127.0.0.1"` | Web UI 服务器开关、端口与绑定地址。                                                                    |
 | `autoCaptureEnabled`                                                  | `true`                          | 将空闲会话总结为记忆（需要配置提供方，参见 [Auto-Capture AI Provider](#自动捕获-ai-提供商)）。 |
+| `autoCaptureIdleDelayMs` / `autoCaptureIdleResetOnPrompt`             | `10000` / `false`               | 该摘要运行前的空闲等待时长，以及回到会话时是否丢弃待处理的运行。 |
 | `similarityThreshold` / `maxMemories`                                 | `0.6` / `10`                    | 记忆搜索的最低相似度分数与最大结果数量。                                                               |
 | `injectProfile`                                                       | `true`                          | 将用户画像（偏好、模式、工作流）注入 AI 上下文。                                                       |
 | `deduplicationEnabled` / `deduplicationSimilarityThreshold`           | `true` / `0.9`                  | 检测并移除重复记忆。                                                                                   |
