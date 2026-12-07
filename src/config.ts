@@ -1222,53 +1222,67 @@ export function normalizeEmbeddingIdleTimeoutMs(value: number): number {
   return value;
 }
 
+/** Known embedding model ids keyed for dimension lookup (HF id or API name). */
+const EMBEDDING_MODEL_DIMENSIONS: Readonly<Record<string, number>> = {
+  // Local Xenova models
+  "Xenova/nomic-embed-text-v1": 768,
+  "Xenova/nomic-embed-text-v1-unsupervised": 768,
+  "Xenova/nomic-embed-text-v1-ablated": 768,
+  "Xenova/jina-embeddings-v2-base-en": 768,
+  "Xenova/jina-embeddings-v2-base-zh": 768,
+  "Xenova/jina-embeddings-v2-base-de": 768,
+  "Xenova/jina-embeddings-v2-small-en": 512,
+  "Xenova/all-MiniLM-L6-v2": 384,
+  "Xenova/all-MiniLM-L12-v2": 384,
+  "Xenova/all-mpnet-base-v2": 768,
+  "Xenova/bge-base-en-v1.5": 768,
+  "Xenova/bge-small-en-v1.5": 384,
+  "Xenova/bge-m3": 1024,
+  "Xenova/gte-small": 384,
+  "Xenova/GIST-small-Embedding-v0": 384,
+  "Xenova/text-embedding-ada-002": 1536,
+
+  // Other local / ONNX community models
+  "intfloat/multilingual-e5-large": 1024,
+  "intfloat/multilingual-e5-base": 768,
+  "intfloat/e5-large-v2": 1024,
+  "onnx-community/Qwen3-Embedding-0.6B-ONNX": 1024,
+
+  // OpenAI API models
+  "text-embedding-3-small": 1536,
+  "text-embedding-3-large": 3072,
+  "text-embedding-ada-002": 1536,
+
+  // Cohere API models
+  "embed-english-v3.0": 1024,
+  "embed-multilingual-v3.0": 1024,
+  "embed-english-light-v3.0": 384,
+  "embed-multilingual-light-v3.0": 384,
+
+  // Google API models
+  "text-embedding-004": 768,
+  "text-multilingual-embedding-002": 768,
+
+  // Voyage AI models
+  "voyage-3": 1024,
+  "voyage-3-lite": 512,
+  "voyage-code-3": 1024,
+};
+
+/**
+ * Lowercased basenames of known Hugging Face (`org/name`) embedding models.
+ * API-only names without `/` are excluded so local Xenova ids are not treated
+ * as the same vector space as remote API models that share a basename.
+ */
+export const KNOWN_EMBEDDING_MODEL_BASENAMES: ReadonlySet<string> = new Set(
+  Object.keys(EMBEDDING_MODEL_DIMENSIONS)
+    .filter((id) => id.includes("/"))
+    .map((id) => id.slice(id.lastIndexOf("/") + 1).toLowerCase())
+    .filter(Boolean)
+);
+
 function getEmbeddingDimensions(model: string): number {
-  const dimensionMap: Record<string, number> = {
-    // Local Xenova models
-    "Xenova/nomic-embed-text-v1": 768,
-    "Xenova/nomic-embed-text-v1-unsupervised": 768,
-    "Xenova/nomic-embed-text-v1-ablated": 768,
-    "Xenova/jina-embeddings-v2-base-en": 768,
-    "Xenova/jina-embeddings-v2-base-zh": 768,
-    "Xenova/jina-embeddings-v2-base-de": 768,
-    "Xenova/jina-embeddings-v2-small-en": 512,
-    "Xenova/all-MiniLM-L6-v2": 384,
-    "Xenova/all-MiniLM-L12-v2": 384,
-    "Xenova/all-mpnet-base-v2": 768,
-    "Xenova/bge-base-en-v1.5": 768,
-    "Xenova/bge-small-en-v1.5": 384,
-    "Xenova/bge-m3": 1024,
-    "Xenova/gte-small": 384,
-    "Xenova/GIST-small-Embedding-v0": 384,
-    "Xenova/text-embedding-ada-002": 1536,
-
-    // Other local / ONNX community models
-    "intfloat/multilingual-e5-large": 1024,
-    "intfloat/multilingual-e5-base": 768,
-    "intfloat/e5-large-v2": 1024,
-    "onnx-community/Qwen3-Embedding-0.6B-ONNX": 1024,
-
-    // OpenAI API models
-    "text-embedding-3-small": 1536,
-    "text-embedding-3-large": 3072,
-    "text-embedding-ada-002": 1536,
-
-    // Cohere API models
-    "embed-english-v3.0": 1024,
-    "embed-multilingual-v3.0": 1024,
-    "embed-english-light-v3.0": 384,
-    "embed-multilingual-light-v3.0": 384,
-
-    // Google API models
-    "text-embedding-004": 768,
-    "text-multilingual-embedding-002": 768,
-
-    // Voyage AI models
-    "voyage-3": 1024,
-    "voyage-3-lite": 512,
-    "voyage-code-3": 1024,
-  };
-  return dimensionMap[model] || 768;
+  return EMBEDDING_MODEL_DIMENSIONS[model] || 768;
 }
 
 export function normalizeAutoCaptureMaxContextBytes(value: number): number {

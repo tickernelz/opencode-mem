@@ -473,7 +473,7 @@ Example — local bge-m3 (pooling defaults to CLS via preset; override if needed
 }
 ```
 
-Changing `embeddingModel`, dimensions, pooling, or task prefixes can require re-embedding stored memories so store and query vectors stay aligned. Prefer picking a model (and pooling/prefix settings) once and sticking with them for a given data directory.
+Changing `embeddingModel`, dimensions, pooling, or task prefixes can require re-embedding stored memories so store and query vectors stay aligned. Prefer picking a model (and pooling/prefix settings) once and sticking with them for a given data directory. Known Hugging Face mirrors of the same weights (for example legacy `baai/bge-m3` metadata vs config `Xenova/bge-m3`) are treated as the same vector space and do not force a re-embed.
 
 Remote embeddings bypass the local ONNX runtime on supported hosts. The plugin still needs the local database binding listed under [Prerequisites](#prerequisites). Pair remote config with the post-install prune above when you want a smaller image.
 

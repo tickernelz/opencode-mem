@@ -139,6 +139,90 @@ describe("embedding config fingerprint migration", () => {
     expect(after.needsMigration).toBe(false);
   });
 
+  it("treats legacy baai/bge-m3 metadata as compatible with Xenova/bge-m3", async () => {
+    const { shard, db, CONFIG } = await createShardWithoutFingerprint({
+      useTaskPrefixes: false,
+    });
+    const previous = {
+      model: CONFIG.embeddingModel,
+      pooling: CONFIG.embeddingPooling,
+      dtype: CONFIG.embeddingDtype,
+      queryPrefix: CONFIG.embeddingQueryPrefix,
+      documentPrefix: CONFIG.embeddingDocumentPrefix,
+    };
+    // Keep dims at the test vector size (4) so ensureTursoReady does not rewrite
+    // the shard as a legacy dimension mismatch; only the model id differs.
+    CONFIG.embeddingModel = "Xenova/bge-m3";
+    CONFIG.embeddingPooling = "cls";
+    CONFIG.embeddingDtype = "q8";
+    CONFIG.embeddingQueryPrefix = "";
+    CONFIG.embeddingDocumentPrefix = "";
+    await db.run(`INSERT OR REPLACE INTO shard_metadata (key, value) VALUES (?, ?)`, [
+      "embedding_model",
+      "baai/bge-m3",
+    ]);
+
+    try {
+      const { migrationService } = await import("../../src/memory/migration-service.js");
+      const { tursoShardManager } = await import("../../src/storage/turso/shard-manager.js");
+      const { computeEmbeddingConfigFingerprint, EMBEDDING_CONFIG_FINGERPRINT_KEY } =
+        await import("../../src/embedding/embedding.js");
+      const detect = await migrationService.detectDimensionMismatch();
+      expect(detect.needsMigration).toBe(false);
+      expect(detect.shardMismatches).toHaveLength(0);
+
+      const writeShard = await tursoShardManager.getWriteShard("project", SCOPE_HASH);
+      expect(writeShard.id).toBe(shard.id);
+
+      const modelRow = await db.get(`SELECT value FROM shard_metadata WHERE key = ?`, [
+        "embedding_model",
+      ]);
+      const fingerprintRow = await db.get(`SELECT value FROM shard_metadata WHERE key = ?`, [
+        EMBEDDING_CONFIG_FINGERPRINT_KEY,
+      ]);
+      expect(String(modelRow?.value)).toBe("Xenova/bge-m3");
+      expect(String(fingerprintRow?.value)).toBe(computeEmbeddingConfigFingerprint());
+    } finally {
+      Object.assign(CONFIG, previous);
+    }
+  });
+
+  it("still flags a custom org basename as an embedding config mismatch", async () => {
+    const { db, CONFIG } = await createShardWithoutFingerprint({
+      useTaskPrefixes: false,
+    });
+    const previous = {
+      model: CONFIG.embeddingModel,
+      pooling: CONFIG.embeddingPooling,
+      dtype: CONFIG.embeddingDtype,
+      queryPrefix: CONFIG.embeddingQueryPrefix,
+      documentPrefix: CONFIG.embeddingDocumentPrefix,
+    };
+    CONFIG.embeddingModel = "Xenova/bge-m3";
+    CONFIG.embeddingPooling = "cls";
+    CONFIG.embeddingDtype = "q8";
+    CONFIG.embeddingQueryPrefix = "";
+    CONFIG.embeddingDocumentPrefix = "";
+    await db.run(`INSERT OR REPLACE INTO shard_metadata (key, value) VALUES (?, ?)`, [
+      "embedding_model",
+      "my-org/bge-m3",
+    ]);
+
+    try {
+      const { migrationService } = await import("../../src/memory/migration-service.js");
+      const { tursoShardManager } = await import("../../src/storage/turso/shard-manager.js");
+      const detect = await migrationService.detectDimensionMismatch();
+      expect(detect.needsMigration).toBe(true);
+      expect(detect.shardMismatches[0]?.reason).toBe("embedding_config");
+
+      await expect(tursoShardManager.getWriteShard("project", SCOPE_HASH)).rejects.toThrow(
+        /embedding config mismatch/
+      );
+    } finally {
+      Object.assign(CONFIG, previous);
+    }
+  });
+
   it("force re-embeds even when fingerprints already match", async () => {
     baseDir = mkdtempSync(join(tmpdir(), "turso-embed-fp-force-"));
     const { CONFIG } = await import("../../src/config.js");

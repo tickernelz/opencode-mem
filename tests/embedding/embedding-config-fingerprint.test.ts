@@ -1,6 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import {
   computeEmbeddingConfigFingerprint,
+  embeddingFingerprintsMatch,
+  embeddingModelIdsCompatible,
   legacyEmbeddingConfigFingerprint,
   resolveStoredEmbeddingFingerprint,
 } from "../../src/embedding/embedding-config-fingerprint.js";
@@ -86,5 +88,82 @@ describe("resolveStoredEmbeddingFingerprint", () => {
     expect(resolveStoredEmbeddingFingerprint(undefined, "model-x", 384)).toBe(
       legacyEmbeddingConfigFingerprint("model-x", 384)
     );
+  });
+});
+
+describe("embeddingModelIdsCompatible", () => {
+  it("matches known mirror orgs with the same basename", () => {
+    expect(embeddingModelIdsCompatible("baai/bge-m3", "Xenova/bge-m3")).toBe(true);
+    expect(embeddingModelIdsCompatible("BAAI/bge-m3", "xenova/bge-m3")).toBe(true);
+  });
+
+  it("rejects unknown orgs and bare API names that share a basename", () => {
+    expect(embeddingModelIdsCompatible("my-org/bge-m3", "Xenova/bge-m3")).toBe(false);
+    expect(
+      embeddingModelIdsCompatible("Xenova/text-embedding-ada-002", "text-embedding-ada-002")
+    ).toBe(false);
+  });
+});
+
+describe("embeddingFingerprintsMatch", () => {
+  const base = {
+    pooling: "cls",
+    queryPrefix: "",
+    documentPrefix: "",
+    useTaskPrefixes: false,
+    dtype: "q8",
+    dimensions: 1024,
+  };
+
+  it("treats baai/bge-m3 and Xenova/bge-m3 as the same vector space", () => {
+    const legacy = computeEmbeddingConfigFingerprint({ ...base, model: "baai/bge-m3" });
+    const current = computeEmbeddingConfigFingerprint({ ...base, model: "Xenova/bge-m3" });
+    expect(legacy).not.toBe(current);
+    expect(embeddingFingerprintsMatch(legacy, current)).toBe(true);
+  });
+
+  it("rejects a custom org with the same basename", () => {
+    const stock = computeEmbeddingConfigFingerprint({ ...base, model: "Xenova/bge-m3" });
+    const custom = computeEmbeddingConfigFingerprint({ ...base, model: "my-org/bge-m3" });
+    expect(embeddingFingerprintsMatch(stock, custom)).toBe(false);
+  });
+
+  it("rejects local Xenova vs bare API model that share a basename", () => {
+    const local = computeEmbeddingConfigFingerprint({
+      ...base,
+      model: "Xenova/text-embedding-ada-002",
+      dimensions: 1536,
+      pooling: "mean",
+      dtype: "",
+    });
+    const api = computeEmbeddingConfigFingerprint({
+      ...base,
+      model: "text-embedding-ada-002",
+      dimensions: 1536,
+      pooling: "mean",
+      dtype: "",
+    });
+    expect(embeddingFingerprintsMatch(local, api)).toBe(false);
+  });
+
+  it("rejects prefix or dimension changes even when models alias", () => {
+    const baai = computeEmbeddingConfigFingerprint({ ...base, model: "baai/bge-m3" });
+    const xenovaPrefixed = computeEmbeddingConfigFingerprint({
+      ...base,
+      model: "Xenova/bge-m3",
+      useTaskPrefixes: true,
+    });
+    const xenovaDims = computeEmbeddingConfigFingerprint({
+      ...base,
+      model: "Xenova/bge-m3",
+      dimensions: 768,
+    });
+    expect(embeddingFingerprintsMatch(baai, xenovaPrefixed)).toBe(false);
+    expect(embeddingFingerprintsMatch(baai, xenovaDims)).toBe(false);
+  });
+
+  it("returns true for identical raw fingerprints without parsing", () => {
+    const fp = computeEmbeddingConfigFingerprint({ ...base, model: "Xenova/bge-m3" });
+    expect(embeddingFingerprintsMatch(fp, fp)).toBe(true);
   });
 });

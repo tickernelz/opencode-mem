@@ -3,6 +3,7 @@ import { existsSync, unlinkSync } from "node:fs";
 import { CONFIG } from "../../config.js";
 import {
   computeEmbeddingConfigFingerprint,
+  embeddingFingerprintsMatch,
   EMBEDDING_CONFIG_FINGERPRINT_KEY,
   resolveStoredEmbeddingFingerprint,
 } from "../../embedding/embedding-config-fingerprint.js";
@@ -180,7 +181,7 @@ export class TursoShardManager {
 
     // Initialize the shard file BEFORE inserting the registry row. If init throws
     // (disk full, permissions), the registry stays free of an orphan row that points
-    // at an uninitialized file — such a row would later fail isShardValid on every
+    // at an uninitialized file — such a row would later fail validateWriteShard on every
     // getWriteShard and brick all writes to this scope. initShardDb is idempotent.
     const shardDb = await tursoConnectionManager.getConnection(fullPath);
     await this.initShardDb(shardDb);
@@ -318,7 +319,17 @@ export class TursoShardManager {
     };
   }
 
-  private async hasMatchingEmbeddingConfig(db: TursoDb, shard: ShardInfo): Promise<boolean> {
+  private formatEmbeddingMismatchDetail(storedModel: string, storedDimensions: number): string {
+    return (
+      `embedding config mismatch (stored: ${storedModel} @ ${storedDimensions} dims, ` +
+      `current: ${CONFIG.embeddingModel} @ ${CONFIG.embeddingDimensions} dims)`
+    );
+  }
+
+  private async checkEmbeddingConfigCompatibility(
+    db: TursoDb,
+    shard: ShardInfo
+  ): Promise<{ ok: true } | { ok: false; reason: "missing_dims" | "mismatch"; detail?: string }> {
     const rows = await db.all(
       `SELECT key, value FROM shard_metadata
        WHERE key IN ('embedding_dimensions', 'embedding_model', ?)`,
@@ -331,11 +342,12 @@ export class TursoShardManager {
         dbPath: shard.dbPath,
         shardId: shard.id,
       });
-      return false;
+      return { ok: false, reason: "missing_dims" };
     }
 
     const storedDimensions = Number(dimsRaw);
     const configDimensions = getValidatedEmbeddingDimensions();
+    const storedModel = String(metadata.embedding_model || CONFIG.embeddingModel);
     if (storedDimensions !== configDimensions) {
       log("Shard embedding dimensions mismatch", {
         dbPath: shard.dbPath,
@@ -343,10 +355,13 @@ export class TursoShardManager {
         storedDimensions,
         configDimensions: CONFIG.embeddingDimensions,
       });
-      return false;
+      return {
+        ok: false,
+        reason: "mismatch",
+        detail: this.formatEmbeddingMismatchDetail(storedModel, storedDimensions),
+      };
     }
 
-    const storedModel = String(metadata.embedding_model || CONFIG.embeddingModel);
     const storedFingerprint = resolveStoredEmbeddingFingerprint(
       metadata[EMBEDDING_CONFIG_FINGERPRINT_KEY] != null
         ? String(metadata[EMBEDDING_CONFIG_FINGERPRINT_KEY])
@@ -355,17 +370,52 @@ export class TursoShardManager {
       storedDimensions
     );
     const currentFingerprint = computeEmbeddingConfigFingerprint();
-    if (storedFingerprint !== currentFingerprint) {
+    if (!embeddingFingerprintsMatch(storedFingerprint, currentFingerprint)) {
       log("Shard embedding config fingerprint mismatch", {
         dbPath: shard.dbPath,
         shardId: shard.id,
         storedModel,
         storedDimensions,
       });
-      return false;
+      return {
+        ok: false,
+        reason: "mismatch",
+        detail: this.formatEmbeddingMismatchDetail(storedModel, storedDimensions),
+      };
     }
 
-    return true;
+    // Mirror-alias hits (baai vs Xenova) leave stale model/fingerprint metadata.
+    // Rewrite to the current config once so later checks and tooling see the live ids.
+    const storedFingerprintRaw =
+      metadata[EMBEDDING_CONFIG_FINGERPRINT_KEY] != null
+        ? String(metadata[EMBEDDING_CONFIG_FINGERPRINT_KEY])
+        : "";
+    if (storedModel !== CONFIG.embeddingModel || storedFingerprintRaw !== currentFingerprint) {
+      await db.batch([
+        {
+          sql: `
+            INSERT OR REPLACE INTO shard_metadata (key, value)
+            VALUES ('embedding_model', ?)
+          `,
+          args: [CONFIG.embeddingModel],
+        },
+        {
+          sql: `
+            INSERT OR REPLACE INTO shard_metadata (key, value)
+            VALUES (?, ?)
+          `,
+          args: [EMBEDDING_CONFIG_FINGERPRINT_KEY, currentFingerprint],
+        },
+      ]);
+      log("Shard embedding metadata healed to current config", {
+        dbPath: shard.dbPath,
+        shardId: shard.id,
+        previousModel: storedModel,
+        currentModel: CONFIG.embeddingModel,
+      });
+    }
+
+    return { ok: true };
   }
 
   private async syncShardVectorCount(shard: ShardInfo): Promise<ShardInfo> {
@@ -382,10 +432,20 @@ export class TursoShardManager {
     return { ...shard, vectorCount: count };
   }
 
-  private async isShardValid(shard: ShardInfo): Promise<boolean> {
+  private async validateWriteShard(
+    shard: ShardInfo
+  ): Promise<{ ok: true } | { ok: false; message: string }> {
+    const leftUntouched =
+      `The original database was left untouched at ${shard.dbPath}; ` +
+      `run the migration or restore it before writing.`;
+    const shardLabel = `${shard.scope}/${shard.scopeHash}#${shard.shardIndex}`;
+
     if (!existsSync(shard.dbPath)) {
       log("Shard DB file missing", { dbPath: shard.dbPath, shardId: shard.id });
-      return false;
+      return {
+        ok: false,
+        message: `Shard ${shardLabel} is incompatible or corrupt. ${leftUntouched}`,
+      };
     }
 
     try {
@@ -398,20 +458,38 @@ export class TursoShardManager {
           dbPath: shard.dbPath,
           shardId: shard.id,
         });
-        return false;
+        return {
+          ok: false,
+          message: `Shard ${shardLabel} is incompatible or corrupt. ${leftUntouched}`,
+        };
       }
 
-      if (!(await this.hasMatchingEmbeddingConfig(db, shard))) {
-        return false;
+      const compatibility = await this.checkEmbeddingConfigCompatibility(db, shard);
+      if (!compatibility.ok) {
+        if (compatibility.reason === "mismatch" && compatibility.detail) {
+          return {
+            ok: false,
+            message:
+              `Shard ${shardLabel}: ${compatibility.detail}. ${leftUntouched} ` +
+              `Use POST /api/v2/migration/run {"strategy":"re-embed"} or the Web UI migration banner.`,
+          };
+        }
+        return {
+          ok: false,
+          message: `Shard ${shardLabel} is incompatible or corrupt. ${leftUntouched}`,
+        };
       }
 
-      return true;
+      return { ok: true };
     } catch (error) {
       log("Error validating shard DB", {
         dbPath: shard.dbPath,
         error: String(error),
       });
-      return false;
+      return {
+        ok: false,
+        message: `Shard ${shardLabel} is incompatible or corrupt. ${leftUntouched}`,
+      };
     }
   }
 
@@ -424,11 +502,9 @@ export class TursoShardManager {
         return this.createShard(scope, scopeHash, 0);
       }
 
-      if (!(await this.isShardValid(shard))) {
-        throw new Error(
-          `Shard ${shard.scope}/${shard.scopeHash}#${shard.shardIndex} is incompatible or corrupt. ` +
-            `The original database was left untouched at ${shard.dbPath}; run the migration or restore it before writing.`
-        );
+      const validity = await this.validateWriteShard(shard);
+      if (!validity.ok) {
+        throw new Error(validity.message);
       }
 
       shard = await this.syncShardVectorCount(shard);

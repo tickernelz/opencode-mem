@@ -1,4 +1,4 @@
-import { CONFIG } from "../config.js";
+import { CONFIG, KNOWN_EMBEDDING_MODEL_BASENAMES } from "../config.js";
 
 /** Fields that define the embedding vector space (persisted + cache key). */
 export type EmbeddingConfigFingerprintParts = {
@@ -12,6 +12,24 @@ export type EmbeddingConfigFingerprintParts = {
 };
 
 export const EMBEDDING_CONFIG_FINGERPRINT_KEY = "embedding_config_fingerprint";
+
+/**
+ * Hugging Face orgs that commonly host the same ONNX/weights mirror under a
+ * different prefix. Compatibility requires *both* sides to use a mirror org
+ * and the same known basename — a bare API model name must not collapse into
+ * a local Xenova id that happens to share the basename.
+ */
+const EMBEDDING_MODEL_MIRROR_ORGS = new Set([
+  "baai",
+  "xenova",
+  "nomic-ai",
+  "jinaai",
+  "sentence-transformers",
+  "intfloat",
+  "thenlper",
+  "avsolatorio",
+  "onnx-community",
+]);
 
 /**
  * Stable fingerprint for embedding config. Changing any field that alters the
@@ -63,4 +81,65 @@ export function resolveStoredEmbeddingFingerprint(
     return storedFingerprint;
   }
   return legacyEmbeddingConfigFingerprint(storedModel, storedDimensions);
+}
+
+function splitHuggingFaceModelId(model: string): { org: string; basename: string } | null {
+  const normalized = model.trim().toLowerCase();
+  if (!normalized) return null;
+  const slash = normalized.indexOf("/");
+  if (slash <= 0 || slash === normalized.length - 1) return null;
+  return {
+    org: normalized.slice(0, slash),
+    basename: normalized.slice(slash + 1),
+  };
+}
+
+/**
+ * True when two embedding model ids refer to the same known HF mirror weights
+ * (e.g. `baai/bge-m3` vs `Xenova/bge-m3`). Bare API names and unknown orgs stay
+ * distinct even if the basename string overlaps.
+ */
+export function embeddingModelIdsCompatible(a: string, b: string): boolean {
+  const left = a.trim().toLowerCase();
+  const right = b.trim().toLowerCase();
+  if (left === right) return true;
+
+  const pa = splitHuggingFaceModelId(left);
+  const pb = splitHuggingFaceModelId(right);
+  if (!pa || !pb) return false;
+  if (!EMBEDDING_MODEL_MIRROR_ORGS.has(pa.org) || !EMBEDDING_MODEL_MIRROR_ORGS.has(pb.org)) {
+    return false;
+  }
+  if (pa.basename !== pb.basename) return false;
+  return KNOWN_EMBEDDING_MODEL_BASENAMES.has(pa.basename);
+}
+
+function parseEmbeddingConfigFingerprint(
+  fingerprint: string
+): [string, string, string, string, string, string, string] | null {
+  const parts = fingerprint.split("\0");
+  if (parts.length !== 7) return null;
+  return parts as [string, string, string, string, string, string, string];
+}
+
+/**
+ * Compare two embedding fingerprints for vector-space compatibility.
+ * Exact string match wins; otherwise compare field-by-field with mirror-aware
+ * model ids so HF mirror prefixes (baai vs Xenova) do not force a re-embed.
+ */
+export function embeddingFingerprintsMatch(a: string, b: string): boolean {
+  if (a === b) return true;
+
+  const left = parseEmbeddingConfigFingerprint(a);
+  const right = parseEmbeddingConfigFingerprint(b);
+  if (!left || !right) return false;
+
+  if (!embeddingModelIdsCompatible(left[0], right[0])) {
+    return false;
+  }
+
+  for (let i = 1; i < 7; i++) {
+    if (left[i] !== right[i]) return false;
+  }
+  return true;
 }
