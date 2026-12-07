@@ -42,6 +42,15 @@ describe("waitForExclusiveStorageAccess", () => {
     expect(Date.now() - started).toBeLessThan(500);
   });
 
+  it("no-ops when storagePath is missing (mocked CONFIG)", async () => {
+    await withStorage();
+    const { CONFIG } = await import("../../src/config.js");
+    CONFIG.storagePath = undefined as unknown as string;
+    const { waitForExclusiveStorageAccess } =
+      await import("../../src/storage/turso/storage-handoff.js");
+    await waitForExclusiveStorageAccess({ timeoutMs: 2000, yieldTurns: 0 });
+  });
+
   it("yields event-loop turns before probing", async () => {
     await withStorage();
     const { waitForExclusiveStorageAccess } =

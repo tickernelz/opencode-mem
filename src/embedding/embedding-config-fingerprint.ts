@@ -1,4 +1,4 @@
-import { CONFIG, KNOWN_EMBEDDING_MODEL_BASENAMES } from "../config.js";
+import { CONFIG } from "../config.js";
 
 /** Fields that define the embedding vector space (persisted + cache key). */
 export type EmbeddingConfigFingerprintParts = {
@@ -31,6 +31,35 @@ const EMBEDDING_MODEL_MIRROR_ORGS = new Set([
   "onnx-community",
 ]);
 
+/**
+ * Lowercased basenames of known Hugging Face (`org/name`) embedding models.
+ * Kept here (not on `config.js`) so test `mock.module` stubs for CONFIG do not
+ * break fingerprint imports. API-only names without `/` are excluded.
+ */
+const KNOWN_EMBEDDING_MODEL_BASENAMES: ReadonlySet<string> = new Set(
+  [
+    "nomic-embed-text-v1",
+    "nomic-embed-text-v1-unsupervised",
+    "nomic-embed-text-v1-ablated",
+    "jina-embeddings-v2-base-en",
+    "jina-embeddings-v2-base-zh",
+    "jina-embeddings-v2-base-de",
+    "jina-embeddings-v2-small-en",
+    "all-minilm-l6-v2",
+    "all-minilm-l12-v2",
+    "all-mpnet-base-v2",
+    "bge-base-en-v1.5",
+    "bge-small-en-v1.5",
+    "bge-m3",
+    "gte-small",
+    "gist-small-embedding-v0",
+    "text-embedding-ada-002",
+    "multilingual-e5-large",
+    "multilingual-e5-base",
+    "e5-large-v2",
+    "qwen3-embedding-0.6b-onnx",
+  ].map((id) => id.toLowerCase())
+);
 /**
  * Stable fingerprint for embedding config. Changing any field that alters the
  * vector space (model, dims, pooling, prefixes, dtype) invalidates caches and

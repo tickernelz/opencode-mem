@@ -6,14 +6,27 @@ import { cleanupTursoTestDirectory } from "./turso-test-utils.js";
 
 describe("turso shard rotation", () => {
   let baseDir: string;
+  let restoreConfig: (() => void) | undefined;
 
   afterEach(async () => {
+    restoreConfig?.();
+    restoreConfig = undefined;
     await cleanupTursoTestDirectory(baseDir);
   });
 
   it("marks a full shard read-only and creates the next shard", async () => {
     baseDir = mkdtempSync(join(tmpdir(), "turso-rotation-"));
     const { CONFIG } = await import("../../src/config.js");
+    const previous = {
+      storagePath: CONFIG.storagePath,
+      embeddingDimensions: CONFIG.embeddingDimensions,
+      maxVectorsPerShard: CONFIG.maxVectorsPerShard,
+    };
+    restoreConfig = () => {
+      CONFIG.storagePath = previous.storagePath;
+      CONFIG.embeddingDimensions = previous.embeddingDimensions;
+      CONFIG.maxVectorsPerShard = previous.maxVectorsPerShard;
+    };
     CONFIG.storagePath = baseDir;
     CONFIG.embeddingDimensions = 4;
     CONFIG.maxVectorsPerShard = 1;
@@ -49,6 +62,14 @@ describe("turso shard rotation", () => {
   it("blocks writes while a migration operation owns the storage lock", async () => {
     baseDir = mkdtempSync(join(tmpdir(), "turso-operation-lock-"));
     const { CONFIG } = await import("../../src/config.js");
+    const previous = {
+      storagePath: CONFIG.storagePath,
+      embeddingDimensions: CONFIG.embeddingDimensions,
+    };
+    restoreConfig = () => {
+      CONFIG.storagePath = previous.storagePath;
+      CONFIG.embeddingDimensions = previous.embeddingDimensions;
+    };
     CONFIG.storagePath = baseDir;
     CONFIG.embeddingDimensions = 4;
     const { acquireTursoOperationLock } = await import("../../src/storage/turso/operation-lock.js");
