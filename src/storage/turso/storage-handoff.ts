@@ -49,7 +49,10 @@ export async function waitForExclusiveStorageAccess(
 
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const intervalMs = options.intervalMs ?? DEFAULT_INTERVAL_MS;
-  const probe = pickProbeDb(CONFIG.storagePath);
+  // Tests often mock CONFIG with isConfigured() true but no storagePath.
+  const storagePath = CONFIG.storagePath;
+  if (typeof storagePath !== "string" || !storagePath) return;
+  const probe = pickProbeDb(storagePath);
   if (!probe) return;
 
   const encryption = resolveDatabaseEncryption();

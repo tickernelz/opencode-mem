@@ -1270,18 +1270,6 @@ const EMBEDDING_MODEL_DIMENSIONS: Readonly<Record<string, number>> = {
   "voyage-code-3": 1024,
 };
 
-/**
- * Lowercased basenames of known Hugging Face (`org/name`) embedding models.
- * API-only names without `/` are excluded so local Xenova ids are not treated
- * as the same vector space as remote API models that share a basename.
- */
-export const KNOWN_EMBEDDING_MODEL_BASENAMES: ReadonlySet<string> = new Set(
-  Object.keys(EMBEDDING_MODEL_DIMENSIONS)
-    .filter((id) => id.includes("/"))
-    .map((id) => id.slice(id.lastIndexOf("/") + 1).toLowerCase())
-    .filter(Boolean)
-);
-
 function getEmbeddingDimensions(model: string): number {
   return EMBEDDING_MODEL_DIMENSIONS[model] || 768;
 }
