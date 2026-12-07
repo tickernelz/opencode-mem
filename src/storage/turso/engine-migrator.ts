@@ -16,6 +16,7 @@ import {
   tursoConnectionManager,
   resolveDatabaseEncryption,
   buildConnectOptions,
+  isTursoMultiProcessLockError,
 } from "./connection-manager.js";
 import { TursoDb } from "./turso-db.js";
 import { tursoShardManager } from "./shard-manager.js";
@@ -53,6 +54,65 @@ function collectCandidateDbs(): string[] {
   ];
 }
 
+/**
+ * Refuse to delete/replace `.db` + `-wal`/`-shm`/`-tshm` while another handle
+ * still owns the path (host hot-reload overlapping an older package copy).
+ */
+async function assertCanReplaceSqliteDatabase(dbPath: string): Promise<void> {
+  if (!existsSync(dbPath)) return;
+  // Both sidecars can appear during a legitimate rewrite (libSQL probe + Turso
+  // open). Only a lock error means a live foreign owner — refuse the delete.
+  if (existsSync(`${dbPath}-shm`) && existsSync(`${dbPath}-tshm`)) {
+    log("Both -shm and -tshm present before engine rewrite swap", {
+      path: dbPath,
+      hint: "Normal during libSQL→Turso rewrite; refuse only if the open is locked.",
+    });
+  }
+  const encryption = resolveDatabaseEncryption();
+  try {
+    const db = await connect(dbPath, buildConnectOptions(encryption));
+    try {
+      await db.all("SELECT 1");
+    } finally {
+      await db.close();
+    }
+  } catch (error) {
+    if (isTursoMultiProcessLockError(error)) {
+      throw new Error(
+        `Refusing to replace ${dbPath} while another process still holds it (${String(error)}). ` +
+          `Close other OpenCode sessions or wait for the previous plugin generation to dispose.`,
+        { cause: error }
+      );
+    }
+    // Other open failures (DiskANN / encryption) are handled by the rewrite path.
+  }
+}
+
+async function swapRewrittenDatabase(
+  dbPath: string,
+  stagedPath: string,
+  backupPath: string,
+  heartbeat: () => void
+): Promise<void> {
+  heartbeat();
+  try {
+    await assertCanReplaceSqliteDatabase(dbPath);
+  } catch (error) {
+    try {
+      removeSqliteDatabase(stagedPath);
+    } catch {
+      // best-effort: leave the staged file if unlink fails
+    }
+    throw error;
+  }
+  await withSqliteFileLockRetry(() => {
+    copySqliteDatabase(dbPath, backupPath);
+    removeSqliteDatabase(dbPath);
+    renameSqliteDatabase(stagedPath, dbPath);
+  });
+  heartbeat();
+}
+
 async function needsEngineRewrite(dbPath: string): Promise<boolean> {
   try {
     const encryption = resolveDatabaseEncryption();
@@ -64,6 +124,14 @@ async function needsEngineRewrite(dbPath: string): Promise<boolean> {
       await db.close();
     }
   } catch (error) {
+    // Another owner still mapped: never schedule a rewrite that would delete -shm/-wal under them.
+    if (isTursoMultiProcessLockError(error)) {
+      log("Skipping Turso engine rewrite while the database is locked by another owner", {
+        path: dbPath,
+        error: String(error),
+      });
+      return false;
+    }
     const message = error instanceof Error ? error.message : String(error);
     if (
       LIBSQL_VECTOR_INDEX_RE.test(message) ||
@@ -214,13 +282,7 @@ async function rewriteMemoryShard(dbPath: string, heartbeat: () => void): Promis
 
   // Match encryption-migrator: Windows cannot rename over an existing file (EPERM).
   // Pre-swap aborts preserve the original and may leave a staged temp file.
-  heartbeat();
-  await withSqliteFileLockRetry(() => {
-    copySqliteDatabase(dbPath, backupPath);
-    removeSqliteDatabase(dbPath);
-    renameSqliteDatabase(stagedPath, dbPath);
-  });
-  heartbeat();
+  await swapRewrittenDatabase(dbPath, stagedPath, backupPath, heartbeat);
 
   log("Migrated libSQL DiskANN shard to @tursodatabase/database", {
     dbPath,
@@ -278,13 +340,7 @@ async function rewriteGenericDb(
 
   // Match encryption-migrator: Windows cannot rename over an existing file (EPERM).
   // Pre-swap aborts preserve the original and may leave a staged temp file.
-  heartbeat();
-  await withSqliteFileLockRetry(() => {
-    copySqliteDatabase(dbPath, backupPath);
-    removeSqliteDatabase(dbPath);
-    renameSqliteDatabase(stagedPath, dbPath);
-  });
-  heartbeat();
+  await swapRewrittenDatabase(dbPath, stagedPath, backupPath, heartbeat);
   log("Migrated auxiliary DB to @tursodatabase/database", { dbPath, backupPath });
 }
 

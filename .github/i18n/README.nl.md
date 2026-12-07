@@ -80,7 +80,7 @@ Voor OpenCode v2 voeg je het pakket toe aan de native `plugins`-lijst:
 
 ```jsonc
 {
-  "plugins": ["opencode-mem@latest"],
+  "plugins": ["opencode-mem@3"],
 }
 ```
 
@@ -91,7 +91,19 @@ kunnen `ui.toast` niet rechtstreeks aanroepen). Je hebt geen tweede entry in
 draait, registreer `opencode-mem/tui` in de pluginlijst van die CLI (bijvoorbeeld
 `cli.json`) zodat de companion kan inschrijven op toast-RPC-events.
 
-Met `@latest` (of een semver-bereik) en `autoUpdate: true` in `opencode-mem.jsonc` (standaard) wist de plugin de gecachte OpenCode-installatie wanneer een nieuwere **same-major**-npm-release beschikbaar is en vraagt je om te herstarten. Majors (bijv. `2.x` → `3.0`) worden aangekondigd maar niet automatisch toegepast — lees [docs/MIGRATION-3.0.md](docs/MIGRATION-3.0.md) en draai eerst de laatste vorige major vóór je migreert. Vastgezette versies zoals `opencode-mem@2.26.0` worden nooit automatisch bijgewerkt.
+Gebruik `opencode-mem@3` zodat OpenCode op de 3.x-lijn blijft. Verkies dat boven
+`@latest`: OpenCode zelf installeert en hot-reloadt plugins als `name@latest`
+(en semver-ranges) bij start en ongeveer elke 24 uur, ook over majors heen
+(`2.x` → `3.0`). Dat hostpad leest **`autoUpdate` in `opencode-mem.jsonc` niet**.
+Blijf op 2.x met `opencode-mem@2` of `opencode-mem@latest-2`. Een exacte versie
+(bijv. `opencode-mem@3.0.4`) laat OpenCode met rust.
+
+Apart wist de plugin bij `autoUpdate: true` (standaard) onder een OpenCode-
+`@latest`-/range-wrapper de cache bij een nieuwere **same-major**-release en
+vraagt om herstart. Die schakelaar houdt `@latest` niet op een oudere major.
+Exacte wrappers zoals `opencode-mem@3.0.4` wist de plugin ook niet. Legacy-
+stores migreren bij de eerste 3.0.1+-boot — zie
+[docs/MIGRATION-3.0.md](docs/MIGRATION-3.0.md).
 
 ### Automatische geheugencontext op OpenCode v2
 
@@ -241,7 +253,7 @@ Vaak aangepaste opties op het hoogste niveau:
 | `deduplicationEnabled` / `deduplicationSimilarityThreshold`           | `true` / `0.9`                  | Detecteert en verwijdert dubbele herinneringen.                                                                                       |
 | `autoCleanupEnabled` / `autoCleanupRetentionDays`                     | `true` / `30`                   | Verwijdert maximaal één keer per dag prompts die ouder zijn dan de bewaartermijn en herinneringen die niet binnen die termijn zijn bijgewerkt. Vastgezette herinneringen blijven behouden. |
 | `showAutoCaptureToasts` / `showUserProfileToasts` / `showErrorToasts` | `true`                          | Toasts voor auto-capture, profielupdates en fouten.                                                                                   |
-| `autoUpdate`                                                          | `true`                          | Wist de gecachte installatie van OpenCode bij een nieuwere same-major-release (majors vereisen een handmatige upgrade).                 |
+| `autoUpdate`                                                          | `true`                          | Wist de OpenCode-cache bij een nieuwere same-major-release (stopt de host niet bij `@latest` over majors).                               |
 
 ### Markdown-vault-backend (`memoryBackend`)
 

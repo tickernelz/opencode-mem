@@ -515,8 +515,10 @@
   // Optional override: "databaseEncryptionKey": "env://OPENCODE_MEM_DB_KEY",
   "databaseEncryptionCipher": "aes256gcm",
 
-  // Automatically update when installed as opencode-mem@latest (or a range).
-  // Pinned versions like opencode-mem@2.26.0 are never auto-updated.
+  // Clear OpenCode's cached install for a newer same-major npm release when the
+  // plugin lives under an @latest / range wrapper. Does not stop OpenCode from
+  // following opencode-mem@latest across majors — prefer plugins: ["opencode-mem@3"].
+  // Exact pins like opencode-mem@3.0.4 are never cleared by this switch.
   "autoUpdate": true,
 
   // Recover a store whose Turso WAL index is stale (a leftover -tshm/-shm, often

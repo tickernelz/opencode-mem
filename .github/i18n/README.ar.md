@@ -80,7 +80,7 @@ opencode-mem **لا** يتطلب وحدة معالجة رسومات (GPU). تع�
 
 ```jsonc
 {
-  "plugins": ["opencode-mem@latest"],
+  "plugins": ["opencode-mem@3"],
 }
 ```
 
@@ -91,7 +91,19 @@ opencode-mem **لا** يتطلب وحدة معالجة رسومات (GPU). تع�
 سجّل `opencode-mem/tui` في قائمة مكونات ذلك CLI (مثلًا
 `cli.json`) حتى يتمكن الرفيق من الاشتراك في أحداث toast عبر RPC.
 
-مع `@latest` (أو نطاق semver) و`autoUpdate: true` في `opencode-mem.jsonc` (الافتراضي)، يمسح المكون الإضافي تثبيت OpenCode المخزَّن مؤقتًا عندما يتوفر إصدار npm أحدث **لنفس الإصدار الرئيسي** ويطلب منك إعادة التشغيل. الإصدارات الرئيسية (مثل `2.x` → `3.0`) تُعلن دون تطبيق تلقائي — اقرأ [docs/MIGRATION-3.0.md](docs/MIGRATION-3.0.md) وشغِّل أحدث الإصدار الرئيسي السابق مرة واحدة قبل الترقية يدويًا. الإصدارات المثبتة مثل `opencode-mem@2.26.0` لا تُحدَّث تلقائيًا أبدًا.
+استخدم `opencode-mem@3` ليبقى OpenCode على خط 3.x بدل `@latest`: يثبّت OpenCode
+نفسه المكونات المكتوبة `name@latest` (ونطاقات semver) ويعيد تحميلها ساخنًا عند
+البدء وكل نحو 24 ساعة، بما في ذلك عبر الإصدارات الرئيسية (`2.x` → `3.0`). مسار
+المضيف هذا **لا يقرأ** `autoUpdate` في `opencode-mem.jsonc`. للبقاء على 2.x
+استخدم `opencode-mem@2` أو `opencode-mem@latest-2`. إصدار دقيق مثل
+`opencode-mem@3.0.4` لا يسحبه OpenCode تلقائيًا.
+
+وبشكل منفصل، مع `autoUpdate: true` (الافتراضي) تحت غلاف OpenCode `@latest` /
+نطاق، يمسح المكون الإضافي ذلك المخزن المؤقت عند إصدار npm أحدث **لنفس الإصدار
+الرئيسي** ويطلب إعادة التشغيل. هذا الخيار لا يُبقي `@latest` على إصدار رئيسي
+أقدم. الأغلفة الدقيقة مثل `opencode-mem@3.0.4` لا يمسحها المكون أيضًا. تُهاجر
+المتاجر القديمة عند أول إقلاع 3.0.1+ — انظر
+[docs/MIGRATION-3.0.md](docs/MIGRATION-3.0.md).
 
 ### سياق الذاكرة التلقائي على OpenCode v2
 
@@ -241,7 +253,7 @@ memory({ mode: "import", inputPath: "./memories.json" });
 | `deduplicationEnabled` / `deduplicationSimilarityThreshold`           | `true` / `0.9`                  | اكتشاف الذكريات المكررة وإزالتها.                                                                                    |
 | `autoCleanupEnabled` / `autoCleanupRetentionDays`                     | `true` / `30`                   | مرة واحدة يوميًا على الأكثر، حذف المطالبات الأقدم من فترة الاحتفاظ والذكريات التي لم تُحدَّث خلالها. الذكريات المثبّتة تُحفظ.               |
 | `showAutoCaptureToasts` / `showUserProfileToasts` / `showErrorToasts` | `true`                          | إشعارات منبثقة لـ auto-capture وتحديثات الملف الشخصي والأخطاء.                                                        |
-| `autoUpdate`                                                          | `true`                          | مسح التثبيت المخزّن مؤقتًا لـ OpenCode عند توفر إصدار npm أحدث لنفس الإصدار الرئيسي (الترقية الرئيسية يدوية).                                                       |
+| `autoUpdate`                                                          | `true`                          | مسح مخزن OpenCode المؤقت لإصدار npm أحدث لنفس الإصدار الرئيسي (لا يمنع المضيف من اتباع `@latest` عبر الإصدارات الرئيسية).                                         |
 
 ### خلفية Markdown vault (`memoryBackend`)
 

@@ -80,7 +80,7 @@ OpenCode v2 için paketi yerel `plugins` listesine ekleyin:
 
 ```jsonc
 {
-  "plugins": ["opencode-mem@latest"],
+  "plugins": ["opencode-mem@3"],
 }
 ```
 
@@ -91,7 +91,20 @@ ihtiyacınız yoktur. Uzak bir OpenCode sunucusuna karşı yalnızca CLI TUI
 çalıştırıyorsanız, eşlikçinin toast RPC olaylarına abone olabilmesi için
 o CLI’nin eklenti listesine (örneğin `cli.json`) `opencode-mem/tui` kaydedin.
 
-`@latest` (veya bir semver aralığı) ve `opencode-mem.jsonc` içinde `autoUpdate: true` (varsayılan) ile eklenti, daha yeni bir **same-major** npm sürümü mevcut olduğunda OpenCode’un önbelleğe alınmış kurulumunu temizler ve yeniden başlatmanızı ister. Majörler (örn. `2.x` → `3.0`) duyurulur ama otomatik uygulanmaz — [docs/MIGRATION-3.0.md](docs/MIGRATION-3.0.md) okuyun ve önceki majörün son sürümünü bir kez çalıştırdıktan sonra bilinçli yükseltin. `opencode-mem@2.26.0` gibi sabitlenmiş sürümler asla otomatik güncellenmez.
+OpenCode’un 3.x satırında kalması için `opencode-mem@3` kullanın; `@latest`
+yerine bunu tercih edin. OpenCode kendisi `name@latest` (ve semver aralıkları)
+eklentilerini başlangıçta ve yaklaşık her 24 saatte kurar ve hot-reload eder —
+majörler dahil (`2.x` → `3.0`). Bu host yolu `opencode-mem.jsonc` içindeki
+`autoUpdate`’i **okumaz**. 2.x’te kalmak için `opencode-mem@2` veya
+`opencode-mem@latest-2`. Tam sürüm (örn. `opencode-mem@3.0.4`) OpenCode
+tarafından otomatik çekilmez.
+
+Ayrıca `autoUpdate: true` (varsayılan) ile OpenCode `@latest` / aralık
+sarmalayıcısı altındayken eklenti, daha yeni bir **same-major** npm sürümünde
+önbelleği temizler ve yeniden başlatmanızı ister. Bu anahtar `@latest`’i eski
+bir majörde tutmaz. `opencode-mem@3.0.4` gibi sabit sarmalayıcıları eklenti de
+temizlemez. Eski depolar ilk 3.0.1+ açılışında taşınır —
+[docs/MIGRATION-3.0.md](docs/MIGRATION-3.0.md).
 
 ### OpenCode v2’de otomatik bellek bağlamı
 
@@ -243,7 +256,7 @@ Sık ayarlanan üst düzey seçenekler:
 | `deduplicationEnabled` / `deduplicationSimilarityThreshold`           | `true` / `0.9`                  | Yinelenen bellekleri tespit eder ve kaldırır.                                                                                                   |
 | `autoCleanupEnabled` / `autoCleanupRetentionDays`                     | `true` / `30`                   | Günde en fazla bir kez, saklama süresinden eski istemleri ve bu süre içinde güncellenmemiş bellekleri siler. Sabitlenmiş bellekler korunur.                                   |
 | `showAutoCaptureToasts` / `showUserProfileToasts` / `showErrorToasts` | `true`                          | auto-capture, profil güncellemeleri ve hatalar için bildirimler.                                                                                |
-| `autoUpdate`                                                          | `true`                          | Daha yeni same-major npm sürümünde OpenCode önbelleğini temizler (majörler manuel yükseltme ister).                                                    |
+| `autoUpdate`                                                          | `true`                          | Daha yeni same-major npm sürümünde OpenCode önbelleğini temizler (`@latest` majör atlamasını host’ta durdurmaz).                                      |
 
 ### Markdown vault backend (`memoryBackend`)
 

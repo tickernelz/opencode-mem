@@ -113,7 +113,7 @@ For OpenCode v2, add the package to the native `plugins` list:
 
 ```jsonc
 {
-  "plugins": ["opencode-mem@latest"],
+  "plugins": ["opencode-mem@3"],
 }
 ```
 
@@ -124,7 +124,20 @@ cannot call `ui.toast` directly). You do not need a second entry in
 register `opencode-mem/tui` in that CLI's plugin list (for example
 `cli.json`) so the companion can subscribe to toast RPC events.
 
-With `@latest` (or a semver range) and `autoUpdate: true` in `opencode-mem.jsonc` (default), the plugin clears OpenCode's cached install when a newer **same-major** npm release is available and asks you to restart. Majors (for example `2.x` → `3.0`) are announced but not applied automatically — upgrade deliberately after reading [docs/MIGRATION-3.0.md](docs/MIGRATION-3.0.md) and running the latest previous major once against your `storagePath`. Pinned versions like `opencode-mem@2.26.0` are never auto-updated.
+Use `opencode-mem@3` so OpenCode stays on the 3.x line. Prefer that over
+`@latest`: OpenCode itself installs and hot-reloads plugins written as
+`name@latest` (and semver ranges) on startup and about every 24 hours, including
+across majors (`2.x` → `3.0`). That host path does **not** read
+`autoUpdate` in `opencode-mem.jsonc`. Stay on 2.x with `opencode-mem@2` or
+`opencode-mem@latest-2`. Pin an exact version (for example `opencode-mem@3.0.4`)
+if you want OpenCode to leave the install alone.
+
+Separately, when the plugin is installed under an OpenCode `@latest` / range
+wrapper and `autoUpdate: true` in `opencode-mem.jsonc` (default), the plugin
+clears that cached install for a newer **same-major** npm release and asks you
+to restart. That switch does not hold an `@latest` entry on an older major.
+Pinned wrappers like `opencode-mem@3.0.4` are never cleared by the plugin either.
+Legacy stores migrate on first 3.0.1+ boot — see [docs/MIGRATION-3.0.md](docs/MIGRATION-3.0.md).
 
 ### Automatic memory context on OpenCode v2
 
@@ -298,18 +311,18 @@ The plugin creates a full commented template at this path on first startup. For 
 
 Commonly tuned top-level options:
 
-| Option                                                                | Default                         | What it does                                                                                                                    |
-| --------------------------------------------------------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `storagePath`                                                         | `"~/.opencode-mem/data"`        | Where the memory databases live.                                                                                                |
-| `webServerEnabled` / `webServerPort` / `webServerHost`                | `true` / `4747` / `"127.0.0.1"` | Web UI server switch, port and bind address.                                                                                    |
-| `autoCaptureEnabled`                                                  | `true`                          | Summarize idle sessions into memories (needs a provider, see [Auto-Capture AI Provider](#auto-capture-ai-provider)).            |
-| `autoCaptureIdleDelayMs` / `autoCaptureIdleResetOnPrompt`             | `10000` / `false`               | Idle wait before that summary runs, and whether returning to the session drops a pending run.                                   |
-| `similarityThreshold` / `maxMemories`                                 | `0.6` / `10`                    | Minimum similarity score and maximum number of results for memory search.                                                       |
-| `injectProfile`                                                       | `true`                          | Inject the user profile (preferences, patterns, workflows) into the AI context.                                                 |
-| `deduplicationEnabled` / `deduplicationSimilarityThreshold`           | `true` / `0.9`                  | Detect and remove duplicate memories.                                                                                           |
-| `autoCleanupEnabled` / `autoCleanupRetentionDays`                     | `true` / `30`                   | At most once a day, delete prompts older than, and memories not updated within, the retention window. Pinned memories are kept. |
-| `showAutoCaptureToasts` / `showUserProfileToasts` / `showErrorToasts` | `true`                          | Toasts for auto-capture, profile updates and errors.                                                                            |
-| `autoUpdate`                                                          | `true`                          | Clear OpenCode's cached install when a newer same-major npm release is available (majors require a manual upgrade).             |
+| Option                                                                | Default                         | What it does                                                                                                                        |
+| --------------------------------------------------------------------- | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `storagePath`                                                         | `"~/.opencode-mem/data"`        | Where the memory databases live.                                                                                                    |
+| `webServerEnabled` / `webServerPort` / `webServerHost`                | `true` / `4747` / `"127.0.0.1"` | Web UI server switch, port and bind address.                                                                                        |
+| `autoCaptureEnabled`                                                  | `true`                          | Summarize idle sessions into memories (needs a provider, see [Auto-Capture AI Provider](#auto-capture-ai-provider)).                |
+| `autoCaptureIdleDelayMs` / `autoCaptureIdleResetOnPrompt`             | `10000` / `false`               | Idle wait before that summary runs, and whether returning to the session drops a pending run.                                       |
+| `similarityThreshold` / `maxMemories`                                 | `0.6` / `10`                    | Minimum similarity score and maximum number of results for memory search.                                                           |
+| `injectProfile`                                                       | `true`                          | Inject the user profile (preferences, patterns, workflows) into the AI context.                                                     |
+| `deduplicationEnabled` / `deduplicationSimilarityThreshold`           | `true` / `0.9`                  | Detect and remove duplicate memories.                                                                                               |
+| `autoCleanupEnabled` / `autoCleanupRetentionDays`                     | `true` / `30`                   | At most once a day, delete prompts older than, and memories not updated within, the retention window. Pinned memories are kept.     |
+| `showAutoCaptureToasts` / `showUserProfileToasts` / `showErrorToasts` | `true`                          | Toasts for auto-capture, profile updates and errors.                                                                                |
+| `autoUpdate`                                                          | `true`                          | Clear OpenCode's cached install for a newer same-major npm release (does not stop OpenCode from following `@latest` across majors). |
 
 Profile context limits are set by `userProfileInjectPreferences` (default `5`), `userProfileInjectPatterns` (`5`), and `userProfileInjectWorkflows` (`3`). These control how many items are injected into the LLM conversation, not how many are displayed in the web UI.
 

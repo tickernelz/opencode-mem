@@ -103,7 +103,7 @@ export const en = {
     title: "Install in under a minute",
     lede: "One line in your OpenCode config, then restart. The plugin writes a commented settings file on first start.",
     file: "opencode.json",
-    code: '{\n  "plugins": ["opencode-mem@latest"]\n}',
+    code: '{\n  "plugins": ["opencode-mem@3"]\n}',
     providerLead:
       "Then tell Auto-capture which provider to summarize with. inherit follows the model of your session.",
     providerFile: "~/.config/opencode/opencode-mem.jsonc",
