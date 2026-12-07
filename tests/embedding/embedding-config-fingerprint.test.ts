@@ -1,6 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import {
+  canonicalEmbeddingModelId,
   computeEmbeddingConfigFingerprint,
+  embeddingFingerprintsMatch,
   legacyEmbeddingConfigFingerprint,
   resolveStoredEmbeddingFingerprint,
 } from "../../src/embedding/embedding-config-fingerprint.js";
@@ -86,5 +88,62 @@ describe("resolveStoredEmbeddingFingerprint", () => {
     expect(resolveStoredEmbeddingFingerprint(undefined, "model-x", 384)).toBe(
       legacyEmbeddingConfigFingerprint("model-x", 384)
     );
+  });
+});
+
+describe("canonicalEmbeddingModelId", () => {
+  it("collapses known mirror orgs to the model basename", () => {
+    expect(canonicalEmbeddingModelId("baai/bge-m3")).toBe("bge-m3");
+    expect(canonicalEmbeddingModelId("Xenova/bge-m3")).toBe("bge-m3");
+    expect(canonicalEmbeddingModelId("BAAI/bge-m3")).toBe("bge-m3");
+  });
+
+  it("keeps unknown orgs on the full id", () => {
+    expect(canonicalEmbeddingModelId("my-org/bge-m3")).toBe("my-org/bge-m3");
+  });
+});
+
+describe("embeddingFingerprintsMatch", () => {
+  const base = {
+    pooling: "cls",
+    queryPrefix: "",
+    documentPrefix: "",
+    useTaskPrefixes: false,
+    dtype: "q8",
+    dimensions: 1024,
+  };
+
+  it("treats baai/bge-m3 and Xenova/bge-m3 as the same vector space", () => {
+    const legacy = computeEmbeddingConfigFingerprint({ ...base, model: "baai/bge-m3" });
+    const current = computeEmbeddingConfigFingerprint({ ...base, model: "Xenova/bge-m3" });
+    expect(legacy).not.toBe(current);
+    expect(embeddingFingerprintsMatch(legacy, current)).toBe(true);
+  });
+
+  it("rejects a custom org with the same basename", () => {
+    const stock = computeEmbeddingConfigFingerprint({ ...base, model: "Xenova/bge-m3" });
+    const custom = computeEmbeddingConfigFingerprint({ ...base, model: "my-org/bge-m3" });
+    expect(embeddingFingerprintsMatch(stock, custom)).toBe(false);
+  });
+
+  it("rejects prefix or dimension changes even when models alias", () => {
+    const baai = computeEmbeddingConfigFingerprint({ ...base, model: "baai/bge-m3" });
+    const xenovaPrefixed = computeEmbeddingConfigFingerprint({
+      ...base,
+      model: "Xenova/bge-m3",
+      useTaskPrefixes: true,
+    });
+    const xenovaDims = computeEmbeddingConfigFingerprint({
+      ...base,
+      model: "Xenova/bge-m3",
+      dimensions: 768,
+    });
+    expect(embeddingFingerprintsMatch(baai, xenovaPrefixed)).toBe(false);
+    expect(embeddingFingerprintsMatch(baai, xenovaDims)).toBe(false);
+  });
+
+  it("returns true for identical raw fingerprints without parsing", () => {
+    const fp = computeEmbeddingConfigFingerprint({ ...base, model: "Xenova/bge-m3" });
+    expect(embeddingFingerprintsMatch(fp, fp)).toBe(true);
   });
 });

@@ -13,6 +13,7 @@ import { tursoVectorSearch } from "../storage/turso/vector-search.js";
 import { ensureTursoReady } from "../storage/turso/ready.js";
 import {
   computeEmbeddingConfigFingerprint,
+  embeddingFingerprintsMatch,
   EMBEDDING_CONFIG_FINGERPRINT_KEY,
   resolveStoredEmbeddingFingerprint,
 } from "../embedding/embedding-config-fingerprint.js";
@@ -149,7 +150,10 @@ export class MigrationService {
         if (!entry) continue;
 
         const dimsMismatch = entry.storedDimensions !== CONFIG.embeddingDimensions;
-        const fingerprintMismatch = entry.storedFingerprint !== configFingerprint;
+        const fingerprintMismatch = !embeddingFingerprintsMatch(
+          entry.storedFingerprint,
+          configFingerprint
+        );
         if (!dimsMismatch && !fingerprintMismatch) continue;
 
         mismatches.push({
