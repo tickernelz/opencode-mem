@@ -80,7 +80,7 @@ Für OpenCode v2 das Paket zur nativen `plugins`-Liste hinzufügen:
 
 ```jsonc
 {
-  "plugins": ["opencode-mem@latest"],
+  "plugins": ["opencode-mem@3"],
 }
 ```
 
@@ -91,7 +91,20 @@ können `ui.toast` nicht direkt aufrufen). Du brauchst keinen zweiten Eintrag in
 betreibst, registriere `opencode-mem/tui` in der Plugin-Liste dieser CLI (z. B.
 `cli.json`), damit der Companion Toast-RPC-Events abonnieren kann.
 
-Mit `@latest` (oder einem Semver-Bereich) und `autoUpdate: true` in `opencode-mem.jsonc` (Standard) löscht das Plugin den von OpenCode zwischengespeicherten Install, sobald eine neuere **same-major**-npm-Version verfügbar ist, und bittet dich um einen Neustart. Majors (z. B. `2.x` → `3.0`) werden angekündigt, aber nicht automatisch angewendet — nach [docs/MIGRATION-3.0.md](docs/MIGRATION-3.0.md) und einmaligem Lauf der letzten vorherigen Major bewusst upgraden. Gepinnte Versionen wie `opencode-mem@2.26.0` werden nie automatisch aktualisiert.
+Nutze `opencode-mem@3`, damit OpenCode auf der 3.x-Linie bleibt. Bevorzuge das
+gegenüber `@latest`: OpenCode selbst installiert und hot-reloadet Plugins mit
+`name@latest` (und Semver-Ranges) beim Start und etwa alle 24 Stunden — auch über
+Majors hinweg (`2.x` → `3.0`). Dieser Host-Pfad liest **`autoUpdate` in
+`opencode-mem.jsonc` nicht**. Auf 2.x bleiben mit `opencode-mem@2` oder
+`opencode-mem@latest-2`. Eine exakte Version (z. B. `opencode-mem@3.0.4`) lässt
+OpenCode die Installation in Ruhe.
+
+Unabhängig davon löscht das Plugin bei `autoUpdate: true` (Standard) unter einem
+OpenCode-`@latest`-/Range-Wrapper den Cache bei einem neueren **same-major**-Release
+und bittet um einen Neustart. Dieser Schalter hält einen `@latest`-Eintrag nicht
+auf einer älteren Major. Gepinnte Wrapper wie `opencode-mem@3.0.4` werden vom
+Plugin ebenfalls nicht geleert. Legacy-Stores migrieren beim ersten 3.0.1+-Boot —
+siehe [docs/MIGRATION-3.0.md](docs/MIGRATION-3.0.md).
 
 ### Automatischer Speicher-Kontext unter OpenCode v2
 
@@ -241,7 +254,7 @@ Häufig angepasste Top-Level-Optionen:
 | `deduplicationEnabled` / `deduplicationSimilarityThreshold`           | `true` / `0.9`                  | Erkennt und entfernt doppelte Memories.                                                                                                    |
 | `autoCleanupEnabled` / `autoCleanupRetentionDays`                     | `true` / `30`                   | Löscht höchstens einmal täglich Prompts, die älter als der Aufbewahrungszeitraum sind, und Memories, die innerhalb dieses Zeitraums nicht aktualisiert wurden. Angepinnte Memories bleiben erhalten. |
 | `showAutoCaptureToasts` / `showUserProfileToasts` / `showErrorToasts` | `true`                          | Toasts für auto-capture, Profil-Updates und Fehler.                                                                                        |
-| `autoUpdate`                                                          | `true`                          | Leert die zwischengespeicherte Installation von OpenCode bei neuerem same-major-Release (Majors erfordern manuelles Upgrade).               |
+| `autoUpdate`                                                          | `true`                          | Leert den OpenCode-Cache bei neuerem same-major-Release (hält `@latest` nicht auf einer älteren Major).                                      |
 
 ### Markdown-Vault-Backend (`memoryBackend`)
 

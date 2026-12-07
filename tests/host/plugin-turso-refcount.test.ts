@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { cleanupTursoTestDirectory } from "../storage/turso-test-utils.js";
 
-describe("plugin Turso refcount (#443)", () => {
+describe("plugin Turso refcount (#443, module-local lease)", () => {
   let baseDir: string;
 
   afterEach(async () => {

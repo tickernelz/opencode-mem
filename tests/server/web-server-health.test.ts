@@ -3,6 +3,23 @@ import { createServer } from "node:http";
 import { WebServer, nextFallbackPort } from "../../src/server/web-server.js";
 
 describe("web server health check", () => {
+  it("returns a JSON envelope for unknown /api/ routes", async () => {
+    const { AUTH_HEADER, getOrCreateAuthToken } = await import("../../src/server/auth-token.js");
+    const server = new WebServer({ enabled: true, host: "127.0.0.1", port: 28749 });
+    await server.start();
+    try {
+      const response = await fetch(`${server.getUrl()}/api/v2/does-not-exist`, {
+        headers: { [AUTH_HEADER]: getOrCreateAuthToken() },
+      });
+      expect(response.status).toBe(404);
+      expect(response.headers.get("content-type") ?? "").toContain("application/json");
+      const body = (await response.json()) as { success?: boolean; error?: string };
+      expect(body).toEqual({ success: false, error: "Not Found" });
+    } finally {
+      await server.stop();
+    }
+  });
+
   it("authenticates the stats probe when an API token is configured", async () => {
     const originalFetch = globalThis.fetch;
     let requestUrl: string | undefined;

@@ -80,7 +80,7 @@ opencode-mem **不**需要 GPU。本地嵌入通过 `@huggingface/transformers` 
 
 ```jsonc
 {
-  "plugins": ["opencode-mem@latest"],
+  "plugins": ["opencode-mem@3"],
 }
 ```
 
@@ -91,7 +91,18 @@ OpenCode 也会自动加载该包的 `./tui` 配套组件，以便
 请在该 CLI 的插件列表中注册 `opencode-mem/tui`（例如
 `cli.json`），以便配套组件可以订阅 toast RPC 事件。
 
-使用 `@latest`（或 semver 范围）且 `opencode-mem.jsonc` 中 `autoUpdate: true`（默认）时，当有更新的**同主版本** npm 发布可用时，插件会清除 OpenCode 的缓存安装并提示你重启。主版本升级（例如 `2.x` → `3.0`）仅会提示，不会自动应用——请阅读 [docs/MIGRATION-3.0.md](docs/MIGRATION-3.0.md) 并在先前主版本上运行一次后再手动升级。像 `opencode-mem@2.26.0` 这样的固定版本永远不会自动更新。
+使用 `opencode-mem@3` 让 OpenCode 留在 3.x 线。优先于 `@latest`：OpenCode
+自身会在启动时以及大约每 24 小时安装并热重载写作 `name@latest`（以及 semver
+范围）的插件，包括跨主版本（`2.x` → `3.0`）。该主机路径**不读取**
+`opencode-mem.jsonc` 中的 `autoUpdate`。要用 2.x 请写 `opencode-mem@2` 或
+`opencode-mem@latest-2`。精确版本（例如 `opencode-mem@3.0.4`）则不会被
+OpenCode 自动拉取。
+
+另外，当插件装在 OpenCode 的 `@latest` / 范围包装下且 `autoUpdate: true`
+（默认）时，插件会在有更新的**同主版本** npm 发布时清除该缓存并提示重启。
+该开关不会把 `@latest` 钉在旧主版本上。精确包装如 `opencode-mem@3.0.4`
+也不会被插件清除。旧存储会在首次 3.0.1+ 启动时迁移——见
+[docs/MIGRATION-3.0.md](docs/MIGRATION-3.0.md)。
 
 ### OpenCode v2 上的自动记忆上下文
 
@@ -240,7 +251,7 @@ memory({ mode: "import", inputPath: "./memories.json" });
 | `deduplicationEnabled` / `deduplicationSimilarityThreshold`           | `true` / `0.9`                  | 检测并移除重复记忆。                                                                                   |
 | `autoCleanupEnabled` / `autoCleanupRetentionDays`                     | `true` / `30`                   | 每天最多一次，删除早于保留期的提示词，以及在保留期内未更新的记忆。已置顶的记忆会被保留。                                       |
 | `showAutoCaptureToasts` / `showUserProfileToasts` / `showErrorToasts` | `true`                          | auto-capture、画像更新与错误的提示通知。                                                               |
-| `autoUpdate`                                                          | `true`                          | 当有更新的同主版本 npm 发布可用时清除缓存安装（主版本需手动升级）。                                                  |
+| `autoUpdate`                                                          | `true`                          | 同主版本更新时清除 OpenCode 缓存安装（不会阻止主机跟随 `@latest` 跨主版本）。                                          |
 
 ### Markdown vault 后端（`memoryBackend`）
 

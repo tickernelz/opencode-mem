@@ -31,7 +31,7 @@ export function startAutoUpdate(ctx: MemPluginInput, enabled: boolean): void {
             .showToast({
               body: {
                 title: "opencode-mem major update available",
-                message: `${result.latest} is available (you are on ${result.current}). Auto-update stays on the same major — upgrade manually after reading the migration notes.`,
+                message: `${result.latest} is available (you are on ${result.current}). Plugin auto-update stays on the same major — change the OpenCode plugin spec (for example opencode-mem@3) when you want that major.`,
                 variant: "info",
                 duration: 9000,
               },
@@ -85,8 +85,8 @@ export async function checkAutoUpdate(
   const latest = await fetchLatest(pkg.name, signal);
   if (!latest || !isVersionNewer(latest, pkg.version)) return { updated: false };
 
-  // Never auto-cross majors (e.g. 2.x → 3.0). Users must upgrade deliberately
-  // after running the latest same-major release and reading migration notes.
+  // Never auto-cross majors (e.g. 3.x → 4.0). The host may still follow
+  // opencode-mem@latest across majors; this gate only protects the plugin cache clear.
   if (!isSameMajor(latest, pkg.version)) {
     log("auto-update skipped major bump", { current: pkg.version, latest });
     return {

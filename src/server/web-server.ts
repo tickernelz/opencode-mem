@@ -889,6 +889,11 @@ export class WebServer {
         return this.serveStaticFile("index.html", "text/html");
       }
 
+      // API clients always expect a JSON envelope; plain "Not Found" breaks
+      // response.json() in the web UI (Unexpected token 'N').
+      if (path.startsWith("/api/")) {
+        return this.jsonResponse({ success: false, error: "Not Found" }, 404);
+      }
       return new Response("Not Found", { status: 404 });
     } catch (error) {
       return this.jsonResponse(

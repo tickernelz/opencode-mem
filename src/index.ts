@@ -15,7 +15,8 @@ import { startWebServer, WebServer } from "./server/web-server.js";
 import type { ProviderDirectoryEntry } from "./server/api-handlers.js";
 import { ensureTursoReady } from "./storage/turso/ready.js";
 import { tursoConnectionManager } from "./storage/turso/connection-manager.js";
-import { retainPluginTurso } from "./storage/turso/plugin-refs.js";
+import { claimPluginTurso } from "./storage/turso/plugin-refs.js";
+import { waitForExclusiveStorageAccess } from "./storage/turso/storage-handoff.js";
 import { WebAuth } from "./server/web-auth.js";
 
 import { isConfigured, CONFIG, initConfig } from "./config.js";
@@ -46,6 +47,9 @@ export {
   buildAutoCaptureConfigReminderMessage,
   notifyAutoCaptureProviderStatus,
 } from "./capture/auto-capture-config-status.js";
+
+/** Module-local: hot-reloaded package copies must warm again; siblings share. */
+let pluginStorageWarmedUp = false;
 
 export function isStructuredSummaryPromptMessage(userMessage: string): boolean {
   // This is the plugin's own structured-summary or profile-analysis request.
@@ -441,20 +445,24 @@ export async function startMemoryRuntime(ctx: MemoryRuntimeHost): Promise<Memory
     }
   };
 
-  // Lease the shared Turso pool for this plugin instance. Several OpenCode
-  // sessions share one process; dispose must not closeAll while siblings live (#443).
-  retainPluginTurso();
+  // Lease this module's Turso pool. Several OpenCode sessions share one process
+  // and one package evaluation; dispose must not closeAll while siblings live
+  // (#443). claimPluginTurso waits for a previous 3.x package copy; the exclusive
+  // storage probe also covers a 2.x→3.x hot-reload where the old copy never
+  // registered the generation gate.
+  await claimPluginTurso();
+  if (isConfigured()) {
+    await waitForExclusiveStorageAccess();
+  }
 
-  const GLOBAL_PLUGIN_WARMUP_KEY = Symbol.for("opencode-mem.plugin.warmedup");
-
-  if (!(globalThis as any)[GLOBAL_PLUGIN_WARMUP_KEY] && isConfigured()) {
+  if (!pluginStorageWarmedUp && isConfigured()) {
     // Fire-and-forget: DB ready + embedding model must not block plugin init.
     (async () => {
       try {
         // Storage only. Embedding weights load on the first embed, then idle out
         // via embeddingIdleTimeoutMs (default 10 minutes).
         await memoryClient.ensureStorageReady();
-        (globalThis as any)[GLOBAL_PLUGIN_WARMUP_KEY] = true;
+        pluginStorageWarmedUp = true;
       } catch (error) {
         log("Plugin memory warmup failed", { error: String(error) });
       }
@@ -726,16 +734,21 @@ export async function startMemoryRuntime(ctx: MemoryRuntimeHost): Promise<Memory
     idleTimers.clear();
     // Drain in-flight (and already-queued-before-abort) captures before
     // closing storage: abort only skips not-yet-started jobs.
-    await captureEvidence.drain();
-    await awaitCaptureDrain();
     try {
-      const { stopMarkdownBackend } = await import("./storage/markdown/backend.js");
-      stopMarkdownBackend();
-    } catch {
-      /* ignore */
+      await captureEvidence.drain();
+      await awaitCaptureDrain();
+      try {
+        const { stopMarkdownBackend } = await import("./storage/markdown/backend.js");
+        stopMarkdownBackend();
+      } catch {
+        /* ignore */
+      }
+      if (webServer) await webServer.stop();
+    } finally {
+      // Always release the Turso lease / generation handoff even if earlier
+      // teardown threw — otherwise the next hot-reload waits forever.
+      if (memoryClient) await memoryClient.close();
     }
-    if (webServer) await webServer.stop();
-    if (memoryClient) await memoryClient.close();
   };
 
   const shutdownHandler = async (signal: NodeJS.Signals) => {

@@ -5,15 +5,18 @@ Breaking changes for the 3.0 cut. Read this before upgrading from 2.x.
 ## Prerequisites
 
 1. OpenCode **v2** is required (`@opencode/plugin`). The V1 plugin API is gone.
-2. Prefer **`opencode-mem@3.0.1+`** (or `@latest` once it points at 3.x). From **3.0.1**, startup runs the same libSQL/DiskANN → Turso conversion that 2.x used, so a direct jump from 2.x is supported. Pin `opencode-mem@latest-2` (`2.45.0`) only if you intentionally stay on the 2.x line.
+2. Prefer **`opencode-mem@3`** (or `opencode-mem@3.0.1+`). From **3.0.1**, startup runs the same libSQL/DiskANN → Turso conversion that 2.x used, so a direct jump from 2.x is supported — there is no “run the latest 2.x once first” step. Pin `opencode-mem@2` / `opencode-mem@latest-2` only if you intentionally stay on the 2.x line.
 
 ## Auto-update and majors
 
-`autoUpdate` (default `true`) only pulls **same-major** releases (`2.x→2.y`, `3.x→3.y`). When a new major is on npm, installs that already include the major gate (2.45+) log/toast and **do not** clear the install. Older 2.x builds may still follow `@latest` across the major — that is fine with **3.0.1+**, which migrates legacy stores on startup.
+Two separate updaters:
+
+- **OpenCode host:** a plugin entry `opencode-mem@latest` (or a semver range) is checked on startup and about every 24 hours, then installed and hot-reloaded — including across majors. That path ignores `autoUpdate` in `opencode-mem.jsonc`. Prefer `opencode-mem@3` so the host stays on 3.x; use an exact pin (for example `opencode-mem@3.0.4`) to disable host auto-install.
+- **Plugin `autoUpdate` (default `true`):** only clears OpenCode’s cached install for a newer **same-major** npm release (`3.x→3.y`) and asks for a restart. It does not keep `@latest` on an older major.
 
 Deliberate upgrade:
 
-1. Point the host at `opencode-mem@3` / `@3` / `@latest` (3.x) and restart.
+1. Point the host at `opencode-mem@3` / `@3` (or a pinned 3.x version) and restart.
 2. Clean OpenCode's cached package if needed, e.g. remove `~/.cache/opencode/**/opencode-mem@*` wrappers after switching the plugin spec.
 
 ## Config removals / renames
@@ -73,7 +76,7 @@ Built-in vendor presets remain selectable via `memoryProvider`, but new vendors 
 
 ## After upgrade checklist
 
-- [ ] OpenCode plugins list uses `opencode-mem@3` / `@3` / `@latest` (3.0.1+)
+- [ ] OpenCode plugins list uses `opencode-mem@3` / `@3` (3.0.1+), not a bare `@latest` unless you want host major jumps
 - [ ] First boot after upgrade completed (legacy stores convert automatically)
 - [ ] Remove `injectOn`, profile display keys, `uberllm` / `google-gemini`
 - [ ] Point any external HTTP clients at `/api/v2/…`

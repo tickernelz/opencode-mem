@@ -52,7 +52,34 @@ export async function fetchAPI<T = unknown>(
       signal: controller.signal,
     });
     clearTimeout(timeoutId);
-    return (await response.json()) as ApiResult<T>;
+    const contentType = response.headers.get("content-type") ?? "";
+    if (!contentType.toLowerCase().includes("application/json")) {
+      const text = (await response.text().catch(() => "")).trim();
+      const statusLabel = `${response.status} ${response.statusText}`.trim();
+      // Exact catch-all body from the web server (not "Memory not found" etc.).
+      const error =
+        text === "Not Found"
+          ? "Memory API unavailable after a plugin update — reload this page"
+          : text || statusLabel || "Request failed";
+      return { success: false, error };
+    }
+    try {
+      const result = (await response.json()) as ApiResult<T>;
+      // Only the unversioned/unknown-route envelope uses exactly "Not Found".
+      if (!result.success && result.error === "Not Found") {
+        return {
+          success: false,
+          error: "Memory API unavailable after a plugin update — reload this page",
+        };
+      }
+      return result;
+    } catch (error) {
+      console.error("API Error:", error);
+      return {
+        success: false,
+        error: error instanceof Error ? error.message : String(error),
+      };
+    }
   } catch (error) {
     console.error("API Error:", error);
     return { success: false, error: error instanceof Error ? error.message : String(error) };
