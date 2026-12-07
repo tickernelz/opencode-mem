@@ -319,6 +319,13 @@ export class TursoShardManager {
     };
   }
 
+  private formatEmbeddingMismatchDetail(storedModel: string, storedDimensions: number): string {
+    return (
+      `embedding config mismatch (stored: ${storedModel} @ ${storedDimensions} dims, ` +
+      `current: ${CONFIG.embeddingModel} @ ${CONFIG.embeddingDimensions} dims)`
+    );
+  }
+
   private async checkEmbeddingConfigCompatibility(
     db: TursoDb,
     shard: ShardInfo
@@ -351,9 +358,7 @@ export class TursoShardManager {
       return {
         ok: false,
         reason: "mismatch",
-        detail:
-          `embedding config mismatch (stored: ${storedModel} @ ${storedDimensions} dims, ` +
-          `current: ${CONFIG.embeddingModel} @ ${CONFIG.embeddingDimensions} dims)`,
+        detail: this.formatEmbeddingMismatchDetail(storedModel, storedDimensions),
       };
     }
 
@@ -375,10 +380,39 @@ export class TursoShardManager {
       return {
         ok: false,
         reason: "mismatch",
-        detail:
-          `embedding config mismatch (stored: ${storedModel} @ ${storedDimensions} dims, ` +
-          `current: ${CONFIG.embeddingModel} @ ${CONFIG.embeddingDimensions} dims)`,
+        detail: this.formatEmbeddingMismatchDetail(storedModel, storedDimensions),
       };
+    }
+
+    // Mirror-alias hits (baai vs Xenova) leave stale model/fingerprint metadata.
+    // Rewrite to the current config once so later checks and tooling see the live ids.
+    const storedFingerprintRaw =
+      metadata[EMBEDDING_CONFIG_FINGERPRINT_KEY] != null
+        ? String(metadata[EMBEDDING_CONFIG_FINGERPRINT_KEY])
+        : "";
+    if (storedModel !== CONFIG.embeddingModel || storedFingerprintRaw !== currentFingerprint) {
+      await db.batch([
+        {
+          sql: `
+            INSERT OR REPLACE INTO shard_metadata (key, value)
+            VALUES ('embedding_model', ?)
+          `,
+          args: [CONFIG.embeddingModel],
+        },
+        {
+          sql: `
+            INSERT OR REPLACE INTO shard_metadata (key, value)
+            VALUES (?, ?)
+          `,
+          args: [EMBEDDING_CONFIG_FINGERPRINT_KEY, currentFingerprint],
+        },
+      ]);
+      log("Shard embedding metadata healed to current config", {
+        dbPath: shard.dbPath,
+        shardId: shard.id,
+        previousModel: storedModel,
+        currentModel: CONFIG.embeddingModel,
+      });
     }
 
     return { ok: true };

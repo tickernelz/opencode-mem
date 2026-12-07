@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import {
-  canonicalEmbeddingModelId,
   computeEmbeddingConfigFingerprint,
   embeddingFingerprintsMatch,
+  embeddingModelIdsCompatible,
   legacyEmbeddingConfigFingerprint,
   resolveStoredEmbeddingFingerprint,
 } from "../../src/embedding/embedding-config-fingerprint.js";
@@ -91,15 +91,17 @@ describe("resolveStoredEmbeddingFingerprint", () => {
   });
 });
 
-describe("canonicalEmbeddingModelId", () => {
-  it("collapses known mirror orgs to the model basename", () => {
-    expect(canonicalEmbeddingModelId("baai/bge-m3")).toBe("bge-m3");
-    expect(canonicalEmbeddingModelId("Xenova/bge-m3")).toBe("bge-m3");
-    expect(canonicalEmbeddingModelId("BAAI/bge-m3")).toBe("bge-m3");
+describe("embeddingModelIdsCompatible", () => {
+  it("matches known mirror orgs with the same basename", () => {
+    expect(embeddingModelIdsCompatible("baai/bge-m3", "Xenova/bge-m3")).toBe(true);
+    expect(embeddingModelIdsCompatible("BAAI/bge-m3", "xenova/bge-m3")).toBe(true);
   });
 
-  it("keeps unknown orgs on the full id", () => {
-    expect(canonicalEmbeddingModelId("my-org/bge-m3")).toBe("my-org/bge-m3");
+  it("rejects unknown orgs and bare API names that share a basename", () => {
+    expect(embeddingModelIdsCompatible("my-org/bge-m3", "Xenova/bge-m3")).toBe(false);
+    expect(
+      embeddingModelIdsCompatible("Xenova/text-embedding-ada-002", "text-embedding-ada-002")
+    ).toBe(false);
   });
 });
 
@@ -124,6 +126,24 @@ describe("embeddingFingerprintsMatch", () => {
     const stock = computeEmbeddingConfigFingerprint({ ...base, model: "Xenova/bge-m3" });
     const custom = computeEmbeddingConfigFingerprint({ ...base, model: "my-org/bge-m3" });
     expect(embeddingFingerprintsMatch(stock, custom)).toBe(false);
+  });
+
+  it("rejects local Xenova vs bare API model that share a basename", () => {
+    const local = computeEmbeddingConfigFingerprint({
+      ...base,
+      model: "Xenova/text-embedding-ada-002",
+      dimensions: 1536,
+      pooling: "mean",
+      dtype: "",
+    });
+    const api = computeEmbeddingConfigFingerprint({
+      ...base,
+      model: "text-embedding-ada-002",
+      dimensions: 1536,
+      pooling: "mean",
+      dtype: "",
+    });
+    expect(embeddingFingerprintsMatch(local, api)).toBe(false);
   });
 
   it("rejects prefix or dimension changes even when models alias", () => {

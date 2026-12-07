@@ -175,8 +175,8 @@ export function applyEmbeddingTaskPrefix(
 
 export {
   computeEmbeddingConfigFingerprint,
-  canonicalEmbeddingModelId,
   embeddingFingerprintsMatch,
+  embeddingModelIdsCompatible,
   EMBEDDING_CONFIG_FINGERPRINT_KEY,
   legacyEmbeddingConfigFingerprint,
   resolveStoredEmbeddingFingerprint,

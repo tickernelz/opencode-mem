@@ -165,12 +165,23 @@ describe("embedding config fingerprint migration", () => {
     try {
       const { migrationService } = await import("../../src/memory/migration-service.js");
       const { tursoShardManager } = await import("../../src/storage/turso/shard-manager.js");
+      const { computeEmbeddingConfigFingerprint, EMBEDDING_CONFIG_FINGERPRINT_KEY } =
+        await import("../../src/embedding/embedding.js");
       const detect = await migrationService.detectDimensionMismatch();
       expect(detect.needsMigration).toBe(false);
       expect(detect.shardMismatches).toHaveLength(0);
 
       const writeShard = await tursoShardManager.getWriteShard("project", SCOPE_HASH);
       expect(writeShard.id).toBe(shard.id);
+
+      const modelRow = await db.get(`SELECT value FROM shard_metadata WHERE key = ?`, [
+        "embedding_model",
+      ]);
+      const fingerprintRow = await db.get(`SELECT value FROM shard_metadata WHERE key = ?`, [
+        EMBEDDING_CONFIG_FINGERPRINT_KEY,
+      ]);
+      expect(String(modelRow?.value)).toBe("Xenova/bge-m3");
+      expect(String(fingerprintRow?.value)).toBe(computeEmbeddingConfigFingerprint());
     } finally {
       Object.assign(CONFIG, previous);
     }

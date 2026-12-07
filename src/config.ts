@@ -1223,7 +1223,7 @@ export function normalizeEmbeddingIdleTimeoutMs(value: number): number {
 }
 
 /** Known embedding model ids keyed for dimension lookup (HF id or API name). */
-export const EMBEDDING_MODEL_DIMENSIONS: Readonly<Record<string, number>> = {
+const EMBEDDING_MODEL_DIMENSIONS: Readonly<Record<string, number>> = {
   // Local Xenova models
   "Xenova/nomic-embed-text-v1": 768,
   "Xenova/nomic-embed-text-v1-unsupervised": 768,
@@ -1270,15 +1270,14 @@ export const EMBEDDING_MODEL_DIMENSIONS: Readonly<Record<string, number>> = {
 };
 
 /**
- * Lowercased basenames of known Hugging Face embedding models.
- * Used when comparing fingerprints across org mirrors (e.g. baai vs Xenova).
+ * Lowercased basenames of known Hugging Face (`org/name`) embedding models.
+ * API-only names without `/` are excluded so local Xenova ids are not treated
+ * as the same vector space as remote API models that share a basename.
  */
 export const KNOWN_EMBEDDING_MODEL_BASENAMES: ReadonlySet<string> = new Set(
   Object.keys(EMBEDDING_MODEL_DIMENSIONS)
-    .map((id) => {
-      const slash = id.lastIndexOf("/");
-      return slash >= 0 ? id.slice(slash + 1).toLowerCase() : id.toLowerCase();
-    })
+    .filter((id) => id.includes("/"))
+    .map((id) => id.slice(id.lastIndexOf("/") + 1).toLowerCase())
     .filter(Boolean)
 );
 
