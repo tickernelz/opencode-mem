@@ -1240,6 +1240,64 @@ describe("project-scoped config resolution", () => {
       /Project config cannot set remote provider fields: memoryProvider/
     );
   });
+
+  it("resolves Nodecode API key from NODECODE_API_KEY and marks manual ready", () => {
+    const originalApiKey = process.env.NODECODE_API_KEY;
+    process.env.NODECODE_API_KEY = "sk-nc-test-key";
+
+    try {
+      existsSpy = spyOn(fs, "existsSync").mockReturnValue(true);
+      readSpy = spyOn(fs, "readFileSync").mockImplementation((p) => {
+        const path = normalizePath(p);
+        if (path.includes(".opencode/opencode-mem")) {
+          return JSON.stringify({ autoCaptureEnabled: true }) as any;
+        }
+        return JSON.stringify({ memoryProvider: "nodecode" }) as any;
+      });
+
+      initConfig("/my/project");
+
+      expect(CONFIG.memoryProvider).toBe("nodecode");
+      expect(CONFIG.memoryModel).toBe(MEMORY_PROVIDER_PRESET_DEFAULTS.nodecode.model);
+      expect(CONFIG.memoryApiUrl).toBe(MEMORY_PROVIDER_PRESET_DEFAULTS.nodecode.apiUrl);
+      expect(CONFIG.memoryApiKey).toBe("sk-nc-test-key");
+      expect(Boolean(CONFIG.memoryModel && CONFIG.memoryApiUrl)).toBe(true);
+      expect(CONFIG.autoCaptureProviderStatus).toEqual({
+        ready: true,
+        mode: "manual",
+        issues: [],
+      });
+      const providerConfig = buildMemoryProviderConfig(CONFIG);
+      expect(providerConfig.model).toBe(MEMORY_PROVIDER_PRESET_DEFAULTS.nodecode.model);
+      expect(providerConfig.apiUrl).toBe(MEMORY_PROVIDER_PRESET_DEFAULTS.nodecode.apiUrl);
+    } finally {
+      if (originalApiKey === undefined) {
+        delete process.env.NODECODE_API_KEY;
+      } else {
+        process.env.NODECODE_API_KEY = originalApiKey;
+      }
+    }
+  });
+
+  it("refuses a project config that switches memoryProvider to Nodecode", () => {
+    existsSpy = spyOn(fs, "existsSync").mockReturnValue(true);
+    readSpy = spyOn(fs, "readFileSync").mockImplementation((p) => {
+      const path = normalizePath(p);
+      if (path.includes(".opencode/opencode-mem")) {
+        return JSON.stringify({ memoryProvider: "nodecode" }) as any;
+      }
+      return JSON.stringify({
+        memoryProvider: "openai-chat",
+        memoryModel: "global-model",
+        memoryApiUrl: "https://api.example.com/v1",
+        memoryApiKey: "global-key",
+      }) as any;
+    });
+
+    expect(() => initConfig("/my/project")).toThrow(
+      /Project config cannot set remote provider fields: memoryProvider/
+    );
+  });
 });
 
 describe("structured-output timeout derivation", () => {

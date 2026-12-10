@@ -235,7 +235,7 @@
   // Faster opencode failover: also lower "opencodeTimeoutMs" (default 90000).
   // "autoCaptureProviderOrder": "external-first",
 
-  // Provider type: "api-route" | "atlas-cloud" | "cheaper-inference" | "openai-chat" | "openai-responses" | "anthropic" | "minimax" | "orcarouter" | "runcrate" | "cloudgpu" | "standardcompute" | "martllm" | "aigrow" | "teamorouter" | "onomeo" | "llmtr" | "morse" | "worldrouter" | "requesty"
+  // Provider type: "api-route" | "atlas-cloud" | "cheaper-inference" | "openai-chat" | "openai-responses" | "anthropic" | "minimax" | "orcarouter" | "runcrate" | "cloudgpu" | "standardcompute" | "martllm" | "aigrow" | "teamorouter" | "onomeo" | "llmtr" | "morse" | "worldrouter" | "requesty" | "nodecode"
   // Note: "openai-chat" is a generic OpenAI API-compatible mode.
   // Any service that follows the OpenAI Chat Completions API can use it via custom "memoryApiUrl".
   "memoryProvider": "openai-chat",
@@ -453,6 +453,16 @@
   //   // conversation context are sent to router.requesty.ai.
   //   // "memoryModel": "anthropic/claude-haiku-4-5"
 
+  // Nodecode (OpenAI-compatible Chat Completions preset, with session support):
+  //   "memoryProvider": "nodecode"
+  //   "memoryApiKey": "env://NODECODE_API_KEY"
+  //   // memoryApiUrl and memoryModel are optional; they default to
+  //   // https://api.nodecode.ai/v1 and "nodecode-cyber-v1".
+  //   // Create a key (sk-nc-...) at https://nodecode.ai/account/keys
+  //   // (docs: https://nodecode.ai/zero-data-retention).
+  //   // When selected, auto-capture/profile prompts, responses, and relevant
+  //   // conversation context are sent to api.nodecode.ai.
+
   // Groq (OpenAI-compatible, use openai-chat provider):
   //   "memoryProvider": "openai-chat"
   //   "memoryModel": "llama-3.3-70b-versatile"
@@ -481,7 +491,7 @@
   // Set to false and add "memoryTemperature": false in config when using such models
   "memoryTemperature": 0.3,
 
-  // Force tool calls on openai-chat / orcarouter / atlas-cloud / cheaper-inference / api-route / runcrate / cloudgpu / standardcompute / martllm / aigrow / teamorouter / onomeo / llmtr / morse / worldrouter / requesty (tool_choice: "required"). Default true.
+  // Force tool calls on openai-chat / orcarouter / atlas-cloud / cheaper-inference / api-route / runcrate / cloudgpu / standardcompute / martllm / aigrow / teamorouter / onomeo / llmtr / morse / worldrouter / requesty / nodecode (tool_choice: "required"). Default true.
   // Some thinking/reasoning models reject forced tool choice — set false to fall back to "auto":
   // "forceToolChoice": false,
 

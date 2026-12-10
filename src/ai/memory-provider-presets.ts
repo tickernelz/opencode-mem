@@ -23,6 +23,7 @@ export const MEMORY_PROVIDER_PRESET_IDS = [
   "morse",
   "worldrouter",
   "requesty",
+  "nodecode",
 ] as const;
 
 export type MemoryProviderPresetId = (typeof MEMORY_PROVIDER_PRESET_IDS)[number];
@@ -135,6 +136,11 @@ export const MEMORY_PROVIDER_PRESET_DEFAULTS: Record<
     apiUrl: "https://router.requesty.ai/v1",
     model: "openai/gpt-4o-mini",
     envKeys: ["REQUESTY_API_KEY"],
+  },
+  nodecode: {
+    apiUrl: "https://api.nodecode.ai/v1",
+    model: "nodecode-cyber-v1",
+    envKeys: ["NODECODE_API_KEY"],
   },
 };
 
