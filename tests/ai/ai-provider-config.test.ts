@@ -500,22 +500,32 @@ describe("AI provider config", () => {
     ).toThrow("missing memoryApiKey");
   });
 
-  it("builds openai-chat config without an API key for a loopback server", () => {
-    expect(
-      buildMemoryProviderConfig({
-        memoryProvider: "openai-chat",
-        memoryModel: "default",
-        memoryApiUrl: "http://127.0.0.1:8000/v1",
-      }).apiKey
-    ).toBe("");
+  it.each([undefined, "   "])("omits Authorization for a loopback key of %j", async (key) => {
+    let headers: Headers | undefined;
+    globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      headers = new Headers(init?.headers);
+      return new Response("Bad request", { status: 400 });
+    }) as typeof fetch;
+    const config = buildMemoryProviderConfig({
+      memoryProvider: "openai-chat",
+      memoryModel: "default",
+      memoryApiUrl: "http://127.0.0.1:8000/v1",
+      memoryApiKey: key,
+    });
+    const provider = new OpenAIChatCompletionProvider(config, new FakeSessionManager() as any);
+
+    await provider.executeToolCall("system", "user", toolSchema, "session-id");
+
+    expect(headers?.has("Authorization")).toBe(false);
   });
 
-  it("still requires an API key for openai-chat on a remote server", () => {
+  it.each([undefined, "   "])("requires a nonblank key for remote openai-chat (%j)", (key) => {
     expect(() =>
       buildMemoryProviderConfig({
         memoryProvider: "openai-chat",
         memoryModel: "gpt-4o-mini",
         memoryApiUrl: "https://api.openai.com/v1",
+        memoryApiKey: key,
       })
     ).toThrow("missing memoryApiKey");
   });

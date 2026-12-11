@@ -12,6 +12,7 @@ describe("local endpoint helpers", () => {
     "http://localhost:1234/v1",
     "http://LOCALHOST:1234/v1",
     "http://[::1]:8000/v1",
+    "https://localhost:8000/v1",
   ])("treats %s as loopback", (url) => {
     expect(isLoopbackApiUrl(url)).toBe(true);
   });
@@ -20,6 +21,10 @@ describe("local endpoint helpers", () => {
     undefined,
     "",
     "not a url",
+    "ftp://localhost/v1",
+    "file://127.0.0.1/v1",
+    "http://user:pass@localhost/v1",
+    "http://127.0.0.1@example.com/v1",
     "https://api.openai.com/v1",
     "http://192.168.1.20:8000/v1",
     "http://0.0.0.0:8000/v1",
@@ -41,6 +46,6 @@ describe("local endpoint helpers", () => {
   it("omits the Authorization header without a key", () => {
     expect(bearerAuthHeader(undefined)).toEqual({});
     expect(bearerAuthHeader("  ")).toEqual({});
-    expect(bearerAuthHeader("sk-test")).toEqual({ Authorization: "Bearer sk-test" });
+    expect(bearerAuthHeader("  sk-test  ")).toEqual({ Authorization: "Bearer sk-test" });
   });
 });

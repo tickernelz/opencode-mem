@@ -259,6 +259,8 @@ describe("config", () => {
       for (const [memoryProvider, memoryApiUrl] of [
         ["openai-chat", "http://192.168.1.20:8000/v1"],
         ["openai-chat", "http://localhost.example.com/v1"],
+        ["openai-chat", "ftp://localhost/v1"],
+        ["openai-chat", "http://user:pass@localhost/v1"],
         ["openai-responses", "http://127.0.0.1:8000/v1"],
         ["anthropic", "http://localhost:8000/v1"],
       ] as const) {

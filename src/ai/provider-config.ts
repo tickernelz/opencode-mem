@@ -26,7 +26,7 @@ export function buildMemoryProviderConfig(
 ): ProviderConfig {
   const memoryModel = config.memoryModel;
   const memoryApiUrl = config.memoryApiUrl;
-  const memoryApiKey = config.memoryApiKey;
+  const memoryApiKey = config.memoryApiKey?.trim();
   const issues: string[] = [];
 
   // Preset providers fill endpoint/model themselves (and config resolution

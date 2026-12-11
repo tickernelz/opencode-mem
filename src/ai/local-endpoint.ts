@@ -7,7 +7,11 @@ export function isLoopbackApiUrl(apiUrl: string | undefined): boolean {
   if (!apiUrl) return false;
   let hostname: string;
   try {
-    hostname = new URL(apiUrl.trim()).hostname.toLowerCase();
+    const url = new URL(apiUrl.trim());
+    if ((url.protocol !== "http:" && url.protocol !== "https:") || url.username || url.password) {
+      return false;
+    }
+    hostname = url.hostname;
   } catch {
     return false;
   }
@@ -26,5 +30,6 @@ export function isMemoryApiKeyOptional(
 
 /** `Authorization` header for an API key; empty when no key is configured. */
 export function bearerAuthHeader(apiKey: string | undefined): Record<string, string> {
-  return apiKey?.trim() ? { Authorization: `Bearer ${apiKey}` } : {};
+  const key = apiKey?.trim();
+  return key ? { Authorization: `Bearer ${key}` } : {};
 }
