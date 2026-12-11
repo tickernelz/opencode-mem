@@ -62,7 +62,7 @@ Yukarıdaki platform sınırlamaları geçerlidir (Intel Mac `darwin/x64` yok; A
 
 **opencode-mem 3.0 eski libSQL/DiskANN depolarını taşımaz veya algılamaz.** 3.x’e yükseltmeden önce mevcut `storagePath`’e karşı bir kez **en son 2.x** sürümünü çalıştırın; motor dönüşümü ve shard migrasyonu orada tamamlansın. Taze 3.x depoları ve zaten taşınmış Turso depoları için yükseltme adımı gerekmez; başlangıç yalnızca kesintiye uğramış yeniden-embedding değişimlerini, şifreleme migrasyonunu ve shard-yolu değişimlerini kurtarır.
 
-Tam 2.x→3.0 kontrol listesi: [docs/MIGRATION-3.0.md](../../docs/MIGRATION-3.0.md).
+Tam 2.x→3.0 kontrol listesi: [docs/MIGRATION-3.0.md](https://github.com/tickernelz/opencode-mem/blob/40ba2ff/docs/MIGRATION-3.0.md).
 
 macOS ve Linux’ta birden fazla OpenCode oturumu, Turso’nun deneysel `multiprocess_wal` özelliğiyle aynı `storagePath`’i paylaşabilir (her süreç aynı modu kullanmalıdır — yükseltmeden sonra tüm oturumları yeniden başlatın). Windows’ta motor bu bayrağı reddeder; bu nedenle aynı anda yalnızca bir OpenCode oturumu bellek veritabanlarının sahibi olabilir.
 
@@ -104,7 +104,7 @@ sarmalayıcısı altındayken eklenti, daha yeni bir **same-major** npm sürüm�
 önbelleği temizler ve yeniden başlatmanızı ister. Bu anahtar `@latest`’i eski
 bir majörde tutmaz. `opencode-mem@3.0.4` gibi sabit sarmalayıcıları eklenti de
 temizlemez. Eski depolar ilk 3.0.1+ açılışında taşınır —
-[docs/MIGRATION-3.0.md](docs/MIGRATION-3.0.md).
+[docs/MIGRATION-3.0.md](https://github.com/tickernelz/opencode-mem/blob/40ba2ff/docs/MIGRATION-3.0.md).
 
 ### OpenCode v2’de otomatik bellek bağlamı
 
