@@ -23,6 +23,7 @@ export const MEMORY_PROVIDER_PRESET_IDS = [
   "morse",
   "worldrouter",
   "requesty",
+  "atlara",
 ] as const;
 
 export type MemoryProviderPresetId = (typeof MEMORY_PROVIDER_PRESET_IDS)[number];
@@ -135,6 +136,11 @@ export const MEMORY_PROVIDER_PRESET_DEFAULTS: Record<
     apiUrl: "https://router.requesty.ai/v1",
     model: "openai/gpt-4o-mini",
     envKeys: ["REQUESTY_API_KEY"],
+  },
+  atlara: {
+    apiUrl: "https://api.atlara.ai/v1",
+    model: "DeepSeek-V4.1-Flash",
+    envKeys: ["ATLARA_API_KEY"],
   },
 };
 
