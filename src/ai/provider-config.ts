@@ -1,5 +1,6 @@
 import type { ProviderConfig } from "./providers/base-provider.js";
 import { isPlaceholderApiKey } from "./api-key-placeholder.js";
+import { isMemoryApiKeyOptional } from "./local-endpoint.js";
 import { isKeyOnlyMemoryProvider } from "./memory-provider-presets.js";
 
 interface MemoryProviderRuntimeConfig {
@@ -25,14 +26,15 @@ export function buildMemoryProviderConfig(
 ): ProviderConfig {
   const memoryModel = config.memoryModel;
   const memoryApiUrl = config.memoryApiUrl;
-  const memoryApiKey = config.memoryApiKey;
+  const memoryApiKey = config.memoryApiKey?.trim();
   const issues: string[] = [];
 
   const isRegisteredProvider = isKeyOnlyMemoryProvider(config.memoryProvider);
+  const apiKeyOptional = isMemoryApiKeyOptional(config.memoryProvider, memoryApiUrl);
 
   if (!memoryModel && !isRegisteredProvider) issues.push("missing memoryModel");
   if (!memoryApiUrl && !isRegisteredProvider) issues.push("missing memoryApiUrl");
-  if (!memoryApiKey) issues.push("missing memoryApiKey");
+  if (!memoryApiKey && !apiKeyOptional) issues.push("missing memoryApiKey");
   if (isPlaceholderApiKey(memoryApiKey)) issues.push("replace the placeholder memoryApiKey value");
 
   if (issues.length > 0) {

@@ -2,6 +2,7 @@ import type { UserProfileData } from "./types.js";
 import { CONFIG } from "../../config.js";
 import { log } from "../../shared/logger.js";
 import { loadOpencodeProvider } from "../../ai/opencode-provider-loader.js";
+import { bearerAuthHeader } from "../../ai/local-endpoint.js";
 import { OPENCODE_PROFILE_CLEANUP_TIMEOUT_MS } from "../../shared/request-timeouts.js";
 import { applySafeExtraParams } from "../../ai/providers/base-provider.js";
 
@@ -259,7 +260,7 @@ async function callViaExternalAPI(
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      Authorization: `Bearer ${CONFIG.memoryApiKey}`,
+      ...bearerAuthHeader(CONFIG.memoryApiKey),
     },
     body: JSON.stringify(requestBody),
     signal: AbortSignal.timeout(CONFIG.userProfileCleanupTimeoutMs),

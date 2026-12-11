@@ -697,6 +697,12 @@ Protocol IDs and legacy vendor IDs are reserved and cannot be redefined in `memo
 Manual `memoryProvider` modes:
 
 - `openai-chat`: OpenAI Chat Completions compatible API with tool/function calling. This can work with compatible proxies such as LiteLLM only when the selected upstream model and proxy preserve tool calls.
+  When `memoryApiUrl` points at this machine (`localhost`, `127.0.0.0/8`, or `[::1]`), `memoryApiKey` is optional: local servers that run without auth get no `Authorization` header. Remote endpoints still require a key. Example with [Rapid-MLX](https://github.com/raullenchai/Rapid-MLX) (`rapid-mlx serve qwen3.5-4b-4bit --port 8000`):
+  ```jsonc
+  "memoryProvider": "openai-chat",
+  "memoryApiUrl": "http://127.0.0.1:8000/v1",
+  "memoryModel": "default",
+  ```
 - `openai-responses`: OpenAI Responses API with function-call output.
 - `anthropic`: Anthropic Messages API with tool use.
 - `minimax`: MiniMax Anthropic Messages-compatible endpoint. Set `memoryApiUrl` to the global endpoint (`https://api.minimax.io`) or the [China endpoint](https://platform.minimaxi.com/docs/api-reference/text-anthropic-api.md) (`https://api.minimax.cn`); the `/anthropic/v1/messages` path and `x-api-key` header are applied automatically. Use `MiniMax-M3.1-Flash` (recommended) or `MiniMax-M3`, both with a 1,000,000-token context. Flash always thinks; optionally set `memoryExtraParams` to `{ "output_config": { "effort": "max" } }` with `low`, `medium`, `high`, `xhigh`, or `max` (default). Flash rejects disabled thinking and effort `none`, and does not support `service_tier`. M3 thinking is off by default on this endpoint; enable it with `{ "thinking": { "type": "adaptive" } }`. Model IDs remain explicitly configured; existing custom or legacy IDs are passed through unchanged. See the [MiniMax compatibility reference](https://platform.minimax.io/docs/api-reference/text-anthropic-api.md).

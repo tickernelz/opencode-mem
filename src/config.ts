@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { stripJsoncComments } from "./shared/jsonc.js";
 import { resolveSecretValue } from "./shared/secret-resolver.js";
 import { isPlaceholderApiKey } from "./ai/api-key-placeholder.js";
+import { isMemoryApiKeyOptional } from "./ai/local-endpoint.js";
 import type { AIProviderType } from "./ai/ai-provider-type.js";
 import {
   isKeyOnlyMemoryProvider,
@@ -1649,10 +1650,13 @@ export function getAutoCaptureProviderStatus(
 
   if (!hasMemoryModel) issues.push("memoryModel is not configured");
   if (!hasMemoryApiUrl) issues.push("memoryApiUrl is not configured");
-  if (!hasMemoryApiKey) issues.push("memoryApiKey is not configured");
+  // Local openai-chat servers (loopback memoryApiUrl) often run without auth.
+  const hasRequiredApiKey =
+    hasMemoryApiKey || isMemoryApiKeyOptional(config.memoryProvider, config.memoryApiUrl);
+  if (!hasRequiredApiKey) issues.push("memoryApiKey is not configured");
   if (hasPlaceholderMemoryApiKey) issues.push("memoryApiKey contains a placeholder value");
 
-  if (hasMemoryModel && hasMemoryApiUrl && hasMemoryApiKey && !hasPlaceholderMemoryApiKey) {
+  if (hasMemoryModel && hasMemoryApiUrl && hasRequiredApiKey && !hasPlaceholderMemoryApiKey) {
     return { ready: true, mode: "manual", issues: [] };
   }
 
