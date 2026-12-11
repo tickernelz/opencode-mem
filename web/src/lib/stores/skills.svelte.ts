@@ -61,7 +61,9 @@ export function createSkillsStore() {
       await toastApiResult(result, { failKey: "toast-skill-load-failed" });
       return;
     }
-    skills = result.data.items;
+    skills = [...result.data.items].sort(
+      (a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)
+    );
   }
 
   function openCreate() {

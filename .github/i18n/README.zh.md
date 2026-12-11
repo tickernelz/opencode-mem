@@ -20,7 +20,7 @@
 - **自动召回：** 相关记忆和用户画像会被注入到模型上下文中（`chatMessage`）。
 - **自动用户画像学习：** 跨项目汇总你的偏好、模式和工作流程。
 - **记忆整理：** 智能去重、可选的 update-on-capture，以及可选的 dreaming 整合，并配有可恢复的回收站。
-- **多提供商 AI 支持：** 可使用 OpenCode 中配置的任意提供商（`opencodeProvider` / `opencodeModel`），或手动配置 API：OpenAI Chat Completions、OpenAI Responses、Anthropic、MiniMax、OrcaRouter、Atlas Cloud、Cheaper Inference、API Route、Runcrate、CloudGPU。
+- **多提供商 AI 支持：** 可使用 OpenCode 中配置的任意提供商（`opencodeProvider` / `opencodeModel`），或手动配置 API：OpenAI Chat Completions、OpenAI Responses、Anthropic、MiniMax。
 - **嵌入：** 12+ 本地嵌入模型，在 CPU 上运行（无需 GPU），或使用任意 OpenAI 兼容的嵌入 API。
 - **功能完整的 Web UI：** 统一的 memory–prompt timeline、用户画像、技能库、Markdown vault 和健康统计，并支持可选的 HTTP Basic Auth。
 - **内置隐私保护：** `<private>` 标签、捕获前凭据脱敏，以及可选的静态加密。
@@ -548,9 +548,9 @@ memory({ mode: "import", inputPath: "./memories.json" });
 
 ```jsonc
 "memoryProvider": "openai-chat",
-"memoryModel": "gpt-4o-mini",
-"memoryApiUrl": "https://api.openai.com/v1",
-"memoryApiKey": "sk-...",
+"memoryModel": "vendor/fast-model",
+"memoryApiUrl": "https://llm.example.com/v1",
+"memoryApiKey": "env://MY_GATEWAY_API_KEY",
 ```
 
 **API 密钥格式：**
@@ -567,96 +567,10 @@ memory({ mode: "import", inputPath: "./memories.json" });
 - `openai-responses`：带函数调用输出的 OpenAI Responses API。
 - `anthropic`：带工具使用的 Anthropic Messages API。
 - `minimax`：MiniMax Anthropic Messages 兼容端点。将 `memoryApiUrl` 设置为全球端点（`https://api.minimax.io`）或[中国端点](https://platform.minimaxi.com/docs/api-reference/text-anthropic-api.md)（`https://api.minimax.cn`）；`/anthropic/v1/messages` 路径与 `x-api-key` 标头会自动应用。使用 `MiniMax-M3.1-Flash`（推荐）或 `MiniMax-M3`，二者均为 1,000,000-token 上下文。Flash 始终开启思考；可选将 `memoryExtraParams` 设为 `{ "output_config": { "effort": "max" } }`，取值为 `low`、`medium`、`high`、`xhigh` 或 `max`（默认）。Flash 会拒绝禁用思考与 effort `none`，且不支持 `service_tier`。在此端点上 M3 思考默认关闭；可通过 `{ "thinking": { "type": "adaptive" } }` 启用。模型 ID 仍需显式配置；已有自定义或旧版 ID 会原样透传。参见 [MiniMax 兼容性参考](https://platform.minimax.io/docs/api-reference/text-anthropic-api.md)。
-- `orcarouter`：带命名空间模型 ID 的 OpenAI 兼容模型网关。`memoryApiUrl` 与 `memoryModel` 可选 — 它们默认为 `https://api.orcarouter.ai/v1` 与 `orcarouter/auto`（按请求选择有能力模型的路由别名）。若设置 `memoryModel`，请使用命名空间 ID，例如 `openai/gpt-5.5` 或 `deepseek/deepseek-v4-flash`；OrcaRouter 拒绝裸模型名。示例：
-  ```jsonc
-  "memoryProvider": "orcarouter",
-  "memoryApiKey": "<OrcaRouter API key>",
-  ```
-  [OrcaRouter](https://www.orcarouter.ai) 还在同一端点上为 AI 代理运行网关级零信任安全 — 默认拒绝基础上筛选每个提示/响应并治理每个工具调用，无需更改应用代码。
-- `atlas-cloud`：面向 [Atlas Cloud](https://www.atlascloud.ai) 的 OpenAI 兼容 Chat Completions 预设。`memoryApiUrl` 与 `memoryModel` 可选 — 它们默认为 `https://api.atlascloud.ai/v1` 与 `deepseek-ai/deepseek-v4-pro`。若省略 `memoryApiKey`，则使用环境中的 `ATLASCLOUD_API_KEY`。示例：
-  ```jsonc
-  "memoryProvider": "atlas-cloud",
-  "memoryApiKey": "env://ATLASCLOUD_API_KEY",
-  ```
-  选择此提供商时，自动捕获 / 画像提示、模型响应与相关对话上下文会传输到 `https://api.atlascloud.ai`。
-- `cheaper-inference`：面向 [Cheaper Inference](https://cheaperinference.com) 的 OpenAI 兼容 Chat Completions 预设。`memoryApiUrl` 与 `memoryModel` 可选 — 它们默认为 `https://api.cheaperinference.com/v1` 与 `gpt-5.4-mini`。若省略 `memoryApiKey`，则使用环境中的 `CHEAPER_INFERENCE_API_KEY`。示例：
-  ```jsonc
-  "memoryProvider": "cheaper-inference",
-  "memoryApiKey": "env://CHEAPER_INFERENCE_API_KEY",
-  ```
-  选择此提供商时，自动捕获 / 画像提示、模型响应与相关对话上下文会传输到 `https://api.cheaperinference.com`。
-- `api-route`：面向 [API Route](https://www.api-route.com/en/docs/quickstart) 的 OpenAI 兼容 Chat Completions 预设。`memoryApiUrl` 与 `memoryModel` 可选 — 它们默认为 `https://global.api-route.com/v1` 与 `gpt-6.1-sol`。若省略 `memoryApiKey`，则使用环境中的 `API_ROUTE_API_KEY`。示例：
-  ```jsonc
-  "memoryProvider": "api-route",
-  "memoryApiKey": "env://API_ROUTE_API_KEY",
-  ```
-  选择此提供商时，自动捕获 / 画像提示、模型响应与相关对话上下文会传输到 `https://global.api-route.com`。
-- `runcrate`：面向 [Runcrate](https://www.runcrate.ai) 的 OpenAI 兼容 Chat Completions 预设。`memoryApiUrl` 与 `memoryModel` 可选 — 它们默认为 `https://api.runcrate.ai/v1` 与 `deepseek-ai/DeepSeek-V4.1-Flash`。若省略 `memoryApiKey`，则使用环境中的 `RUNCRATE_API_KEY`。示例：
-  ```jsonc
-  "memoryProvider": "runcrate",
-  "memoryApiKey": "env://RUNCRATE_API_KEY",
-  ```
-  选择此提供商时，自动捕获 / 画像提示、模型响应与相关对话上下文会传输到 `https://api.runcrate.ai`。
-- `cloudgpu`：面向 [CloudGPU](https://cloudgpu.app) 的 OpenAI 兼容 Chat Completions 预设。`memoryApiUrl` 与 `memoryModel` 可选 — 它们默认为 `https://cloudgpu.app/v1` 与 `deepseek-v4.1-flash`。若省略 `memoryApiKey`，则使用环境中的 `CLOUDGPU_API_KEY`（在 https://cloudgpu.app/api/console 创建密钥；API 文档：https://cloudgpu.app/api/docs）。示例：
-  ```jsonc
-  "memoryProvider": "cloudgpu",
-  "memoryApiKey": "env://CLOUDGPU_API_KEY",
-  ```
-  选择此提供商时，自动捕获 / 画像提示、模型响应与相关对话上下文会传输到 `https://cloudgpu.app`。
-- `standardcompute`：面向 [Standard Compute](https://standardcompute.com) 的 OpenAI 兼容 Chat Completions 预设。`memoryApiUrl` 与 `memoryModel` 可选 — 它们默认为 `https://api.stdcmpt.com/v1` 与 `StandardCompute`。若省略 `memoryApiKey`，则使用环境中的 `STANDARDCOMPUTE_API_KEY`（在 https://standardcompute.com/dashboard 创建密钥；API 文档：https://docs.standardcompute.com）。示例：
-  ```jsonc
-  "memoryProvider": "standardcompute",
-  "memoryApiKey": "env://STANDARDCOMPUTE_API_KEY",
-  ```
-  选择此提供商时，自动捕获 / 画像提示、模型响应与相关对话上下文会传输到 `https://api.stdcmpt.com`。
-- `martllm`：面向 [MartLLM](https://martllm.com) 的 OpenAI 兼容 Chat Completions 预设。`memoryApiUrl` 与 `memoryModel` 可选 — 它们默认为 `https://api.martllm.com/v1` 与 `deepseek/deepseek-v4-flash`。若省略 `memoryApiKey`，则依次使用环境中的 `MARTLLM_API_KEY`（在 https://martllm.com/signup 创建密钥；API 文档：https://martllm.com/docs/quickstart）。示例：
-  ```jsonc
-  "memoryProvider": "martllm",
-  "memoryApiKey": "env://MARTLLM_API_KEY",
-  ```
-  选择此提供商时，自动捕获 / 画像提示、模型响应与相关对话上下文会传输到 `https://api.martllm.com`。
-- `aigrow`：面向 [AIGROW](https://aigrow.gg/ai-api) 的 OpenAI 兼容 Chat Completions 预设。`memoryApiUrl` 与 `memoryModel` 可选，它们默认为 `https://aigrow.gg/v1` 与 `claude-haiku-5.5`。若省略 `memoryApiKey`，则使用环境中的 `AIGROW_API_KEY`（在 https://aigrow.gg/dashboard/api 创建密钥；API 文档：https://aigrow.gg/ai-api/guide）。示例：
-  ```jsonc
-  "memoryProvider": "aigrow",
-  "memoryApiKey": "env://AIGROW_API_KEY",
-  ```
-  选择此提供商时，自动捕获 / 画像提示、模型响应与相关对话上下文会传输到 `https://aigrow.gg`。
-- `teamorouter`：面向 [TeamoRouter](https://teamorouter.com) 的 OpenAI 兼容 Chat Completions 预设。`memoryApiUrl` 与 `memoryModel` 可选，它们默认为 `https://api.teamorouter.com/v1` 与 `deepseek-v4-flash`。若省略 `memoryApiKey`，则使用环境中的 `TEAMOROUTER_API_KEY`（在 https://teamorouter.com/dashboard?tab=api-keys 创建密钥；API 文档：https://teamorouter.com/docs）。示例：
-  ```jsonc
-  "memoryProvider": "teamorouter",
-  "memoryApiKey": "env://TEAMOROUTER_API_KEY",
-  ```
-  选择此提供商时，自动捕获 / 画像提示、模型响应与相关对话上下文会传输到 `https://api.teamorouter.com`。
-- `onomeo`：面向 [onomeo](https://onomeo.com) 的 OpenAI 兼容 Chat Completions 预设。`memoryApiUrl` 与 `memoryModel` 可选，它们默认为 `https://onomeo.com/v1` 与 `deepseek-v4.1-flash`。若省略 `memoryApiKey`，则使用环境中的 `ONOMEO_API_KEY`（在 https://onomeo.com/dashboard 创建密钥；API 文档：https://onomeo.com/integrations）。示例：
-  ```jsonc
-  "memoryProvider": "onomeo",
-  "memoryApiKey": "env://ONOMEO_API_KEY",
-  ```
-  选择此提供商时，自动捕获 / 画像提示、模型响应与相关对话上下文会传输到 `https://onomeo.com`。
-- `llmtr`：面向 [LLMTR](https://llmtr.com) 的 OpenAI 兼容 Chat Completions 预设。`memoryApiUrl` 与 `memoryModel` 可选，它们默认为 `https://llmtr.com/v1` 与 `qwen/qwen3.8-flash`。若省略 `memoryApiKey`，则使用环境中的 `LLMTR_API_KEY`（在 https://llmtr.com/dashboard/keys 创建密钥；模型列表：`GET https://llmtr.com/v1/models`）。示例：
-  ```jsonc
-  "memoryProvider": "llmtr",
-  "memoryApiKey": "env://LLMTR_API_KEY",
-  ```
-  选择此提供商时，自动捕获 / 画像提示、模型响应与相关对话上下文会传输到 `https://llmtr.com`。
-- `morse`：面向 [Morse](https://trymorse.ai/inference) 的 OpenAI 兼容 Chat Completions 预设，Morse 以零数据保留的方式提供无审查（uncensored 与 abliterated）及标准的开放权重模型（DeepSeek、GLM、Qwen、Kimi、Gemma）。`memoryApiUrl` 与 `memoryModel` 可选，它们默认为 `https://inference.trymorse.ai/v1` 与 `deepseek/deepseek-v4.1-flash`。若省略 `memoryApiKey`，则使用环境中的 `MORSE_API_KEY`（在 https://console.trymorse.ai 创建密钥；模型列表：`GET https://inference.trymorse.ai/v1/models`）。示例：
-  ```jsonc
-  "memoryProvider": "morse",
-  "memoryApiKey": "env://MORSE_API_KEY",
-  ```
-  选择此提供商时，自动捕获 / 画像提示、模型响应与相关对话上下文会传输到 `https://inference.trymorse.ai`。
-- `worldrouter`：面向 [WorldRouter](https://router.worldclaw.ai) 的 OpenAI 兼容 Chat Completions 预设，是 DeepSeek、GLM、Kimi、Claude、GPT 与 Gemini 的预付费网关。`memoryApiUrl` 与 `memoryModel` 可选，它们默认为 `https://inference-api.worldrouter.ai/v1` 与 `deepseek-v4-flash`。若省略 `memoryApiKey`，则使用环境中的 `WORLDROUTER_API_KEY`。该网关上的 Claude 模型会拒绝强制 `tool_choice`；使用时请设置 `"forceToolChoice": false`。示例：
-  ```jsonc
-  "memoryProvider": "worldrouter",
-  "memoryApiKey": "env://WORLDROUTER_API_KEY",
-  ```
-  选择此提供商时，自动捕获 / 画像提示、模型响应与相关对话上下文会传输到 `https://inference-api.worldrouter.ai`。
-- `requesty`：面向 [Requesty](https://www.requesty.ai) 的 OpenAI 兼容 Chat Completions 预设，是一个使用 `vendor/model` 标识路由到第一方提供商（OpenAI、Anthropic、Google 等）的网关。`memoryApiUrl` 与 `memoryModel` 可选，它们默认为 `https://router.requesty.ai/v1` 与 `openai/gpt-4o-mini`。若省略 `memoryApiKey`，则使用环境中的 `REQUESTY_API_KEY`。如需欧盟区域，请将 `memoryApiUrl` 设为 `https://router.eu.requesty.ai/v1`。示例：
-  ```jsonc
-  "memoryProvider": "requesty",
-  "memoryApiKey": "env://REQUESTY_API_KEY",
-  ```
-  选择此提供商时，自动捕获 / 画像提示、模型响应与相关对话上下文会传输到 `https://router.requesty.ai`。
+
+原内置的 OpenAI 兼容供应商 ID 仍可作为 `openai-chat` 的别名使用，并保留原有的默认端点、默认模型及 API 密钥环境变量回退（如有）。现有配置无需修改。
+
+手动 API 请求会将自动捕获和画像提示（含相关对话上下文）发送到配置的端点。
 
 故障排除：
 
@@ -669,7 +583,7 @@ memory({ mode: "import", inputPath: "./memories.json" });
 - 若自动捕获报告提供商未连接，请用 `opencode providers list` 确认提供商名称，并先在 opencode 中配置该提供商。
 - 若代理或自定义提供商返回纯文本而非结构化/工具输出，请选择另一模型/提供商，或使用上方手动提供商模式之一。
 - 对于拒绝 `temperature` 的模型，在使用手动 API 配置时添加 `"memoryTemperature": false`。
-- 对于拒绝强制工具调用（`tool_choice: "required"`，例如某些思考模式）的模型，在使用 `openai-chat` / `orcarouter` / `atlas-cloud` / `cheaper-inference` / `api-route` / `runcrate` / `cloudgpu` / `standardcompute` / `martllm` / `aigrow` / `teamorouter` / `onomeo` / `llmtr` / `morse` / `worldrouter` / `requesty` 时添加 `"forceToolChoice": false`。
+- 对于拒绝强制工具调用（`tool_choice: "required"`，例如某些思考模式）的模型，在使用 `openai-chat` 时添加 `"forceToolChoice": false`。
 - 对于 `opencodeProvider` / `opencodeModel`（例如 DeepSeek V4 thinking），OpenCode 仍会为结构化输出发送强制的 `tool_choice`。opencode-mem 在内部 `opencode-mem-structured` 代理上禁用思考（并在变体合并后在 `chat.params` 中重新应用），以便自动捕获与画像学习可以完成。你的交互式聊天代理不变。若捕获仍因 thinking/`tool_choice` 错误失败，请为 `opencodeModel` 选择非思考模型，或配置完整的手动回退（`memoryModel` + `memoryApiUrl`）。
 - **`opencode-claude-auth` / Claude Code：** 自动捕获使用带有你已认证 `anthropic` 提供商的 OpenCode。强制的 `format: json_schema` 常与 Claude-auth 循环，因此 opencode-mem 对 `opencodeProvider: "anthropic"` 使用保留认证的 **text-JSON** 路径（无强制 `StructuredOutput` 工具；用 Zod 解析回复）。步骤看门狗仍会在 2 步后中止失控的内部会话。若捕获仍失败，请配置完整的手动 Anthropic API 密钥回退（`memoryProvider: "anthropic"` + `memoryModel` + `memoryApiUrl` + `memoryApiKey`）— Claude Pro/Max OAuth 无法在 OpenCode 外重用。
 - **不支持的平台：** 不支持 Intel Mac（`darwin/x64`） — `@tursodatabase/database` 与固定版本的 `onnxruntime-node` 发行版（固定 `1.31.1`）不提供 x64 原生绑定。请使用 Apple Silicon、Linux 或 Windows，或通过 `embeddingApiUrl` + `embeddingApiKey` 使用远程嵌入端点。不支持 MLX。
