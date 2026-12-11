@@ -20,7 +20,7 @@ A persistent memory system for AI coding agents that enables long-term context r
 - **Automatic recall:** relevant memories and the user profile are injected into the model's context (`chatMessage`).
 - **User profile learning:** a cross-project summary of your preferences, patterns and workflows.
 - **Memory hygiene:** smart deduplication, optional update-on-capture, and optional dreaming consolidation with recoverable trash.
-- **Multi-provider AI support:** any provider configured in OpenCode (`opencodeProvider` / `opencodeModel`), or a manual API: OpenAI Chat Completions, OpenAI Responses, Anthropic, MiniMax, OrcaRouter, Atlas Cloud, Cheaper Inference, API Route, Runcrate, CloudGPU.
+- **Multi-provider AI support:** any provider configured in OpenCode (`opencodeProvider` / `opencodeModel`), or a manual API: OpenAI Chat Completions, OpenAI Responses, Anthropic, MiniMax.
 - **Embeddings:** 12+ local embedding models on CPU (no GPU needed) or any OpenAI-compatible embeddings API.
 - **Full-featured web UI:** unified memory–prompt timeline, user profile, skill library, Markdown vault and health stats, with optional HTTP Basic Auth.
 - **Privacy:** `<private>` tags, credential redaction before capture, and optional encryption at rest.
@@ -319,7 +319,7 @@ Commonly tuned top-level options:
 | `autoCaptureIdleDelayMs` / `autoCaptureIdleResetOnPrompt`             | `10000` / `false`               | Idle wait before that summary runs, and whether returning to the session drops a pending run.                                       |
 | `similarityThreshold` / `maxMemories`                                 | `0.6` / `10`                    | Minimum similarity score and maximum number of results for memory search.                                                           |
 | `injectProfile`                                                       | `true`                          | Inject the user profile (preferences, patterns, workflows) into the AI context.                                                     |
-| `deduplicationEnabled` / `deduplicationSimilarityThreshold`           | `true` / `0.9`                  | Detect and remove duplicate memories.                                                                                               |
+| `deduplicationEnabled` / `deduplicationSimilarityThreshold`           | `true` / `0.9`                  | Detect and remove duplicate memories. Pinned memories are kept.                                                                     |
 | `autoCleanupEnabled` / `autoCleanupRetentionDays`                     | `true` / `30`                   | At most once a day, delete prompts older than, and memories not updated within, the retention window. Pinned memories are kept.     |
 | `showAutoCaptureToasts` / `showUserProfileToasts` / `showErrorToasts` | `true`                          | Toasts for auto-capture, profile updates and errors.                                                                                |
 | `autoUpdate`                                                          | `true`                          | Clear OpenCode's cached install for a newer same-major npm release (does not stop OpenCode from following `@latest` across majors). |
@@ -660,13 +660,13 @@ If `opencodeProvider` and `opencodeModel` are set, they take precedence over the
 
 **Follow the session model:** set `"opencodeModel": "inherit"` to use a concrete OpenCode model at call time instead of a pinned id. For **auto-capture**, each prompt is recorded via the `chat.params` hook and the capture request reuses that prompt's provider/model. For **profile learning** and other structured-output paths (which are not tied to a single user message), `inherit` first reuses the last model the host reported on `chat.params` / the V2 context hook, then falls back to OpenCode's `model.json` recent list when present (preferring the configured `opencodeProvider`). OpenCode v2 no longer writes `model.json`, so the in-process session model is the primary fallback there. Sending the literal model id `inherit` is never valid and previously caused `ProviderModelNotFoundError: Model not found: <provider>/inherit` on those paths. `opencodeProvider` is still required as the normal config gate.
 
-**Fallback:** Manual API configuration (if not using opencodeProvider):
+**Fallback:** For a Chat Completions-compatible API, use `openai-chat` with your endpoint, model ID, and API key:
 
 ```jsonc
 "memoryProvider": "openai-chat",
-"memoryModel": "gpt-4o-mini",
-"memoryApiUrl": "https://api.openai.com/v1",
-"memoryApiKey": "sk-...",
+"memoryModel": "vendor/fast-model",
+"memoryApiUrl": "https://llm.example.com/v1",
+"memoryApiKey": "env://MY_GATEWAY_API_KEY",
 ```
 
 **API Key Formats:**
@@ -692,9 +692,7 @@ Register extra vendors without a core change via `memoryProviders`, then select 
 "memoryApiKey": "env://MY_GATEWAY_API_KEY"
 ```
 
-Built-in preset and protocol ids are reserved and cannot be redefined in `memoryProviders`.
-Prefer `memoryProviders` for new vendors; first-class preset ids remain for built-ins, but
-new gateways should not land as core provider classes.
+Protocol IDs and legacy vendor IDs are reserved and cannot be redefined in `memoryProviders`.
 
 Manual `memoryProvider` modes:
 
@@ -708,96 +706,10 @@ Manual `memoryProvider` modes:
 - `openai-responses`: OpenAI Responses API with function-call output.
 - `anthropic`: Anthropic Messages API with tool use.
 - `minimax`: MiniMax Anthropic Messages-compatible endpoint. Set `memoryApiUrl` to the global endpoint (`https://api.minimax.io`) or the [China endpoint](https://platform.minimaxi.com/docs/api-reference/text-anthropic-api.md) (`https://api.minimax.cn`); the `/anthropic/v1/messages` path and `x-api-key` header are applied automatically. Use `MiniMax-M3.1-Flash` (recommended) or `MiniMax-M3`, both with a 1,000,000-token context. Flash always thinks; optionally set `memoryExtraParams` to `{ "output_config": { "effort": "max" } }` with `low`, `medium`, `high`, `xhigh`, or `max` (default). Flash rejects disabled thinking and effort `none`, and does not support `service_tier`. M3 thinking is off by default on this endpoint; enable it with `{ "thinking": { "type": "adaptive" } }`. Model IDs remain explicitly configured; existing custom or legacy IDs are passed through unchanged. See the [MiniMax compatibility reference](https://platform.minimax.io/docs/api-reference/text-anthropic-api.md).
-- `orcarouter`: OpenAI-compatible model gateway with namespaced model IDs. `memoryApiUrl` and `memoryModel` are optional — they default to `https://api.orcarouter.ai/v1` and `orcarouter/auto` (a routing alias that selects a capable model per request). If you set `memoryModel`, use a namespaced ID such as `openai/gpt-5.5` or `deepseek/deepseek-v4-flash`; OrcaRouter rejects bare model names. Example:
-  ```jsonc
-  "memoryProvider": "orcarouter",
-  "memoryApiKey": "<OrcaRouter API key>",
-  ```
-  [OrcaRouter](https://www.orcarouter.ai) also runs gateway-level, zero-trust security for AI agents on the same endpoint — screening every prompt/response and governing every tool call on a default-deny basis, with no application code changes.
-- `atlas-cloud`: OpenAI-compatible Chat Completions preset for [Atlas Cloud](https://www.atlascloud.ai). `memoryApiUrl` and `memoryModel` are optional — they default to `https://api.atlascloud.ai/v1` and `deepseek-ai/deepseek-v4-pro`. If `memoryApiKey` is omitted, `ATLASCLOUD_API_KEY` from the environment is used. Example:
-  ```jsonc
-  "memoryProvider": "atlas-cloud",
-  "memoryApiKey": "env://ATLASCLOUD_API_KEY",
-  ```
-  When this provider is selected, auto-capture / profile prompts, model responses, and relevant conversation context are transmitted to `https://api.atlascloud.ai`.
-- `cheaper-inference`: OpenAI-compatible Chat Completions preset for [Cheaper Inference](https://cheaperinference.com). `memoryApiUrl` and `memoryModel` are optional — they default to `https://api.cheaperinference.com/v1` and `gpt-5.4-mini`. If `memoryApiKey` is omitted, `CHEAPER_INFERENCE_API_KEY` from the environment is used. Example:
-  ```jsonc
-  "memoryProvider": "cheaper-inference",
-  "memoryApiKey": "env://CHEAPER_INFERENCE_API_KEY",
-  ```
-  When this provider is selected, auto-capture / profile prompts, model responses, and relevant conversation context are transmitted to `https://api.cheaperinference.com`.
-- `api-route`: OpenAI-compatible Chat Completions preset for [API Route](https://www.api-route.com/en/docs/quickstart). `memoryApiUrl` and `memoryModel` are optional — they default to `https://global.api-route.com/v1` and `gpt-6.1-sol`. If `memoryApiKey` is omitted, `API_ROUTE_API_KEY` from the environment is used. Example:
-  ```jsonc
-  "memoryProvider": "api-route",
-  "memoryApiKey": "env://API_ROUTE_API_KEY",
-  ```
-  When this provider is selected, auto-capture / profile prompts, model responses, and relevant conversation context are transmitted to `https://global.api-route.com`.
-- `runcrate`: OpenAI-compatible Chat Completions preset for [Runcrate](https://www.runcrate.ai). `memoryApiUrl` and `memoryModel` are optional — they default to `https://api.runcrate.ai/v1` and `deepseek-ai/DeepSeek-V4.1-Flash`. If `memoryApiKey` is omitted, `RUNCRATE_API_KEY` from the environment is used. Example:
-  ```jsonc
-  "memoryProvider": "runcrate",
-  "memoryApiKey": "env://RUNCRATE_API_KEY",
-  ```
-  When this provider is selected, auto-capture / profile prompts, model responses, and relevant conversation context are transmitted to `https://api.runcrate.ai`.
-- `cloudgpu`: OpenAI-compatible Chat Completions preset for [CloudGPU](https://cloudgpu.app). `memoryApiUrl` and `memoryModel` are optional — they default to `https://cloudgpu.app/v1` and `deepseek-v4.1-flash`. If `memoryApiKey` is omitted, `CLOUDGPU_API_KEY` from the environment is used (create a key at https://cloudgpu.app/api/console; API docs: https://cloudgpu.app/api/docs). Example:
-  ```jsonc
-  "memoryProvider": "cloudgpu",
-  "memoryApiKey": "env://CLOUDGPU_API_KEY",
-  ```
-  When this provider is selected, auto-capture / profile prompts, model responses, and relevant conversation context are transmitted to `https://cloudgpu.app`.
-- `standardcompute`: OpenAI-compatible Chat Completions preset for [Standard Compute](https://standardcompute.com). `memoryApiUrl` and `memoryModel` are optional — they default to `https://api.stdcmpt.com/v1` and `StandardCompute`. If `memoryApiKey` is omitted, `STANDARDCOMPUTE_API_KEY` from the environment is used (create a key at https://standardcompute.com/dashboard; API docs: https://docs.standardcompute.com). Example:
-  ```jsonc
-  "memoryProvider": "standardcompute",
-  "memoryApiKey": "env://STANDARDCOMPUTE_API_KEY",
-  ```
-  When this provider is selected, auto-capture / profile prompts, model responses, and relevant conversation context are transmitted to `https://api.stdcmpt.com`.
-- `martllm`: OpenAI-compatible Chat Completions preset for [MartLLM](https://martllm.com). `memoryApiUrl` and `memoryModel` are optional — they default to `https://api.martllm.com/v1` and `deepseek/deepseek-v4-flash`. If `memoryApiKey` is omitted, `MARTLLM_API_KEY` from the environment is used (create a key at https://martllm.com/signup; API docs: https://martllm.com/docs/quickstart). Example:
-  ```jsonc
-  "memoryProvider": "martllm",
-  "memoryApiKey": "env://MARTLLM_API_KEY",
-  ```
-  When this provider is selected, auto-capture / profile prompts, model responses, and relevant conversation context are transmitted to `https://api.martllm.com`.
-- `aigrow`: OpenAI-compatible Chat Completions preset for [AIGROW](https://aigrow.gg/ai-api). `memoryApiUrl` and `memoryModel` are optional: they default to `https://aigrow.gg/v1` and `claude-haiku-5.5`. If `memoryApiKey` is omitted, `AIGROW_API_KEY` from the environment is used (create a key at https://aigrow.gg/dashboard/api; API docs: https://aigrow.gg/ai-api/guide). Example:
-  ```jsonc
-  "memoryProvider": "aigrow",
-  "memoryApiKey": "env://AIGROW_API_KEY",
-  ```
-  When this provider is selected, auto-capture / profile prompts, model responses, and relevant conversation context are transmitted to `https://aigrow.gg`.
-- `teamorouter`: OpenAI-compatible Chat Completions preset for [TeamoRouter](https://teamorouter.com). `memoryApiUrl` and `memoryModel` are optional: they default to `https://api.teamorouter.com/v1` and `deepseek-v4-flash`. If `memoryApiKey` is omitted, `TEAMOROUTER_API_KEY` from the environment is used (create a key at https://teamorouter.com/dashboard?tab=api-keys; API docs: https://teamorouter.com/docs). Example:
-  ```jsonc
-  "memoryProvider": "teamorouter",
-  "memoryApiKey": "env://TEAMOROUTER_API_KEY",
-  ```
-  When this provider is selected, auto-capture / profile prompts, model responses, and relevant conversation context are transmitted to `https://api.teamorouter.com`.
-- `onomeo`: OpenAI-compatible Chat Completions preset for [onomeo](https://onomeo.com). `memoryApiUrl` and `memoryModel` are optional: they default to `https://onomeo.com/v1` and `deepseek-v4.1-flash`. If `memoryApiKey` is omitted, `ONOMEO_API_KEY` from the environment is used (create a key at https://onomeo.com/dashboard; API docs: https://onomeo.com/integrations). Example:
-  ```jsonc
-  "memoryProvider": "onomeo",
-  "memoryApiKey": "env://ONOMEO_API_KEY",
-  ```
-  When this provider is selected, auto-capture / profile prompts, model responses, and relevant conversation context are transmitted to `https://onomeo.com`.
-- `llmtr`: OpenAI-compatible Chat Completions preset for [LLMTR](https://llmtr.com). `memoryApiUrl` and `memoryModel` are optional: they default to `https://llmtr.com/v1` and `qwen/qwen3.8-flash`. If `memoryApiKey` is omitted, `LLMTR_API_KEY` from the environment is used (create a key at https://llmtr.com/dashboard/keys; model list: `GET https://llmtr.com/v1/models`). Example:
-  ```jsonc
-  "memoryProvider": "llmtr",
-  "memoryApiKey": "env://LLMTR_API_KEY",
-  ```
-  When this provider is selected, auto-capture / profile prompts, model responses, and relevant conversation context are transmitted to `https://llmtr.com`.
-- `morse`: OpenAI-compatible Chat Completions preset for [Morse](https://trymorse.ai/inference), which serves uncensored and abliterated open-weight models alongside standard ones (DeepSeek, GLM, Qwen, Kimi, Gemma) with zero data retention. `memoryApiUrl` and `memoryModel` are optional: they default to `https://inference.trymorse.ai/v1` and `deepseek/deepseek-v4.1-flash`. If `memoryApiKey` is omitted, `MORSE_API_KEY` from the environment is used (create a key at https://console.trymorse.ai; model list: `GET https://inference.trymorse.ai/v1/models`). Example:
-  ```jsonc
-  "memoryProvider": "morse",
-  "memoryApiKey": "env://MORSE_API_KEY",
-  ```
-  When this provider is selected, auto-capture / profile prompts, model responses, and relevant conversation context are transmitted to `https://inference.trymorse.ai`.
-- `worldrouter`: OpenAI-compatible Chat Completions preset for [WorldRouter](https://router.worldclaw.ai), a prepaid gateway for DeepSeek, GLM, Kimi, Claude, GPT and Gemini. `memoryApiUrl` and `memoryModel` are optional: they default to `https://inference-api.worldrouter.ai/v1` and `deepseek-v4-flash`. If `memoryApiKey` is omitted, `WORLDROUTER_API_KEY` from the environment is used. Claude models on this gateway reject forced `tool_choice`; set `"forceToolChoice": false` when using them. Example:
-  ```jsonc
-  "memoryProvider": "worldrouter",
-  "memoryApiKey": "env://WORLDROUTER_API_KEY",
-  ```
-  When this provider is selected, auto-capture / profile prompts, model responses, and relevant conversation context are transmitted to `https://inference-api.worldrouter.ai`.
-- `requesty`: OpenAI-compatible Chat Completions preset for [Requesty](https://www.requesty.ai), a gateway that routes to first-party providers (OpenAI, Anthropic, Google and others) with `vendor/model` ids. `memoryApiUrl` and `memoryModel` are optional: they default to `https://router.requesty.ai/v1` and `openai/gpt-4o-mini`. If `memoryApiKey` is omitted, `REQUESTY_API_KEY` from the environment is used. For the EU region set `memoryApiUrl` to `https://router.eu.requesty.ai/v1`. Example:
-  ```jsonc
-  "memoryProvider": "requesty",
-  "memoryApiKey": "env://REQUESTY_API_KEY",
-  ```
-  When this provider is selected, auto-capture / profile prompts, model responses, and relevant conversation context are transmitted to `https://router.requesty.ai`.
+
+Previously built-in OpenAI-compatible vendor IDs still work as `openai-chat` aliases. They keep their existing endpoint and model defaults and API-key environment variable fallbacks, where defined. No config changes are required.
+
+Manual API requests send auto-capture and profile prompts, including relevant conversation context, to the configured endpoint.
 
 Troubleshooting:
 
@@ -840,7 +752,7 @@ Troubleshooting:
 - If auto-capture reports that a provider is not connected, confirm the provider name with `opencode providers list` and configure that provider in opencode first.
 - If a proxy or custom provider returns plain text instead of structured/tool output, choose another model/provider or use one of the manual provider modes above.
 - For models that reject `temperature`, add `"memoryTemperature": false` when using manual API configuration.
-- For models that reject forced tool calls (`tool_choice: "required"`, e.g. some thinking modes), add `"forceToolChoice": false` when using `openai-chat` / `orcarouter` / `atlas-cloud` / `cheaper-inference` / `api-route` / `runcrate` / `cloudgpu` / `standardcompute` / `martllm` / `aigrow` / `teamorouter` / `onomeo` / `llmtr` / `morse` / `worldrouter` / `requesty`.
+- For models that reject forced tool calls (`tool_choice: "required"`, e.g. some thinking modes), add `"forceToolChoice": false` when using the `openai-chat` protocol.
 - For `opencodeProvider` / `opencodeModel` (e.g. DeepSeek V4 thinking), OpenCode still sends forced `tool_choice` for structured output. opencode-mem disables thinking on the internal `opencode-mem-structured` agent (and re-applies that in `chat.params` after variant merge) so auto-capture and profile learning can complete. Your interactive chat agent is unchanged. If capture still fails with a thinking/`tool_choice` error, pick a non-thinking model for `opencodeModel` or configure a complete manual fallback (`memoryModel` + `memoryApiUrl`).
 - **`opencode-claude-auth` / Claude Code:** auto-capture uses OpenCode with your authenticated `anthropic` provider. Forced `format: json_schema` often loops with Claude-auth, so opencode-mem uses an auth-preserving **text-JSON** path for `opencodeProvider: "anthropic"` (no forced `StructuredOutput` tools; reply is parsed with Zod). A step watchdog still aborts runaway internal sessions after 2 steps. If capture still fails, configure a complete manual Anthropic API-key fallback (`memoryProvider: "anthropic"` + `memoryModel` + `memoryApiUrl` + `memoryApiKey`) — Claude Pro/Max OAuth cannot be reused outside OpenCode.
 - **Unsupported platforms:** If the plugin fails to load a native binding, check the [native database requirements](#prerequisites). For containers that use musl, use a glibc-based Linux image. MLX is not supported.

@@ -29,15 +29,11 @@ export function buildMemoryProviderConfig(
   const memoryApiKey = config.memoryApiKey?.trim();
   const issues: string[] = [];
 
-  // Preset providers fill endpoint/model themselves (and config resolution
-  // materializes those defaults into CONFIG), so memoryModel / memoryApiUrl
-  // are optional there. An API key is required except for openai-chat
-  // pointing at a loopback server.
-  const isPresetProvider = isKeyOnlyMemoryProvider(config.memoryProvider);
+  const isRegisteredProvider = isKeyOnlyMemoryProvider(config.memoryProvider);
   const apiKeyOptional = isMemoryApiKeyOptional(config.memoryProvider, memoryApiUrl);
 
-  if (!memoryModel && !isPresetProvider) issues.push("missing memoryModel");
-  if (!memoryApiUrl && !isPresetProvider) issues.push("missing memoryApiUrl");
+  if (!memoryModel && !isRegisteredProvider) issues.push("missing memoryModel");
+  if (!memoryApiUrl && !isRegisteredProvider) issues.push("missing memoryApiUrl");
   if (!memoryApiKey && !apiKeyOptional) issues.push("missing memoryApiKey");
   if (isPlaceholderApiKey(memoryApiKey)) issues.push("replace the placeholder memoryApiKey value");
 

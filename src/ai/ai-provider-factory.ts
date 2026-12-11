@@ -7,9 +7,7 @@ import { PresetOpenAIChatProvider } from "./providers/preset-openai-chat.js";
 import { aiSessionManager } from "./session/ai-session-manager.js";
 import type { AIProviderType } from "./session/session-types.js";
 import {
-  isMemoryProviderPreset,
   isUserRegisteredMemoryProvider,
-  MEMORY_PROVIDER_PRESET_IDS,
   resolveMemoryProviderRegistryProtocol,
 } from "./memory-provider-presets.js";
 
@@ -42,10 +40,6 @@ function createProtocolProvider(
 
 export class AIProviderFactory {
   static createProvider(providerType: AIProviderType, config: ProviderConfig): BaseAIProvider {
-    if (isMemoryProviderPreset(providerType)) {
-      return new PresetOpenAIChatProvider(providerType, config, aiSessionManager);
-    }
-
     if (isUserRegisteredMemoryProvider(providerType)) {
       const protocol = resolveMemoryProviderRegistryProtocol(providerType);
       if (protocol === "openai-chat") {
@@ -71,7 +65,7 @@ export class AIProviderFactory {
   }
 
   static getSupportedProviders(): AIProviderType[] {
-    return [...MEMORY_PROVIDER_PRESET_IDS, ...PROTOCOL_PROVIDER_IDS];
+    return [...PROTOCOL_PROVIDER_IDS];
   }
 
   static async cleanupExpiredSessions(): Promise<number> {

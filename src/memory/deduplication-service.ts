@@ -160,12 +160,18 @@ export class DeduplicationService {
 
         for (const [, duplicates] of contentMap) {
           if (duplicates.length > 1) {
-            duplicates.sort((a, b) => Number(b.created_at) - Number(a.created_at));
+            duplicates.sort(
+              (a, b) =>
+                Number(b.is_pinned ?? 0) - Number(a.is_pinned ?? 0) ||
+                Number(b.created_at) - Number(a.created_at)
+            );
             const toDelete = duplicates.slice(1);
 
             for (const dup of toDelete) {
               try {
-                const hardDeleted = await tursoVectorSearch.deleteVector(db, String(dup.id));
+                const hardDeleted = await tursoVectorSearch.deleteVector(db, String(dup.id), {
+                  preservePinned: true,
+                });
                 if (!hardDeleted) continue;
                 await tursoShardManager.decrementVectorCount(shard.id);
                 exactDeleted++;

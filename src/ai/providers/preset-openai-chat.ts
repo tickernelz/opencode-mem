@@ -5,8 +5,7 @@ import type { AIProviderType } from "../session/session-types.js";
 import { resolveMemoryProviderPresetDefaults } from "../memory-provider-presets.js";
 
 /**
- * OpenAI Chat Completions provider configured from a memory preset id
- * (built-in or user `memoryProviders` registry entry).
+ * OpenAI Chat Completions provider configured from a user `memoryProviders` entry.
  */
 export class PresetOpenAIChatProvider extends OpenAIChatCompletionProvider {
   constructor(
@@ -45,7 +44,7 @@ export class PresetOpenAIChatProvider extends OpenAIChatCompletionProvider {
     if (defaults.requiresNamespacedModel && !model.includes("/")) {
       const label = defaults.label ?? this.presetId;
       throw new Error(
-        `${label} requires a namespaced memoryModel (e.g. "orcarouter/auto", "openai/gpt-5.5", "deepseek/deepseek-v4-flash"). Got: ${model}`
+        `${label} requires a namespaced memoryModel (for example, "vendor/model"). Got: ${model}`
       );
     }
     return model;

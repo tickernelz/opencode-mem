@@ -9,6 +9,7 @@ import type { AIProviderType } from "./ai/ai-provider-type.js";
 import {
   isKeyOnlyMemoryProvider,
   normalizeMemoryProviders,
+  resolveLegacyOpenAIChatDefaults,
   resolveMemoryProviderPresetApiKey,
   resolveMemoryProviderPresetDefaults,
   setMemoryProviderUserRegistry,
@@ -698,12 +699,12 @@ const CONFIG_TEMPLATE = `{
   // "updateOnCaptureSimilarityThreshold": 0.75,
   // "updateOnCaptureMaxCandidates": 5,
   
-  // Provider type: "api-route" | "atlas-cloud" | "cheaper-inference" | "openai-chat" | "openai-responses" | "anthropic" | "minimax" | "orcarouter" | "runcrate" | "cloudgpu" | "standardcompute" | "martllm" | "aigrow" | "teamorouter" | "onomeo" | "llmtr" | "morse" | "worldrouter" | "requesty"
+  // Provider type: "openai-chat" | "openai-responses" | "anthropic" | "minimax"
   // Note: "openai-chat" is a generic OpenAI API-compatible mode.
   // Any service that follows the OpenAI Chat Completions API can use it via custom "memoryApiUrl".
   "memoryProvider": "openai-chat",
 
-  // Optional user registry for extra vendors (built-in ids are reserved):
+  // Optional user registry for extra vendors (protocol and legacy ids are reserved):
   // "memoryProviders": {
   //   "my-gateway": {
   //     "protocol": "openai-chat",
@@ -763,155 +764,7 @@ const CONFIG_TEMPLATE = `{
   //   "memoryExtraParams": { "output_config": { "effort": "max" } }
   //   // For MiniMax-M3, optionally use { "thinking": { "type": "adaptive" } } instead.
 
-  // OrcaRouter (OpenAI-compatible gateway, namespaced model IDs, with session support):
-  //   "memoryProvider": "orcarouter"
-  //   "memoryApiKey": "<OrcaRouter API key>"
-  //   // memoryApiUrl and memoryModel are optional — they default to
-  //   // https://api.orcarouter.ai/v1 and "orcarouter/auto" (a routing alias).
-  //   // OrcaRouter rejects bare model names, so if you set memoryModel, use a
-  //   // namespaced ID such as "openai/gpt-5.5" or "deepseek/deepseek-v4-flash".
-  //   "memoryModel": "openai/gpt-5.5"
-
-  // Atlas Cloud (OpenAI-compatible Chat Completions preset, with session support):
-  //   "memoryProvider": "atlas-cloud"
-  //   "memoryApiKey": "env://ATLASCLOUD_API_KEY"
-  //   // memoryApiUrl and memoryModel are optional — they default to
-  //   // https://api.atlascloud.ai/v1 and "deepseek-ai/deepseek-v4-pro".
-  //   // When selected, auto-capture/profile prompts, responses, and relevant
-  //   // conversation context are sent to api.atlascloud.ai.
-  //   // "memoryModel": "deepseek-ai/deepseek-v4-pro"
-
-  // Cheaper Inference (OpenAI-compatible Chat Completions preset, with session support):
-  //   "memoryProvider": "cheaper-inference"
-  //   "memoryApiKey": "env://CHEAPER_INFERENCE_API_KEY"
-  //   // memoryApiUrl and memoryModel are optional — they default to
-  //   // https://api.cheaperinference.com/v1 and "gpt-5.4-mini".
-  //   // When selected, auto-capture/profile prompts, responses, and relevant
-  //   // conversation context are sent to api.cheaperinference.com.
-  //   // "memoryModel": "gpt-5.4-mini"
-
-  // API Route (OpenAI-compatible Chat Completions preset, with session support):
-  //   "memoryProvider": "api-route"
-  //   "memoryApiKey": "env://API_ROUTE_API_KEY"
-  //   // memoryApiUrl and memoryModel are optional — they default to
-  //   // https://global.api-route.com/v1 and "gpt-6.1-sol".
-  //   // When selected, auto-capture/profile prompts, responses, and relevant
-  //   // conversation context are sent to global.api-route.com.
-  //   // "memoryModel": "gpt-6.1-sol"
-
-  // Runcrate (OpenAI-compatible Chat Completions preset, with session support):
-  //   "memoryProvider": "runcrate"
-  //   "memoryApiKey": "env://RUNCRATE_API_KEY"
-  //   // memoryApiUrl and memoryModel are optional — they default to
-  //   // https://api.runcrate.ai/v1 and "deepseek-ai/DeepSeek-V4.1-Flash".
-  //   // When selected, auto-capture/profile prompts, responses, and relevant
-  //   // conversation context are sent to api.runcrate.ai.
-  //   // "memoryModel": "deepseek-ai/DeepSeek-V4.1-Flash"
-
-  // CloudGPU (OpenAI-compatible Chat Completions preset, with session support):
-  //   "memoryProvider": "cloudgpu"
-  //   "memoryApiKey": "env://CLOUDGPU_API_KEY"
-  //   // memoryApiUrl and memoryModel are optional — they default to
-  //   // https://cloudgpu.app/v1 and "deepseek-v4.1-flash".
-  //   // Create a key at https://cloudgpu.app/api/console (docs: https://cloudgpu.app/api/docs).
-  //   // When selected, auto-capture/profile prompts, responses, and relevant
-  //   // conversation context are sent to cloudgpu.app.
-  //   // "memoryModel": "deepseek-v4.1-flash"
-
-  // Standard Compute (OpenAI-compatible Chat Completions preset, with session support):
-  //   "memoryProvider": "standardcompute"
-  //   "memoryApiKey": "env://STANDARDCOMPUTE_API_KEY"
-  //   // memoryApiUrl and memoryModel are optional — they default to
-  //   // https://api.stdcmpt.com/v1 and "StandardCompute".
-  //   // Create a key at https://standardcompute.com/dashboard (docs: https://docs.standardcompute.com).
-  //   // When selected, auto-capture/profile prompts, responses, and relevant
-  //   // conversation context are sent to api.stdcmpt.com.
-  //   // "memoryModel": "StandardCompute"
-
-  // MartLLM (OpenAI-compatible Chat Completions preset, with session support):
-  //   "memoryProvider": "martllm"
-  //   "memoryApiKey": "env://MARTLLM_API_KEY"
-  //   // memoryApiUrl and memoryModel are optional — they default to
-  //   // https://api.martllm.com/v1 and "deepseek/deepseek-v4-flash".
-  //   // Create a key at https://martllm.com/signup (docs: https://martllm.com/docs/quickstart).
-  //   // If memoryApiKey is omitted, MARTLLM_API_KEY from the environment is used.
-  //   // When selected, auto-capture/profile prompts, responses, and relevant
-  //   // conversation context are sent to api.martllm.com.
-  //   // "memoryModel": "deepseek/deepseek-v4-flash"
-
-  // AIGROW (OpenAI-compatible Chat Completions preset, with session support):
-  //   "memoryProvider": "aigrow"
-  //   "memoryApiKey": "env://AIGROW_API_KEY"
-  //   // memoryApiUrl and memoryModel are optional; they default to
-  //   // https://aigrow.gg/v1 and "claude-haiku-5.5".
-  //   // Create a key at https://aigrow.gg/dashboard/api (docs: https://aigrow.gg/ai-api/guide).
-  //   // When selected, auto-capture/profile prompts, responses, and relevant
-  //   // conversation context are sent to aigrow.gg.
-  //   // "memoryModel": "claude-haiku-5.5"
-
-  // TeamoRouter (OpenAI-compatible Chat Completions preset, with session support):
-  //   "memoryProvider": "teamorouter"
-  //   "memoryApiKey": "env://TEAMOROUTER_API_KEY"
-  //   // memoryApiUrl and memoryModel are optional; they default to
-  //   // https://api.teamorouter.com/v1 and "deepseek-v4-flash".
-  //   // Create a key at https://teamorouter.com/dashboard?tab=api-keys (docs: https://teamorouter.com/docs).
-  //   // When selected, auto-capture/profile prompts, responses, and relevant
-  //   // conversation context are sent to api.teamorouter.com.
-  //   // "memoryModel": "deepseek-v4-flash"
-  // onomeo (OpenAI-compatible Chat Completions preset, with session support):
-  //   "memoryProvider": "onomeo"
-  //   "memoryApiKey": "env://ONOMEO_API_KEY"
-  //   // memoryApiUrl and memoryModel are optional; they default to
-  //   // https://onomeo.com/v1 and "deepseek-v4.1-flash".
-  //   // Create a key at https://onomeo.com/dashboard (docs: https://onomeo.com/integrations).
-  //   // When selected, auto-capture/profile prompts, responses, and relevant
-  //   // conversation context are sent to onomeo.com.
-  //   // "memoryModel": "deepseek-v4.1-flash"
-  // LLMTR (OpenAI-compatible Chat Completions preset, with session support):
-  //   "memoryProvider": "llmtr"
-  //   "memoryApiKey": "env://LLMTR_API_KEY"
-  //   // memoryApiUrl and memoryModel are optional; they default to
-  //   // https://llmtr.com/v1 and "qwen/qwen3.8-flash".
-  //   // Create a key at https://llmtr.com/dashboard/keys (model list:
-  //   // GET https://llmtr.com/v1/models).
-  //   // When selected, auto-capture/profile prompts, responses, and relevant
-  //   // conversation context are sent to llmtr.com.
-  //   // "memoryModel": "qwen/qwen3.8-flash"
-
-  // Morse (OpenAI-compatible Chat Completions preset, with session support):
-  //   "memoryProvider": "morse"
-  //   "memoryApiKey": "env://MORSE_API_KEY"
-  //   // memoryApiUrl and memoryModel are optional; they default to
-  //   // https://inference.trymorse.ai/v1 and "deepseek/deepseek-v4.1-flash".
-  //   // Create a key at https://console.trymorse.ai (model list:
-  //   // GET https://inference.trymorse.ai/v1/models).
-  //   // When selected, auto-capture/profile prompts, responses, and relevant
-  //   // conversation context are sent to inference.trymorse.ai.
-  //   // "memoryModel": "deepseek/deepseek-v4.1-flash"
-
-  // WorldRouter (OpenAI-compatible Chat Completions preset, with session support):
-  //   "memoryProvider": "worldrouter"
-  //   "memoryApiKey": "env://WORLDROUTER_API_KEY"
-  //   // memoryApiUrl and memoryModel are optional; they default to
-  //   // https://inference-api.worldrouter.ai/v1 and "deepseek-v4-flash".
-  //   // Create a key at https://router.worldclaw.ai (docs: https://router.worldclaw.ai).
-  //   // Claude models on this gateway reject forced tool_choice — set
-  //   // "forceToolChoice": false when using them.
-  //   // When selected, auto-capture/profile prompts, responses, and relevant
-  //   // conversation context are sent to inference-api.worldrouter.ai.
-  //   // "memoryModel": "deepseek-v4-flash"
-
-  // Requesty (OpenAI-compatible Chat Completions preset, with session support):
-  //   "memoryProvider": "requesty"
-  //   "memoryApiKey": "env://REQUESTY_API_KEY"
-  //   // memoryApiUrl and memoryModel are optional; they default to
-  //   // https://router.requesty.ai/v1 and "openai/gpt-4o-mini".
-  //   // Create a key at https://app.requesty.ai/api-keys (docs: https://docs.requesty.ai).
-  //   // Models use vendor/model ids; for the EU region set
-  //   // "memoryApiUrl": "https://router.eu.requesty.ai/v1".
-  //   // When selected, auto-capture/profile prompts, responses, and relevant
-  //   // conversation context are sent to router.requesty.ai.
-  //   // "memoryModel": "anthropic/claude-haiku-4-5"
+  // Legacy vendor IDs still resolve to openai-chat with their original defaults.
 
   // Groq (OpenAI-compatible, use openai-chat provider):
   //   "memoryProvider": "openai-chat"
@@ -948,7 +801,7 @@ const CONFIG_TEMPLATE = `{
   // Set to false and add "memoryTemperature": false in config when using such models
   "memoryTemperature": 0.3,
 
-  // Force tool calls on openai-chat / orcarouter / atlas-cloud / cheaper-inference / api-route / runcrate / cloudgpu / standardcompute / martllm / aigrow / teamorouter / onomeo / llmtr / morse / worldrouter / requesty (tool_choice: "required"). Default true.
+  // Force tool calls for OpenAI Chat Completions (tool_choice: "required"). Default true.
   // Some thinking/reasoning models reject forced tool choice — set false to fall back to "auto":
   // "forceToolChoice": false,
 
@@ -1498,27 +1351,26 @@ export function normalizeInjectionMarkers(value: string[] | undefined): string[]
 function buildConfig(fileConfig: OpenCodeMemConfig) {
   const memoryProviders = normalizeMemoryProviders(fileConfig.memoryProviders);
   setMemoryProviderUserRegistry(memoryProviders);
-  const memoryProvider = (fileConfig.memoryProvider ?? "openai-chat") as AIProviderType;
-  if (REMOVED_MEMORY_PROVIDERS.has(String(memoryProvider))) {
-    const hint =
-      memoryProvider === "uberllm"
-        ? ' Use memoryProvider: "martllm" (or a memoryProviders registry entry).'
-        : " Use a protocol provider, a built-in preset, or memoryProviders.";
-    throw new Error(`memoryProvider "${String(memoryProvider)}" was removed in 3.0.${hint}`);
+  const configuredMemoryProvider: AIProviderType = fileConfig.memoryProvider ?? "openai-chat";
+  if (REMOVED_MEMORY_PROVIDERS.has(configuredMemoryProvider)) {
+    const hint = ' Use a protocol provider (e.g. "openai-chat") or memoryProviders.';
+    throw new Error(`memoryProvider "${configuredMemoryProvider}" was removed in 3.0.${hint}`);
   }
+  // Resolve legacy defaults before discarding the vendor ID, so the request
+  // still goes to the configured vendor even for existing key-only configs.
+  const legacyDefaults = resolveLegacyOpenAIChatDefaults(configuredMemoryProvider);
+  const memoryProvider = legacyDefaults ? "openai-chat" : configuredMemoryProvider;
+  const providerDefaults =
+    legacyDefaults ?? resolveMemoryProviderPresetDefaults(configuredMemoryProvider);
   const memoryApiKey =
     resolveSecretValue(fileConfig.memoryApiKey) ??
-    resolveMemoryProviderPresetApiKey(memoryProvider);
-  // Preset / registry providers advertise optional memoryModel / memoryApiUrl
-  // in docs and factory code, but auto-capture / dreaming / profile learning
-  // gate on the resolved CONFIG fields. Fill defaults here so key-only configs work.
-  const presetDefaults = resolveMemoryProviderPresetDefaults(memoryProvider);
+    resolveMemoryProviderPresetApiKey(providerDefaults?.envKeys);
   const memoryModel =
     (typeof fileConfig.memoryModel === "string" ? fileConfig.memoryModel.trim() : "") ||
-    presetDefaults?.model;
+    providerDefaults?.model;
   const memoryApiUrl =
     (typeof fileConfig.memoryApiUrl === "string" ? fileConfig.memoryApiUrl.trim() : "") ||
-    presetDefaults?.apiUrl;
+    providerDefaults?.apiUrl;
   const embeddingModel = fileConfig.embeddingModel ?? DEFAULTS.embeddingModel;
   const embeddingPreset = getEmbeddingModelPreset(embeddingModel);
   const embeddingDimensions =
@@ -1784,7 +1636,7 @@ export function getAutoCaptureProviderStatus(
   const hasMemoryApiKey = hasValue(config.memoryApiKey);
   const hasPlaceholderMemoryApiKey = isPlaceholderApiKey(config.memoryApiKey);
 
-  // Preset providers fill endpoint/model themselves (and buildConfig resolves
+  // User registry providers supply endpoint/model defaults (and buildConfig resolves
   // those defaults into CONFIG), so only an API key is required for the manual
   // fallback path.
   if (isKeyOnlyMemoryProvider(config.memoryProvider)) {

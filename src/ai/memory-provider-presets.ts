@@ -1,39 +1,9 @@
-/**
- * Shared endpoint/model defaults for OpenAI-compatible memory provider presets,
- * plus an optional user registry for additional vendor ids (config-only).
- *
- * Kept as a leaf module so `config.ts` can resolve key-only presets into
- * runtime `CONFIG.memoryModel` / `CONFIG.memoryApiUrl` without importing
- * provider classes (which pull in session managers that read `CONFIG`).
- */
-
-export const MEMORY_PROVIDER_PRESET_IDS = [
-  "orcarouter",
-  "atlas-cloud",
-  "cheaper-inference",
-  "api-route",
-  "runcrate",
-  "cloudgpu",
-  "standardcompute",
-  "martllm",
-  "aigrow",
-  "teamorouter",
-  "onomeo",
-  "llmtr",
-  "morse",
-  "worldrouter",
-  "requesty",
-] as const;
-
-export type MemoryProviderPresetId = (typeof MEMORY_PROVIDER_PRESET_IDS)[number];
+/** Config-only registry for user-defined providers and defaults for retired vendor IDs. */
 
 export interface MemoryProviderPresetDefaults {
   apiUrl: string;
   model: string;
-  /**
-   * Reject bare model ids that lack a `vendor/model` namespace.
-   * OrcaRouter returns `model_not_found` for names like `gpt-4o-mini`.
-   */
+  /** Reject bare model ids that lack a `vendor/model` namespace. */
   requiresNamespacedModel?: boolean;
   /** Used in namespaced-model validation errors. */
   label?: string;
@@ -55,16 +25,11 @@ export interface MemoryProviderRegistryEntry {
   envKeys?: readonly string[];
 }
 
-export const MEMORY_PROVIDER_PRESET_DEFAULTS: Record<
-  MemoryProviderPresetId,
-  MemoryProviderPresetDefaults
-> = {
+// Compatibility only: preserve the destinations of existing configs. Do not add new vendors.
+const LEGACY_OPENAI_CHAT_DEFAULTS: Readonly<Record<string, MemoryProviderPresetDefaults>> = {
   orcarouter: {
     apiUrl: "https://api.orcarouter.ai/v1",
-    // Named router; catalog also lists fusion / fusion-flash / pod / free.
     model: "orcarouter/auto",
-    requiresNamespacedModel: true,
-    label: "OrcaRouter",
   },
   "atlas-cloud": {
     apiUrl: "https://api.atlascloud.ai/v1",
@@ -138,8 +103,6 @@ export const MEMORY_PROVIDER_PRESET_DEFAULTS: Record<
   },
 };
 
-const MEMORY_PROVIDER_PRESET_ID_SET: ReadonlySet<string> = new Set(MEMORY_PROVIDER_PRESET_IDS);
-
 const PROTOCOL_PROVIDER_ID_SET: ReadonlySet<string> = new Set([
   "openai-chat",
   "openai-responses",
@@ -149,7 +112,7 @@ const PROTOCOL_PROVIDER_ID_SET: ReadonlySet<string> = new Set([
 
 const REGISTRY_PROTOCOL_ID_SET: ReadonlySet<string> = PROTOCOL_PROVIDER_ID_SET;
 
-/** User-defined providers from config (`memoryProviders`). Builtins always win. */
+/** User-defined providers from config (`memoryProviders`). */
 let userMemoryProviderRegistry: Readonly<Record<string, MemoryProviderRegistryEntry>> = {};
 
 export function setMemoryProviderUserRegistry(
@@ -158,26 +121,25 @@ export function setMemoryProviderUserRegistry(
   userMemoryProviderRegistry = registry ?? {};
 }
 
-export function isMemoryProviderPreset(
-  provider: string | undefined
-): provider is MemoryProviderPresetId {
-  return provider !== undefined && MEMORY_PROVIDER_PRESET_ID_SET.has(provider);
+export function resolveLegacyOpenAIChatDefaults(
+  provider: string
+): MemoryProviderPresetDefaults | undefined {
+  return Object.prototype.hasOwnProperty.call(LEGACY_OPENAI_CHAT_DEFAULTS, provider)
+    ? LEGACY_OPENAI_CHAT_DEFAULTS[provider]
+    : undefined;
 }
 
 export function isUserRegisteredMemoryProvider(provider: string | undefined): boolean {
   return (
     typeof provider === "string" &&
     provider.length > 0 &&
-    !isMemoryProviderPreset(provider) &&
     !PROTOCOL_PROVIDER_ID_SET.has(provider) &&
     Object.prototype.hasOwnProperty.call(userMemoryProviderRegistry, provider)
   );
 }
 
-/** Builtin preset or user registry entry — key-only configs are allowed. */
-export function isKeyOnlyMemoryProvider(provider: string | undefined): boolean {
-  return isMemoryProviderPreset(provider) || isUserRegisteredMemoryProvider(provider);
-}
+/** User registry entries supply endpoint and model defaults. */
+export const isKeyOnlyMemoryProvider = isUserRegisteredMemoryProvider;
 
 function registryEntryToDefaults(entry: MemoryProviderRegistryEntry): MemoryProviderPresetDefaults {
   return {
@@ -192,9 +154,6 @@ function registryEntryToDefaults(entry: MemoryProviderRegistryEntry): MemoryProv
 export function resolveMemoryProviderPresetDefaults(
   provider: string | undefined
 ): MemoryProviderPresetDefaults | undefined {
-  if (isMemoryProviderPreset(provider)) {
-    return MEMORY_PROVIDER_PRESET_DEFAULTS[provider];
-  }
   if (provider && isUserRegisteredMemoryProvider(provider)) {
     return registryEntryToDefaults(userMemoryProviderRegistry[provider]!);
   }
@@ -204,7 +163,6 @@ export function resolveMemoryProviderPresetDefaults(
 export function resolveMemoryProviderRegistryProtocol(
   provider: string | undefined
 ): MemoryProviderRegistryProtocol {
-  if (isMemoryProviderPreset(provider)) return "openai-chat";
   if (provider && isUserRegisteredMemoryProvider(provider)) {
     return userMemoryProviderRegistry[provider]?.protocol ?? "openai-chat";
   }
@@ -219,9 +177,8 @@ export function resolveMemoryProviderRegistryProtocol(
  * Unset variables are skipped until one is set.
  */
 export function resolveMemoryProviderPresetApiKey(
-  provider: string | undefined
+  envKeys: readonly string[] | undefined
 ): string | undefined {
-  const envKeys = resolveMemoryProviderPresetDefaults(provider)?.envKeys;
   if (!envKeys) return undefined;
   for (const key of envKeys) {
     const value = process.env[key];
@@ -244,9 +201,9 @@ export function normalizeMemoryProviders(
     if (!id) {
       throw new Error(`Invalid memoryProviders entry: empty provider id`);
     }
-    if (MEMORY_PROVIDER_PRESET_ID_SET.has(id) || PROTOCOL_PROVIDER_ID_SET.has(id)) {
+    if (resolveLegacyOpenAIChatDefaults(id) || PROTOCOL_PROVIDER_ID_SET.has(id)) {
       throw new Error(
-        `Invalid memoryProviders entry "${id}": id is reserved for a built-in provider`
+        `Invalid memoryProviders entry "${id}": id is reserved for a protocol or legacy provider`
       );
     }
     if (!rawEntry || typeof rawEntry !== "object" || Array.isArray(rawEntry)) {
