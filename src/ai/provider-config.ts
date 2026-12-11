@@ -28,13 +28,10 @@ export function buildMemoryProviderConfig(
   const memoryApiKey = config.memoryApiKey;
   const issues: string[] = [];
 
-  // Preset providers fill endpoint/model themselves (and config resolution
-  // materializes those defaults into CONFIG), so memoryModel / memoryApiUrl
-  // are optional there. An API key is always required.
-  const isPresetProvider = isKeyOnlyMemoryProvider(config.memoryProvider);
+  const isRegisteredProvider = isKeyOnlyMemoryProvider(config.memoryProvider);
 
-  if (!memoryModel && !isPresetProvider) issues.push("missing memoryModel");
-  if (!memoryApiUrl && !isPresetProvider) issues.push("missing memoryApiUrl");
+  if (!memoryModel && !isRegisteredProvider) issues.push("missing memoryModel");
+  if (!memoryApiUrl && !isRegisteredProvider) issues.push("missing memoryApiUrl");
   if (!memoryApiKey) issues.push("missing memoryApiKey");
   if (isPlaceholderApiKey(memoryApiKey)) issues.push("replace the placeholder memoryApiKey value");
 

@@ -11,7 +11,54 @@ import {
   outerStructuredOutputTimeoutMs,
   OPENCODE_TIMEOUT_MS_DEFAULT,
 } from "../../src/config.js";
-import { MEMORY_PROVIDER_PRESET_DEFAULTS } from "../../src/ai/memory-provider-presets.js";
+
+// Compatibility expectations are independent of the production defaults.
+const legacyMemoryProviders = [
+  ["orcarouter", "https://api.orcarouter.ai/v1", "orcarouter/auto", undefined],
+  [
+    "atlas-cloud",
+    "https://api.atlascloud.ai/v1",
+    "deepseek-ai/deepseek-v4-pro",
+    "ATLASCLOUD_API_KEY",
+  ],
+  [
+    "cheaper-inference",
+    "https://api.cheaperinference.com/v1",
+    "gpt-5.4-mini",
+    "CHEAPER_INFERENCE_API_KEY",
+  ],
+  ["api-route", "https://global.api-route.com/v1", "gpt-6.1-sol", "API_ROUTE_API_KEY"],
+  ["runcrate", "https://api.runcrate.ai/v1", "deepseek-ai/DeepSeek-V4.1-Flash", "RUNCRATE_API_KEY"],
+  ["cloudgpu", "https://cloudgpu.app/v1", "deepseek-v4.1-flash", "CLOUDGPU_API_KEY"],
+  ["standardcompute", "https://api.stdcmpt.com/v1", "StandardCompute", "STANDARDCOMPUTE_API_KEY"],
+  ["martllm", "https://api.martllm.com/v1", "deepseek/deepseek-v4-flash", "MARTLLM_API_KEY"],
+  ["aigrow", "https://aigrow.gg/v1", "claude-haiku-5.5", "AIGROW_API_KEY"],
+  ["teamorouter", "https://api.teamorouter.com/v1", "deepseek-v4-flash", "TEAMOROUTER_API_KEY"],
+  ["onomeo", "https://onomeo.com/v1", "deepseek-v4.1-flash", "ONOMEO_API_KEY"],
+  ["llmtr", "https://llmtr.com/v1", "qwen/qwen3.8-flash", "LLMTR_API_KEY"],
+  ["morse", "https://inference.trymorse.ai/v1", "deepseek/deepseek-v4.1-flash", "MORSE_API_KEY"],
+  [
+    "worldrouter",
+    "https://inference-api.worldrouter.ai/v1",
+    "deepseek-v4-flash",
+    "WORLDROUTER_API_KEY",
+  ],
+  ["requesty", "https://router.requesty.ai/v1", "openai/gpt-4o-mini", "REQUESTY_API_KEY"],
+] as const satisfies readonly (readonly [string, string, string, string | undefined])[];
+
+function withEnv(key: string, value: string | undefined, run: () => void) {
+  const original = process.env[key];
+  const set = (next: string | undefined) => {
+    if (next === undefined) delete process.env[key];
+    else process.env[key] = next;
+  };
+  try {
+    set(value);
+    run();
+  } finally {
+    set(original);
+  }
+}
 
 describe("project-scoped config resolution", () => {
   let readSpy: ReturnType<typeof spyOn>;
@@ -401,38 +448,74 @@ describe("project-scoped config resolution", () => {
     expect(CONFIG.opencodeProvider).toBeUndefined();
   });
 
-  it("resolves Atlas Cloud API key from ATLASCLOUD_API_KEY and marks manual ready", () => {
-    const originalApiKey = process.env.ATLASCLOUD_API_KEY;
-    process.env.ATLASCLOUD_API_KEY = "atlas-test-key";
+  function loadGlobalMemoryConfig(config: Record<string, string>) {
+    existsSpy = spyOn(fs, "existsSync").mockReturnValue(true);
+    readSpy = spyOn(fs, "readFileSync").mockImplementation((p) =>
+      normalizePath(p).includes(".opencode/opencode-mem")
+        ? JSON.stringify({ autoCaptureEnabled: true })
+        : JSON.stringify(config)
+    );
+    initConfig("/my/project");
+  }
 
-    try {
-      existsSpy = spyOn(fs, "existsSync").mockReturnValue(true);
-      readSpy = spyOn(fs, "readFileSync").mockImplementation((p) => {
-        const path = normalizePath(p);
-        if (path.includes(".opencode/opencode-mem")) {
-          return JSON.stringify({ autoCaptureEnabled: true }) as any;
-        }
-        return JSON.stringify({ memoryProvider: "atlas-cloud" }) as any;
-      });
+  it.each(legacyMemoryProviders)(
+    "normalizes legacy %s file config to openai-chat with compatible defaults",
+    (id, apiUrl, model, envKey) => {
+      const apiKey = "legacy-test-key";
+      const checkConfig = () => {
+        expect(CONFIG.memoryProvider).toBe("openai-chat");
+        expect(CONFIG.memoryApiUrl).toBe(apiUrl);
+        expect(CONFIG.memoryModel).toBe(model);
+        expect(CONFIG.memoryApiKey).toBe(apiKey);
+        expect(CONFIG.autoCaptureProviderStatus).toEqual({
+          ready: true,
+          mode: "manual",
+          issues: [],
+        });
+        expect(buildMemoryProviderConfig(CONFIG)).toMatchObject({ apiUrl, model, apiKey });
+      };
 
-      initConfig("/my/project");
-
-      expect(CONFIG.memoryProvider).toBe("atlas-cloud");
-      expect(CONFIG.memoryModel).toBe(MEMORY_PROVIDER_PRESET_DEFAULTS["atlas-cloud"].model);
-      expect(CONFIG.memoryApiUrl).toBe(MEMORY_PROVIDER_PRESET_DEFAULTS["atlas-cloud"].apiUrl);
-      expect(CONFIG.memoryApiKey).toBe("atlas-test-key");
-      expect(CONFIG.autoCaptureProviderStatus).toEqual({
-        ready: true,
-        mode: "manual",
-        issues: [],
-      });
-    } finally {
-      if (originalApiKey === undefined) {
-        delete process.env.ATLASCLOUD_API_KEY;
+      if (envKey) {
+        withEnv(envKey, apiKey, () => {
+          loadGlobalMemoryConfig({ memoryProvider: id });
+          checkConfig();
+        });
       } else {
-        process.env.ATLASCLOUD_API_KEY = originalApiKey;
+        loadGlobalMemoryConfig({ memoryProvider: id, memoryApiKey: apiKey });
+        checkConfig();
       }
     }
+  );
+
+  it("prefers explicit URL, model, and key over legacy defaults and env fallback", () => {
+    withEnv("ATLASCLOUD_API_KEY", "atlas-env-key", () => {
+      const apiUrl = "https://proxy.example.com/v1";
+      const model = "custom-model";
+      const apiKey = "explicit-key";
+      loadGlobalMemoryConfig({
+        memoryProvider: "atlas-cloud",
+        memoryApiUrl: apiUrl,
+        memoryModel: model,
+        memoryApiKey: apiKey,
+      });
+
+      expect(CONFIG.memoryProvider).toBe("openai-chat");
+      expect(buildMemoryProviderConfig(CONFIG)).toMatchObject({ apiUrl, model, apiKey });
+    });
+  });
+
+  it("does not borrow a generic OpenAI key when the legacy env fallback is unset", () => {
+    withEnv("OPENAI_API_KEY", "unrelated-openai-key", () => {
+      withEnv("ATLASCLOUD_API_KEY", undefined, () => {
+        loadGlobalMemoryConfig({ memoryProvider: "atlas-cloud" });
+
+        expect(CONFIG.memoryProvider).toBe("openai-chat");
+        expect(CONFIG.memoryApiKey).toBeUndefined();
+        expect(CONFIG.autoCaptureProviderStatus.ready).toBe(false);
+        expect(CONFIG.autoCaptureProviderStatus.issues).toContain("memoryApiKey is not configured");
+        expect(() => buildMemoryProviderConfig(CONFIG)).toThrow("missing memoryApiKey");
+      });
+    });
   });
 
   it("refuses a project config that switches memoryProvider to Atlas Cloud", () => {
@@ -447,281 +530,6 @@ describe("project-scoped config resolution", () => {
         memoryModel: "gpt-global",
         memoryApiUrl: "https://api.openai.com/v1",
         memoryApiKey: "global-openai-secret",
-      }) as any;
-    });
-
-    expect(() => initConfig("/my/project")).toThrow(
-      /Project config cannot set remote provider fields: memoryProvider/
-    );
-  });
-
-  it("resolves Cheaper Inference API key from CHEAPER_INFERENCE_API_KEY and marks manual ready", () => {
-    const originalApiKey = process.env.CHEAPER_INFERENCE_API_KEY;
-    process.env.CHEAPER_INFERENCE_API_KEY = "ci-test-key";
-
-    try {
-      existsSpy = spyOn(fs, "existsSync").mockReturnValue(true);
-      readSpy = spyOn(fs, "readFileSync").mockImplementation((p) => {
-        const path = normalizePath(p);
-        if (path.includes(".opencode/opencode-mem")) {
-          return JSON.stringify({ autoCaptureEnabled: true }) as any;
-        }
-        return JSON.stringify({ memoryProvider: "cheaper-inference" }) as any;
-      });
-
-      initConfig("/my/project");
-
-      expect(CONFIG.memoryProvider).toBe("cheaper-inference");
-      expect(CONFIG.memoryModel).toBe(MEMORY_PROVIDER_PRESET_DEFAULTS["cheaper-inference"].model);
-      expect(CONFIG.memoryApiUrl).toBe(MEMORY_PROVIDER_PRESET_DEFAULTS["cheaper-inference"].apiUrl);
-      expect(CONFIG.memoryApiKey).toBe("ci-test-key");
-      expect(CONFIG.autoCaptureProviderStatus).toEqual({
-        ready: true,
-        mode: "manual",
-        issues: [],
-      });
-    } finally {
-      if (originalApiKey === undefined) {
-        delete process.env.CHEAPER_INFERENCE_API_KEY;
-      } else {
-        process.env.CHEAPER_INFERENCE_API_KEY = originalApiKey;
-      }
-    }
-  });
-
-  it("refuses a project config that switches memoryProvider to Cheaper Inference", () => {
-    existsSpy = spyOn(fs, "existsSync").mockReturnValue(true);
-    readSpy = spyOn(fs, "readFileSync").mockImplementation((p) => {
-      const path = normalizePath(p);
-      if (path.includes(".opencode/opencode-mem")) {
-        return JSON.stringify({ memoryProvider: "cheaper-inference" }) as any;
-      }
-      return JSON.stringify({
-        memoryProvider: "openai-chat",
-        memoryModel: "gpt-global",
-        memoryApiUrl: "https://api.openai.com/v1",
-        memoryApiKey: "global-openai-secret",
-      }) as any;
-    });
-
-    expect(() => initConfig("/my/project")).toThrow(
-      /Project config cannot set remote provider fields: memoryProvider/
-    );
-  });
-
-  it("resolves API Route API key from API_ROUTE_API_KEY and marks manual ready", () => {
-    const originalApiKey = process.env.API_ROUTE_API_KEY;
-    process.env.API_ROUTE_API_KEY = "route-test-key";
-
-    try {
-      existsSpy = spyOn(fs, "existsSync").mockReturnValue(true);
-      readSpy = spyOn(fs, "readFileSync").mockImplementation((p) => {
-        const path = normalizePath(p);
-        if (path.includes(".opencode/opencode-mem")) {
-          return JSON.stringify({ autoCaptureEnabled: true }) as any;
-        }
-        return JSON.stringify({ memoryProvider: "api-route" }) as any;
-      });
-
-      initConfig("/my/project");
-
-      expect(CONFIG.memoryProvider).toBe("api-route");
-      expect(CONFIG.memoryModel).toBe(MEMORY_PROVIDER_PRESET_DEFAULTS["api-route"].model);
-      expect(CONFIG.memoryApiUrl).toBe(MEMORY_PROVIDER_PRESET_DEFAULTS["api-route"].apiUrl);
-      expect(CONFIG.memoryApiKey).toBe("route-test-key");
-      expect(CONFIG.autoCaptureProviderStatus).toEqual({
-        ready: true,
-        mode: "manual",
-        issues: [],
-      });
-    } finally {
-      if (originalApiKey === undefined) {
-        delete process.env.API_ROUTE_API_KEY;
-      } else {
-        process.env.API_ROUTE_API_KEY = originalApiKey;
-      }
-    }
-  });
-
-  it("refuses a project config that switches memoryProvider to API Route", () => {
-    existsSpy = spyOn(fs, "existsSync").mockReturnValue(true);
-    readSpy = spyOn(fs, "readFileSync").mockImplementation((p) => {
-      const path = normalizePath(p);
-      if (path.includes(".opencode/opencode-mem")) {
-        return JSON.stringify({ memoryProvider: "api-route" }) as any;
-      }
-      return JSON.stringify({
-        memoryProvider: "openai-chat",
-        memoryModel: "gpt-global",
-        memoryApiUrl: "https://api.openai.com/v1",
-        memoryApiKey: "global-openai-secret",
-      }) as any;
-    });
-
-    expect(() => initConfig("/my/project")).toThrow(
-      /Project config cannot set remote provider fields: memoryProvider/
-    );
-  });
-
-  it("resolves Runcrate API key from RUNCRATE_API_KEY and marks manual ready", () => {
-    const originalApiKey = process.env.RUNCRATE_API_KEY;
-    process.env.RUNCRATE_API_KEY = "runcrate-test-key";
-
-    try {
-      existsSpy = spyOn(fs, "existsSync").mockReturnValue(true);
-      readSpy = spyOn(fs, "readFileSync").mockImplementation((p) => {
-        const path = normalizePath(p);
-        if (path.includes(".opencode/opencode-mem")) {
-          return JSON.stringify({ autoCaptureEnabled: true }) as any;
-        }
-        return JSON.stringify({ memoryProvider: "runcrate" }) as any;
-      });
-
-      initConfig("/my/project");
-
-      expect(CONFIG.memoryProvider).toBe("runcrate");
-      expect(CONFIG.memoryModel).toBe(MEMORY_PROVIDER_PRESET_DEFAULTS.runcrate.model);
-      expect(CONFIG.memoryApiUrl).toBe(MEMORY_PROVIDER_PRESET_DEFAULTS.runcrate.apiUrl);
-      expect(CONFIG.memoryApiKey).toBe("runcrate-test-key");
-      expect(CONFIG.autoCaptureProviderStatus).toEqual({
-        ready: true,
-        mode: "manual",
-        issues: [],
-      });
-    } finally {
-      if (originalApiKey === undefined) {
-        delete process.env.RUNCRATE_API_KEY;
-      } else {
-        process.env.RUNCRATE_API_KEY = originalApiKey;
-      }
-    }
-  });
-
-  it("refuses a project config that switches memoryProvider to Runcrate", () => {
-    existsSpy = spyOn(fs, "existsSync").mockReturnValue(true);
-    readSpy = spyOn(fs, "readFileSync").mockImplementation((p) => {
-      const path = normalizePath(p);
-      if (path.includes(".opencode/opencode-mem")) {
-        return JSON.stringify({ memoryProvider: "runcrate" }) as any;
-      }
-      return JSON.stringify({
-        memoryProvider: "openai-chat",
-        memoryModel: "gpt-global",
-        memoryApiUrl: "https://api.openai.com/v1",
-        memoryApiKey: "global-openai-secret",
-      }) as any;
-    });
-
-    expect(() => initConfig("/my/project")).toThrow(
-      /Project config cannot set remote provider fields: memoryProvider/
-    );
-  });
-  it("resolves CloudGPU API key from CLOUDGPU_API_KEY and marks manual ready", () => {
-    const originalApiKey = process.env.CLOUDGPU_API_KEY;
-    process.env.CLOUDGPU_API_KEY = "cloudgpu-test-key";
-
-    try {
-      existsSpy = spyOn(fs, "existsSync").mockReturnValue(true);
-      readSpy = spyOn(fs, "readFileSync").mockImplementation((p) => {
-        const path = normalizePath(p);
-        if (path.includes(".opencode/opencode-mem")) {
-          return JSON.stringify({ autoCaptureEnabled: true }) as any;
-        }
-        return JSON.stringify({ memoryProvider: "cloudgpu" }) as any;
-      });
-
-      initConfig("/my/project");
-
-      expect(CONFIG.memoryProvider).toBe("cloudgpu");
-      expect(CONFIG.memoryModel).toBe(MEMORY_PROVIDER_PRESET_DEFAULTS.cloudgpu.model);
-      expect(CONFIG.memoryApiUrl).toBe(MEMORY_PROVIDER_PRESET_DEFAULTS.cloudgpu.apiUrl);
-      expect(CONFIG.memoryApiKey).toBe("cloudgpu-test-key");
-      expect(CONFIG.autoCaptureProviderStatus).toEqual({
-        ready: true,
-        mode: "manual",
-        issues: [],
-      });
-    } finally {
-      if (originalApiKey === undefined) {
-        delete process.env.CLOUDGPU_API_KEY;
-      } else {
-        process.env.CLOUDGPU_API_KEY = originalApiKey;
-      }
-    }
-  });
-
-  it("refuses a project config that switches memoryProvider to CloudGPU", () => {
-    existsSpy = spyOn(fs, "existsSync").mockReturnValue(true);
-    readSpy = spyOn(fs, "readFileSync").mockImplementation((p) => {
-      const path = normalizePath(p);
-      if (path.includes(".opencode/opencode-mem")) {
-        return JSON.stringify({ memoryProvider: "cloudgpu" }) as any;
-      }
-      return JSON.stringify({
-        memoryProvider: "openai-chat",
-        memoryModel: "global-model",
-        memoryApiUrl: "https://llm.example.com/v1",
-        memoryApiKey: "global-secret",
-      }) as any;
-    });
-
-    expect(() => initConfig("/my/project")).toThrow(
-      /Project config cannot set remote provider fields: memoryProvider/
-    );
-  });
-
-  it("resolves Standard Compute API key from STANDARDCOMPUTE_API_KEY and marks manual ready", () => {
-    const originalApiKey = process.env.STANDARDCOMPUTE_API_KEY;
-    process.env.STANDARDCOMPUTE_API_KEY = "standardcompute-test-key";
-
-    try {
-      existsSpy = spyOn(fs, "existsSync").mockReturnValue(true);
-      readSpy = spyOn(fs, "readFileSync").mockImplementation((p) => {
-        const path = normalizePath(p);
-        if (path.includes(".opencode/opencode-mem")) {
-          return JSON.stringify({ autoCaptureEnabled: true }) as any;
-        }
-        return JSON.stringify({ memoryProvider: "standardcompute" }) as any;
-      });
-
-      initConfig("/my/project");
-
-      expect(CONFIG.memoryProvider).toBe("standardcompute");
-      expect(CONFIG.memoryModel).toBe(MEMORY_PROVIDER_PRESET_DEFAULTS.standardcompute.model);
-      expect(CONFIG.memoryApiUrl).toBe(MEMORY_PROVIDER_PRESET_DEFAULTS.standardcompute.apiUrl);
-      expect(CONFIG.memoryApiKey).toBe("standardcompute-test-key");
-      // Key-only presets must materialize endpoint/model so auto-capture,
-      // dreaming, and profile learning (which gate on CONFIG fields) can run.
-      expect(Boolean(CONFIG.memoryModel && CONFIG.memoryApiUrl)).toBe(true);
-      expect(CONFIG.autoCaptureProviderStatus).toEqual({
-        ready: true,
-        mode: "manual",
-        issues: [],
-      });
-      const providerConfig = buildMemoryProviderConfig(CONFIG);
-      expect(providerConfig.model).toBe(MEMORY_PROVIDER_PRESET_DEFAULTS.standardcompute.model);
-      expect(providerConfig.apiUrl).toBe(MEMORY_PROVIDER_PRESET_DEFAULTS.standardcompute.apiUrl);
-    } finally {
-      if (originalApiKey === undefined) {
-        delete process.env.STANDARDCOMPUTE_API_KEY;
-      } else {
-        process.env.STANDARDCOMPUTE_API_KEY = originalApiKey;
-      }
-    }
-  });
-
-  it("refuses a project config that switches memoryProvider to Standard Compute", () => {
-    existsSpy = spyOn(fs, "existsSync").mockReturnValue(true);
-    readSpy = spyOn(fs, "readFileSync").mockImplementation((p) => {
-      const path = normalizePath(p);
-      if (path.includes(".opencode/opencode-mem")) {
-        return JSON.stringify({ memoryProvider: "standardcompute" }) as any;
-      }
-      return JSON.stringify({
-        memoryProvider: "openai-chat",
-        memoryModel: "global-model",
-        memoryApiUrl: "https://llm.example.com/v1",
-        memoryApiKey: "global-secret",
       }) as any;
     });
 
@@ -773,472 +581,6 @@ describe("project-scoped config resolution", () => {
         process.env.MY_GATEWAY_API_KEY = originalKey;
       }
     }
-  });
-
-  it("resolves MartLLM API key from MARTLLM_API_KEY and marks manual ready", () => {
-    const originalMartApiKey = process.env.MARTLLM_API_KEY;
-    process.env.MARTLLM_API_KEY = "martllm-test-key";
-
-    try {
-      existsSpy = spyOn(fs, "existsSync").mockReturnValue(true);
-      readSpy = spyOn(fs, "readFileSync").mockImplementation((p) => {
-        const path = normalizePath(p);
-        if (path.includes(".opencode/opencode-mem")) {
-          return JSON.stringify({ autoCaptureEnabled: true }) as any;
-        }
-        return JSON.stringify({ memoryProvider: "martllm" }) as any;
-      });
-
-      initConfig("/my/project");
-
-      expect(CONFIG.memoryProvider).toBe("martllm");
-      expect(CONFIG.memoryApiKey).toBe("martllm-test-key");
-      expect(CONFIG.autoCaptureProviderStatus).toEqual({
-        ready: true,
-        mode: "manual",
-        issues: [],
-      });
-    } finally {
-      if (originalMartApiKey === undefined) {
-        delete process.env.MARTLLM_API_KEY;
-      } else {
-        process.env.MARTLLM_API_KEY = originalMartApiKey;
-      }
-    }
-  });
-
-  it("refuses a project config that switches memoryProvider to MartLLM", () => {
-    existsSpy = spyOn(fs, "existsSync").mockReturnValue(true);
-    readSpy = spyOn(fs, "readFileSync").mockImplementation((p) => {
-      const path = normalizePath(p);
-      if (path.includes(".opencode/opencode-mem")) {
-        return JSON.stringify({ memoryProvider: "martllm" }) as any;
-      }
-      return JSON.stringify({
-        memoryProvider: "openai-chat",
-        memoryModel: "global-model",
-        memoryApiUrl: "https://llm.example.com/v1",
-        memoryApiKey: "global-secret",
-      }) as any;
-    });
-
-    expect(() => initConfig("/my/project")).toThrow(
-      /Project config cannot set remote provider fields: memoryProvider/
-    );
-  });
-
-  it("resolves AIGROW API key from AIGROW_API_KEY and marks manual ready", () => {
-    const originalApiKey = process.env.AIGROW_API_KEY;
-    process.env.AIGROW_API_KEY = "aigrow-test-key";
-
-    try {
-      existsSpy = spyOn(fs, "existsSync").mockReturnValue(true);
-      readSpy = spyOn(fs, "readFileSync").mockImplementation((p) => {
-        const path = normalizePath(p);
-        if (path.includes(".opencode/opencode-mem")) {
-          return JSON.stringify({ autoCaptureEnabled: true }) as any;
-        }
-        return JSON.stringify({ memoryProvider: "aigrow" }) as any;
-      });
-
-      initConfig("/my/project");
-
-      expect(CONFIG.memoryProvider).toBe("aigrow");
-      expect(CONFIG.memoryModel).toBe(MEMORY_PROVIDER_PRESET_DEFAULTS.aigrow.model);
-      expect(CONFIG.memoryApiUrl).toBe(MEMORY_PROVIDER_PRESET_DEFAULTS.aigrow.apiUrl);
-      expect(CONFIG.memoryApiKey).toBe("aigrow-test-key");
-      // Key-only presets must materialize endpoint/model so auto-capture,
-      // dreaming, and profile learning (which gate on CONFIG fields) can run.
-      expect(Boolean(CONFIG.memoryModel && CONFIG.memoryApiUrl)).toBe(true);
-      expect(CONFIG.autoCaptureProviderStatus).toEqual({
-        ready: true,
-        mode: "manual",
-        issues: [],
-      });
-      const providerConfig = buildMemoryProviderConfig(CONFIG);
-      expect(providerConfig.model).toBe(MEMORY_PROVIDER_PRESET_DEFAULTS.aigrow.model);
-      expect(providerConfig.apiUrl).toBe(MEMORY_PROVIDER_PRESET_DEFAULTS.aigrow.apiUrl);
-    } finally {
-      if (originalApiKey === undefined) {
-        delete process.env.AIGROW_API_KEY;
-      } else {
-        process.env.AIGROW_API_KEY = originalApiKey;
-      }
-    }
-  });
-
-  it("resolves TeamoRouter API key from TEAMOROUTER_API_KEY and marks manual ready", () => {
-    const originalApiKey = process.env.TEAMOROUTER_API_KEY;
-    process.env.TEAMOROUTER_API_KEY = "teamorouter-test-key";
-
-    try {
-      existsSpy = spyOn(fs, "existsSync").mockReturnValue(true);
-      readSpy = spyOn(fs, "readFileSync").mockImplementation((p) => {
-        const path = normalizePath(p);
-        if (path.includes(".opencode/opencode-mem")) {
-          return JSON.stringify({ autoCaptureEnabled: true }) as any;
-        }
-        return JSON.stringify({ memoryProvider: "teamorouter" }) as any;
-      });
-
-      initConfig("/my/project");
-
-      expect(CONFIG.memoryProvider).toBe("teamorouter");
-      expect(CONFIG.memoryModel).toBe(MEMORY_PROVIDER_PRESET_DEFAULTS.teamorouter.model);
-      expect(CONFIG.memoryApiUrl).toBe(MEMORY_PROVIDER_PRESET_DEFAULTS.teamorouter.apiUrl);
-      expect(CONFIG.memoryApiKey).toBe("teamorouter-test-key");
-      // Key-only presets must materialize endpoint/model so auto-capture,
-      // dreaming, and profile learning (which gate on CONFIG fields) can run.
-      expect(Boolean(CONFIG.memoryModel && CONFIG.memoryApiUrl)).toBe(true);
-      expect(CONFIG.autoCaptureProviderStatus).toEqual({
-        ready: true,
-        mode: "manual",
-        issues: [],
-      });
-      const providerConfig = buildMemoryProviderConfig(CONFIG);
-      expect(providerConfig.model).toBe(MEMORY_PROVIDER_PRESET_DEFAULTS.teamorouter.model);
-      expect(providerConfig.apiUrl).toBe(MEMORY_PROVIDER_PRESET_DEFAULTS.teamorouter.apiUrl);
-    } finally {
-      if (originalApiKey === undefined) {
-        delete process.env.TEAMOROUTER_API_KEY;
-      } else {
-        process.env.TEAMOROUTER_API_KEY = originalApiKey;
-      }
-    }
-  });
-
-  it("refuses a project config that switches memoryProvider to AIGROW", () => {
-    existsSpy = spyOn(fs, "existsSync").mockReturnValue(true);
-    readSpy = spyOn(fs, "readFileSync").mockImplementation((p) => {
-      const path = normalizePath(p);
-      if (path.includes(".opencode/opencode-mem")) {
-        return JSON.stringify({ memoryProvider: "aigrow" }) as any;
-      }
-      return JSON.stringify({
-        memoryProvider: "openai-chat",
-        memoryModel: "global-model",
-        memoryApiUrl: "https://llm.example.com/v1",
-        memoryApiKey: "global-secret",
-      }) as any;
-    });
-
-    expect(() => initConfig("/my/project")).toThrow(
-      /Project config cannot set remote provider fields: memoryProvider/
-    );
-  });
-
-  it("refuses a project config that switches memoryProvider to TeamoRouter", () => {
-    existsSpy = spyOn(fs, "existsSync").mockReturnValue(true);
-    readSpy = spyOn(fs, "readFileSync").mockImplementation((p) => {
-      const path = normalizePath(p);
-      if (path.includes(".opencode/opencode-mem")) {
-        return JSON.stringify({ memoryProvider: "teamorouter" }) as any;
-      }
-      return JSON.stringify({
-        memoryProvider: "openai-chat",
-        memoryModel: "global-model",
-        memoryApiUrl: "https://llm.example.com/v1",
-        memoryApiKey: "global-secret",
-      }) as any;
-    });
-
-    expect(() => initConfig("/my/project")).toThrow(
-      /Project config cannot set remote provider fields: memoryProvider/
-    );
-  });
-
-  it("resolves onomeo API key from ONOMEO_API_KEY and marks manual ready", () => {
-    const originalApiKey = process.env.ONOMEO_API_KEY;
-    process.env.ONOMEO_API_KEY = "onomeo-test-key";
-
-    try {
-      existsSpy = spyOn(fs, "existsSync").mockReturnValue(true);
-      readSpy = spyOn(fs, "readFileSync").mockImplementation((p) => {
-        const path = normalizePath(p);
-        if (path.includes(".opencode/opencode-mem")) {
-          return JSON.stringify({ autoCaptureEnabled: true }) as any;
-        }
-        return JSON.stringify({ memoryProvider: "onomeo" }) as any;
-      });
-
-      initConfig("/my/project");
-
-      expect(CONFIG.memoryProvider).toBe("onomeo");
-      expect(CONFIG.memoryModel).toBe(MEMORY_PROVIDER_PRESET_DEFAULTS.onomeo.model);
-      expect(CONFIG.memoryApiUrl).toBe(MEMORY_PROVIDER_PRESET_DEFAULTS.onomeo.apiUrl);
-      expect(CONFIG.memoryApiKey).toBe("onomeo-test-key");
-      // Key-only presets must materialize endpoint/model so auto-capture,
-      // dreaming, and profile learning (which gate on CONFIG fields) can run.
-      expect(Boolean(CONFIG.memoryModel && CONFIG.memoryApiUrl)).toBe(true);
-      expect(CONFIG.autoCaptureProviderStatus).toEqual({
-        ready: true,
-        mode: "manual",
-        issues: [],
-      });
-      const providerConfig = buildMemoryProviderConfig(CONFIG);
-      expect(providerConfig.model).toBe(MEMORY_PROVIDER_PRESET_DEFAULTS.onomeo.model);
-      expect(providerConfig.apiUrl).toBe(MEMORY_PROVIDER_PRESET_DEFAULTS.onomeo.apiUrl);
-    } finally {
-      if (originalApiKey === undefined) {
-        delete process.env.ONOMEO_API_KEY;
-      } else {
-        process.env.ONOMEO_API_KEY = originalApiKey;
-      }
-    }
-  });
-
-  it("refuses a project config that switches memoryProvider to onomeo", () => {
-    existsSpy = spyOn(fs, "existsSync").mockReturnValue(true);
-    readSpy = spyOn(fs, "readFileSync").mockImplementation((p) => {
-      const path = normalizePath(p);
-      if (path.includes(".opencode/opencode-mem")) {
-        return JSON.stringify({ memoryProvider: "onomeo" }) as any;
-      }
-      return JSON.stringify({
-        memoryProvider: "openai-chat",
-        memoryModel: "global-model",
-        memoryApiUrl: "https://llm.example.com/v1",
-        memoryApiKey: "global-secret",
-      }) as any;
-    });
-
-    expect(() => initConfig("/my/project")).toThrow(
-      /Project config cannot set remote provider fields: memoryProvider/
-    );
-  });
-
-  it("resolves LLMTR API key from LLMTR_API_KEY and marks manual ready", () => {
-    const originalApiKey = process.env.LLMTR_API_KEY;
-    process.env.LLMTR_API_KEY = "llmtr-test-key";
-
-    try {
-      existsSpy = spyOn(fs, "existsSync").mockReturnValue(true);
-      readSpy = spyOn(fs, "readFileSync").mockImplementation((p) => {
-        const path = normalizePath(p);
-        if (path.includes(".opencode/opencode-mem")) {
-          return JSON.stringify({ autoCaptureEnabled: true }) as any;
-        }
-        return JSON.stringify({ memoryProvider: "llmtr" }) as any;
-      });
-
-      initConfig("/my/project");
-
-      expect(CONFIG.memoryProvider).toBe("llmtr");
-      expect(CONFIG.memoryModel).toBe(MEMORY_PROVIDER_PRESET_DEFAULTS.llmtr.model);
-      expect(CONFIG.memoryApiUrl).toBe(MEMORY_PROVIDER_PRESET_DEFAULTS.llmtr.apiUrl);
-      expect(CONFIG.memoryApiKey).toBe("llmtr-test-key");
-      // Key-only presets must materialize endpoint/model so auto-capture,
-      // dreaming, and profile learning (which gate on CONFIG fields) can run.
-      expect(Boolean(CONFIG.memoryModel && CONFIG.memoryApiUrl)).toBe(true);
-      expect(CONFIG.autoCaptureProviderStatus).toEqual({
-        ready: true,
-        mode: "manual",
-        issues: [],
-      });
-      const providerConfig = buildMemoryProviderConfig(CONFIG);
-      expect(providerConfig.model).toBe(MEMORY_PROVIDER_PRESET_DEFAULTS.llmtr.model);
-      expect(providerConfig.apiUrl).toBe(MEMORY_PROVIDER_PRESET_DEFAULTS.llmtr.apiUrl);
-    } finally {
-      if (originalApiKey === undefined) {
-        delete process.env.LLMTR_API_KEY;
-      } else {
-        process.env.LLMTR_API_KEY = originalApiKey;
-      }
-    }
-  });
-
-  it("refuses a project config that switches memoryProvider to LLMTR", () => {
-    existsSpy = spyOn(fs, "existsSync").mockReturnValue(true);
-    readSpy = spyOn(fs, "readFileSync").mockImplementation((p) => {
-      const path = normalizePath(p);
-      if (path.includes(".opencode/opencode-mem")) {
-        return JSON.stringify({ memoryProvider: "llmtr" }) as any;
-      }
-      return JSON.stringify({
-        memoryProvider: "openai-chat",
-        memoryModel: "global-model",
-        memoryApiUrl: "https://llm.example.com/v1",
-        memoryApiKey: "global-secret",
-      }) as any;
-    });
-
-    expect(() => initConfig("/my/project")).toThrow(
-      /Project config cannot set remote provider fields: memoryProvider/
-    );
-  });
-
-  it("resolves Morse API key from MORSE_API_KEY and marks manual ready", () => {
-    const originalApiKey = process.env.MORSE_API_KEY;
-    process.env.MORSE_API_KEY = "morse-test-key";
-
-    try {
-      existsSpy = spyOn(fs, "existsSync").mockReturnValue(true);
-      readSpy = spyOn(fs, "readFileSync").mockImplementation((p) => {
-        const path = normalizePath(p);
-        if (path.includes(".opencode/opencode-mem")) {
-          return JSON.stringify({ autoCaptureEnabled: true }) as any;
-        }
-        return JSON.stringify({ memoryProvider: "morse" }) as any;
-      });
-
-      initConfig("/my/project");
-
-      expect(CONFIG.memoryProvider).toBe("morse");
-      expect(CONFIG.memoryModel).toBe(MEMORY_PROVIDER_PRESET_DEFAULTS.morse.model);
-      expect(CONFIG.memoryApiUrl).toBe(MEMORY_PROVIDER_PRESET_DEFAULTS.morse.apiUrl);
-      expect(CONFIG.memoryApiKey).toBe("morse-test-key");
-      expect(Boolean(CONFIG.memoryModel && CONFIG.memoryApiUrl)).toBe(true);
-      expect(CONFIG.autoCaptureProviderStatus).toEqual({
-        ready: true,
-        mode: "manual",
-        issues: [],
-      });
-      const providerConfig = buildMemoryProviderConfig(CONFIG);
-      expect(providerConfig.model).toBe(MEMORY_PROVIDER_PRESET_DEFAULTS.morse.model);
-      expect(providerConfig.apiUrl).toBe(MEMORY_PROVIDER_PRESET_DEFAULTS.morse.apiUrl);
-    } finally {
-      if (originalApiKey === undefined) {
-        delete process.env.MORSE_API_KEY;
-      } else {
-        process.env.MORSE_API_KEY = originalApiKey;
-      }
-    }
-  });
-
-  it("refuses a project config that switches memoryProvider to Morse", () => {
-    existsSpy = spyOn(fs, "existsSync").mockReturnValue(true);
-    readSpy = spyOn(fs, "readFileSync").mockImplementation((p) => {
-      const path = normalizePath(p);
-      if (path.includes(".opencode/opencode-mem")) {
-        return JSON.stringify({ memoryProvider: "morse" }) as any;
-      }
-      return JSON.stringify({
-        memoryProvider: "openai-chat",
-        memoryModel: "global-model",
-        memoryApiUrl: "https://llm.example.com/v1",
-        memoryApiKey: "global-secret",
-      }) as any;
-    });
-
-    expect(() => initConfig("/my/project")).toThrow(
-      /Project config cannot set remote provider fields: memoryProvider/
-    );
-  });
-
-  it("resolves WorldRouter API key from WORLDROUTER_API_KEY and marks manual ready", () => {
-    const originalApiKey = process.env.WORLDROUTER_API_KEY;
-    process.env.WORLDROUTER_API_KEY = "worldrouter-test-key";
-
-    try {
-      existsSpy = spyOn(fs, "existsSync").mockReturnValue(true);
-      readSpy = spyOn(fs, "readFileSync").mockImplementation((p) => {
-        const path = normalizePath(p);
-        if (path.includes(".opencode/opencode-mem")) {
-          return JSON.stringify({ autoCaptureEnabled: true }) as any;
-        }
-        return JSON.stringify({ memoryProvider: "worldrouter" }) as any;
-      });
-
-      initConfig("/my/project");
-
-      expect(CONFIG.memoryProvider).toBe("worldrouter");
-      expect(CONFIG.memoryModel).toBe(MEMORY_PROVIDER_PRESET_DEFAULTS.worldrouter.model);
-      expect(CONFIG.memoryApiUrl).toBe(MEMORY_PROVIDER_PRESET_DEFAULTS.worldrouter.apiUrl);
-      expect(CONFIG.memoryApiKey).toBe("worldrouter-test-key");
-      expect(Boolean(CONFIG.memoryModel && CONFIG.memoryApiUrl)).toBe(true);
-      expect(CONFIG.autoCaptureProviderStatus).toEqual({
-        ready: true,
-        mode: "manual",
-        issues: [],
-      });
-      const providerConfig = buildMemoryProviderConfig(CONFIG);
-      expect(providerConfig.model).toBe(MEMORY_PROVIDER_PRESET_DEFAULTS.worldrouter.model);
-      expect(providerConfig.apiUrl).toBe(MEMORY_PROVIDER_PRESET_DEFAULTS.worldrouter.apiUrl);
-    } finally {
-      if (originalApiKey === undefined) {
-        delete process.env.WORLDROUTER_API_KEY;
-      } else {
-        process.env.WORLDROUTER_API_KEY = originalApiKey;
-      }
-    }
-  });
-
-  it("refuses a project config that switches memoryProvider to WorldRouter", () => {
-    existsSpy = spyOn(fs, "existsSync").mockReturnValue(true);
-    readSpy = spyOn(fs, "readFileSync").mockImplementation((p) => {
-      const path = normalizePath(p);
-      if (path.includes(".opencode/opencode-mem")) {
-        return JSON.stringify({ memoryProvider: "worldrouter" }) as any;
-      }
-      return JSON.stringify({
-        memoryProvider: "openai-chat",
-        memoryModel: "global-model",
-        memoryApiUrl: "https://llm.example.com/v1",
-        memoryApiKey: "global-secret",
-      }) as any;
-    });
-
-    expect(() => initConfig("/my/project")).toThrow(
-      /Project config cannot set remote provider fields: memoryProvider/
-    );
-  });
-
-  it("resolves Requesty API key from REQUESTY_API_KEY and marks manual ready", () => {
-    const originalApiKey = process.env.REQUESTY_API_KEY;
-    process.env.REQUESTY_API_KEY = "requesty-test-key";
-
-    try {
-      existsSpy = spyOn(fs, "existsSync").mockReturnValue(true);
-      readSpy = spyOn(fs, "readFileSync").mockImplementation((p) => {
-        const path = normalizePath(p);
-        if (path.includes(".opencode/opencode-mem")) {
-          return JSON.stringify({ autoCaptureEnabled: true }) as any;
-        }
-        return JSON.stringify({ memoryProvider: "requesty" }) as any;
-      });
-
-      initConfig("/my/project");
-
-      expect(CONFIG.memoryProvider).toBe("requesty");
-      expect(CONFIG.memoryModel).toBe(MEMORY_PROVIDER_PRESET_DEFAULTS.requesty.model);
-      expect(CONFIG.memoryApiUrl).toBe(MEMORY_PROVIDER_PRESET_DEFAULTS.requesty.apiUrl);
-      expect(CONFIG.memoryApiKey).toBe("requesty-test-key");
-      expect(Boolean(CONFIG.memoryModel && CONFIG.memoryApiUrl)).toBe(true);
-      expect(CONFIG.autoCaptureProviderStatus).toEqual({
-        ready: true,
-        mode: "manual",
-        issues: [],
-      });
-      const providerConfig = buildMemoryProviderConfig(CONFIG);
-      expect(providerConfig.model).toBe(MEMORY_PROVIDER_PRESET_DEFAULTS.requesty.model);
-      expect(providerConfig.apiUrl).toBe(MEMORY_PROVIDER_PRESET_DEFAULTS.requesty.apiUrl);
-    } finally {
-      if (originalApiKey === undefined) {
-        delete process.env.REQUESTY_API_KEY;
-      } else {
-        process.env.REQUESTY_API_KEY = originalApiKey;
-      }
-    }
-  });
-
-  it("refuses a project config that switches memoryProvider to Requesty", () => {
-    existsSpy = spyOn(fs, "existsSync").mockReturnValue(true);
-    readSpy = spyOn(fs, "readFileSync").mockImplementation((p) => {
-      const path = normalizePath(p);
-      if (path.includes(".opencode/opencode-mem")) {
-        return JSON.stringify({ memoryProvider: "requesty" }) as any;
-      }
-      return JSON.stringify({
-        memoryProvider: "openai-chat",
-        memoryModel: "global-model",
-        memoryApiUrl: "https://llm.example.com/v1",
-        memoryApiKey: "global-secret",
-      }) as any;
-    });
-
-    expect(() => initConfig("/my/project")).toThrow(
-      /Project config cannot set remote provider fields: memoryProvider/
-    );
   });
 });
 

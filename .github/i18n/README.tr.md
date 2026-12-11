@@ -20,7 +20,7 @@ Yerel vektör veritabanı teknolojisi kullanarak oturumlar arasında uzun vadeli
 - **Otomatik hatırlama:** ilgili bellekler ve kullanıcı profili modelin bağlamına (`chatMessage`) eklenir.
 - **Otomatik kullanıcı profili öğrenme:** tercihlerinizin, kalıplarınızın ve iş akışlarınızın projeler arası bir özeti.
 - **Bellek hijyeni:** akıllı tekilleştirme, isteğe bağlı update-on-capture ve kurtarılabilir çöp kutusuyla isteğe bağlı dreaming birleştirmesi.
-- **Çoklu sağlayıcı AI desteği:** OpenCode'da yapılandırılmış herhangi bir sağlayıcı (`opencodeProvider` / `opencodeModel`) veya manuel bir API: OpenAI Chat Completions, OpenAI Responses, Anthropic, MiniMax, OrcaRouter, Atlas Cloud, Cheaper Inference, API Route, Runcrate, CloudGPU.
+- **Çoklu sağlayıcı AI desteği:** OpenCode'da yapılandırılmış herhangi bir sağlayıcı (`opencodeProvider` / `opencodeModel`) veya manuel bir API: OpenAI Chat Completions, OpenAI Responses, Anthropic, MiniMax.
 - **Embedding'ler:** CPU üzerinde çalışan 12+ yerel embedding modeli (GPU gerekmez) veya OpenAI uyumlu herhangi bir embedding API'si.
 - **Tam özellikli web arayüzü:** birleşik memory–prompt timeline, kullanıcı profili, beceri kütüphanesi, Markdown vault ve sağlık istatistikleri; isteğe bağlı HTTP Basic Auth ile.
 - **Gizlilik:** `<private>` etiketleri, yakalama öncesinde kimlik bilgisi maskeleme ve isteğe bağlı bekleyen veri şifrelemesi.
@@ -580,9 +580,9 @@ Desteklenen sağlayıcılar: `opencode providers list` tarafından listelenen he
 
 ```jsonc
 "memoryProvider": "openai-chat",
-"memoryModel": "gpt-4o-mini",
-"memoryApiUrl": "https://api.openai.com/v1",
-"memoryApiKey": "sk-...",
+"memoryModel": "vendor/fast-model",
+"memoryApiUrl": "https://llm.example.com/v1",
+"memoryApiKey": "env://MY_GATEWAY_API_KEY",
 ```
 
 **API Anahtarı Biçimleri:**
@@ -599,96 +599,10 @@ Manuel `memoryProvider` modları:
 - `openai-responses`: Fonksiyon çağrısı çıktısıyla OpenAI Responses API.
 - `anthropic`: Araç kullanımıyla Anthropic Messages API.
 - `minimax`: MiniMax Anthropic Messages uyumlu uç noktası. `memoryApiUrl`’yi küresel uç noktaya (`https://api.minimax.io`) veya [Çin uç noktasına](https://platform.minimaxi.com/docs/api-reference/text-anthropic-api.md) (`https://api.minimax.cn`) ayarlayın; `/anthropic/v1/messages` yolu ve `x-api-key` başlığı otomatik uygulanır. `MiniMax-M3.1-Flash` (önerilen) veya `MiniMax-M3` kullanın; her ikisi de 1.000.000 jeton bağlamına sahiptir. Flash her zaman düşünür; isteğe bağlı olarak `memoryExtraParams`’ı `{ "output_config": { "effort": "max" } }` olarak `low`, `medium`, `high`, `xhigh` veya `max` (varsayılan) ile ayarlayın. Flash, devre dışı düşünmeyi ve effort `none` değerini reddeder ve `service_tier` desteklemez. Bu uç noktada M3 düşünmesi varsayılan olarak kapalıdır; `{ "thinking": { "type": "adaptive" } }` ile etkinleştirin. Model kimlikleri açıkça yapılandırılmaya devam eder; mevcut özel veya eski kimlikler değiştirilmeden iletilir. Bkz. [MiniMax uyumluluk referansı](https://platform.minimax.io/docs/api-reference/text-anthropic-api.md).
-- `orcarouter`: Ad alanlı model kimlikleriyle OpenAI uyumlu model ağ geçidi. `memoryApiUrl` ve `memoryModel` isteğe bağlıdır — varsayılanları `https://api.orcarouter.ai/v1` ve `orcarouter/auto`’dur (istek başına yetenekli bir model seçen bir yönlendirme takma adı). `memoryModel` ayarlarsanız `openai/gpt-5.5` veya `deepseek/deepseek-v4-flash` gibi ad alanlı bir kimlik kullanın; OrcaRouter çıplak model adlarını reddeder. Örnek:
-  ```jsonc
-  "memoryProvider": "orcarouter",
-  "memoryApiKey": "<OrcaRouter API key>",
-  ```
-  [OrcaRouter](https://www.orcarouter.ai) aynı uç noktada AI ajanları için ağ geçidi düzeyinde, sıfır güven güvenlik de çalıştırır — her prompt/yanıtı tarar ve varsayılan-reddet temelinde her araç çağrısını yönetir; uygulama kodu değişikliği gerekmez.
-- `atlas-cloud`: [Atlas Cloud](https://www.atlascloud.ai) için OpenAI uyumlu Chat Completions ön ayarı. `memoryApiUrl` ve `memoryModel` isteğe bağlıdır — varsayılanları `https://api.atlascloud.ai/v1` ve `deepseek-ai/deepseek-v4-pro`’dur. `memoryApiKey` atlanırsa ortamdan `ATLASCLOUD_API_KEY` kullanılır. Örnek:
-  ```jsonc
-  "memoryProvider": "atlas-cloud",
-  "memoryApiKey": "env://ATLASCLOUD_API_KEY",
-  ```
-  Bu sağlayıcı seçildiğinde otomatik yakalama / profil prompt’ları, model yanıtları ve ilgili konuşma bağlamı `https://api.atlascloud.ai` adresine iletilir.
-- `cheaper-inference`: [Cheaper Inference](https://cheaperinference.com) için OpenAI uyumlu Chat Completions ön ayarı. `memoryApiUrl` ve `memoryModel` isteğe bağlıdır — varsayılanları `https://api.cheaperinference.com/v1` ve `gpt-5.4-mini`’dir. `memoryApiKey` atlanırsa ortamdan `CHEAPER_INFERENCE_API_KEY` kullanılır. Örnek:
-  ```jsonc
-  "memoryProvider": "cheaper-inference",
-  "memoryApiKey": "env://CHEAPER_INFERENCE_API_KEY",
-  ```
-  Bu sağlayıcı seçildiğinde otomatik yakalama / profil prompt’ları, model yanıtları ve ilgili konuşma bağlamı `https://api.cheaperinference.com` adresine iletilir.
-- `api-route`: [API Route](https://www.api-route.com/en/docs/quickstart) için OpenAI uyumlu Chat Completions ön ayarı. `memoryApiUrl` ve `memoryModel` isteğe bağlıdır — varsayılanları `https://global.api-route.com/v1` ve `gpt-6.1-sol`’dir. `memoryApiKey` atlanırsa ortamdan `API_ROUTE_API_KEY` kullanılır. Örnek:
-  ```jsonc
-  "memoryProvider": "api-route",
-  "memoryApiKey": "env://API_ROUTE_API_KEY",
-  ```
-  Bu sağlayıcı seçildiğinde otomatik yakalama / profil prompt’ları, model yanıtları ve ilgili konuşma bağlamı `https://global.api-route.com` adresine iletilir.
-- `runcrate`: [Runcrate](https://www.runcrate.ai) için OpenAI uyumlu Chat Completions ön ayarı. `memoryApiUrl` ve `memoryModel` isteğe bağlıdır — varsayılanları `https://api.runcrate.ai/v1` ve `deepseek-ai/DeepSeek-V4.1-Flash`’dir. `memoryApiKey` atlanırsa ortamdan `RUNCRATE_API_KEY` kullanılır. Örnek:
-  ```jsonc
-  "memoryProvider": "runcrate",
-  "memoryApiKey": "env://RUNCRATE_API_KEY",
-  ```
-  Bu sağlayıcı seçildiğinde otomatik yakalama / profil prompt’ları, model yanıtları ve ilgili konuşma bağlamı `https://api.runcrate.ai` adresine iletilir.
-- `cloudgpu`: [CloudGPU](https://cloudgpu.app) için OpenAI uyumlu Chat Completions ön ayarı. `memoryApiUrl` ve `memoryModel` isteğe bağlıdır — varsayılanları `https://cloudgpu.app/v1` ve `deepseek-v4.1-flash`’tir. `memoryApiKey` atlanırsa ortamdan `CLOUDGPU_API_KEY` kullanılır (anahtar oluşturma: https://cloudgpu.app/api/console; API belgeleri: https://cloudgpu.app/api/docs). Örnek:
-  ```jsonc
-  "memoryProvider": "cloudgpu",
-  "memoryApiKey": "env://CLOUDGPU_API_KEY",
-  ```
-  Bu sağlayıcı seçildiğinde otomatik yakalama / profil prompt’ları, model yanıtları ve ilgili konuşma bağlamı `https://cloudgpu.app` adresine iletilir.
-- `standardcompute`: [Standard Compute](https://standardcompute.com) için OpenAI uyumlu Chat Completions ön ayarı. `memoryApiUrl` ve `memoryModel` isteğe bağlıdır — varsayılanları `https://api.stdcmpt.com/v1` ve `StandardCompute`’tir. `memoryApiKey` atlanırsa ortamdan `STANDARDCOMPUTE_API_KEY` kullanılır (anahtar oluşturma: https://standardcompute.com/dashboard; API belgeleri: https://docs.standardcompute.com). Örnek:
-  ```jsonc
-  "memoryProvider": "standardcompute",
-  "memoryApiKey": "env://STANDARDCOMPUTE_API_KEY",
-  ```
-  Bu sağlayıcı seçildiğinde otomatik yakalama / profil prompt’ları, model yanıtları ve ilgili konuşma bağlamı `https://api.stdcmpt.com` adresine iletilir.
-- `martllm`: [MartLLM](https://martllm.com) için OpenAI uyumlu Chat Completions ön ayarı. `memoryApiUrl` ve `memoryModel` isteğe bağlıdır — varsayılanları `https://api.martllm.com/v1` ve `deepseek/deepseek-v4-flash`’tir. `memoryApiKey` atlanırsa ortamdan `MARTLLM_API_KEY` kullanılır (anahtar oluşturma: https://martllm.com/signup; API belgeleri: https://martllm.com/docs/quickstart). Örnek:
-  ```jsonc
-  "memoryProvider": "martllm",
-  "memoryApiKey": "env://MARTLLM_API_KEY",
-  ```
-  Bu sağlayıcı seçildiğinde otomatik yakalama / profil prompt’ları, model yanıtları ve ilgili konuşma bağlamı `https://api.martllm.com` adresine iletilir.
-- `aigrow`: [AIGROW](https://aigrow.gg/ai-api) için OpenAI uyumlu Chat Completions ön ayarı. `memoryApiUrl` ve `memoryModel` isteğe bağlıdır: varsayılanları `https://aigrow.gg/v1` ve `claude-haiku-5.5`’tir. `memoryApiKey` atlanırsa ortamdan `AIGROW_API_KEY` kullanılır (anahtar oluşturma: https://aigrow.gg/dashboard/api; API belgeleri: https://aigrow.gg/ai-api/guide). Örnek:
-  ```jsonc
-  "memoryProvider": "aigrow",
-  "memoryApiKey": "env://AIGROW_API_KEY",
-  ```
-  Bu sağlayıcı seçildiğinde otomatik yakalama / profil prompt’ları, model yanıtları ve ilgili konuşma bağlamı `https://aigrow.gg` adresine iletilir.
-- `teamorouter`: [TeamoRouter](https://teamorouter.com) için OpenAI uyumlu Chat Completions ön ayarı. `memoryApiUrl` ve `memoryModel` isteğe bağlıdır: varsayılanları `https://api.teamorouter.com/v1` ve `deepseek-v4-flash`’tir. `memoryApiKey` atlanırsa ortamdan `TEAMOROUTER_API_KEY` kullanılır (anahtar oluşturma: https://teamorouter.com/dashboard?tab=api-keys; API belgeleri: https://teamorouter.com/docs). Örnek:
-  ```jsonc
-  "memoryProvider": "teamorouter",
-  "memoryApiKey": "env://TEAMOROUTER_API_KEY",
-  ```
-  Bu sağlayıcı seçildiğinde otomatik yakalama / profil prompt’ları, model yanıtları ve ilgili konuşma bağlamı `https://api.teamorouter.com` adresine iletilir.
-- `onomeo`: [onomeo](https://onomeo.com) için OpenAI uyumlu Chat Completions ön ayarı. `memoryApiUrl` ve `memoryModel` isteğe bağlıdır: varsayılanları `https://onomeo.com/v1` ve `deepseek-v4.1-flash`’tir. `memoryApiKey` atlanırsa ortamdan `ONOMEO_API_KEY` kullanılır (anahtar oluşturma: https://onomeo.com/dashboard; API belgeleri: https://onomeo.com/integrations). Örnek:
-  ```jsonc
-  "memoryProvider": "onomeo",
-  "memoryApiKey": "env://ONOMEO_API_KEY",
-  ```
-  Bu sağlayıcı seçildiğinde otomatik yakalama / profil prompt’ları, model yanıtları ve ilgili konuşma bağlamı `https://onomeo.com` adresine iletilir.
-- `llmtr`: [LLMTR](https://llmtr.com) için OpenAI uyumlu Chat Completions ön ayarı. `memoryApiUrl` ve `memoryModel` isteğe bağlıdır: varsayılanları `https://llmtr.com/v1` ve `qwen/qwen3.8-flash`’tir. `memoryApiKey` atlanırsa ortamdan `LLMTR_API_KEY` kullanılır (anahtar oluşturma: https://llmtr.com/dashboard/keys; model listesi: `GET https://llmtr.com/v1/models`). Örnek:
-  ```jsonc
-  "memoryProvider": "llmtr",
-  "memoryApiKey": "env://LLMTR_API_KEY",
-  ```
-  Bu sağlayıcı seçildiğinde otomatik yakalama / profil prompt’ları, model yanıtları ve ilgili konuşma bağlamı `https://llmtr.com` adresine iletilir.
-- `morse`: [Morse](https://trymorse.ai/inference) için OpenAI uyumlu Chat Completions ön ayarı; Morse, standart modellerin yanı sıra sansürsüz ve abliterated açık ağırlıklı modelleri (DeepSeek, GLM, Qwen, Kimi, Gemma) veri saklamadan sunar. `memoryApiUrl` ve `memoryModel` isteğe bağlıdır: varsayılanları `https://inference.trymorse.ai/v1` ve `deepseek/deepseek-v4.1-flash`’tir. `memoryApiKey` atlanırsa ortamdan `MORSE_API_KEY` kullanılır (anahtar oluşturma: https://console.trymorse.ai; model listesi: `GET https://inference.trymorse.ai/v1/models`). Örnek:
-  ```jsonc
-  "memoryProvider": "morse",
-  "memoryApiKey": "env://MORSE_API_KEY",
-  ```
-  Bu sağlayıcı seçildiğinde otomatik yakalama / profil prompt’ları, model yanıtları ve ilgili konuşma bağlamı `https://inference.trymorse.ai` adresine iletilir.
-- `worldrouter`: [WorldRouter](https://router.worldclaw.ai) için OpenAI uyumlu Chat Completions ön ayarı; DeepSeek, GLM, Kimi, Claude, GPT ve Gemini için ön ödemeli bir geçittir. `memoryApiUrl` ve `memoryModel` isteğe bağlıdır: varsayılanları `https://inference-api.worldrouter.ai/v1` ve `deepseek-v4-flash`’tir. `memoryApiKey` atlanırsa ortamdan `WORLDROUTER_API_KEY` kullanılır. Bu geçitte Claude modelleri zorlanmış `tool_choice` reddeder; o durumda `"forceToolChoice": false` ayarlayın. Örnek:
-  ```jsonc
-  "memoryProvider": "worldrouter",
-  "memoryApiKey": "env://WORLDROUTER_API_KEY",
-  ```
-  Bu sağlayıcı seçildiğinde otomatik yakalama / profil prompt’ları, model yanıtları ve ilgili konuşma bağlamı `https://inference-api.worldrouter.ai` adresine iletilir.
-- `requesty`: [Requesty](https://www.requesty.ai) için OpenAI uyumlu Chat Completions ön ayarı; `vendor/model` kimlikleriyle birinci taraf sağlayıcılara (OpenAI, Anthropic, Google ve diğerleri) yönlendiren bir geçittir. `memoryApiUrl` ve `memoryModel` isteğe bağlıdır: varsayılanları `https://router.requesty.ai/v1` ve `openai/gpt-4o-mini`’dir. `memoryApiKey` atlanırsa ortamdan `REQUESTY_API_KEY` kullanılır. AB bölgesi için `memoryApiUrl` değerini `https://router.eu.requesty.ai/v1` olarak ayarlayın. Örnek:
-  ```jsonc
-  "memoryProvider": "requesty",
-  "memoryApiKey": "env://REQUESTY_API_KEY",
-  ```
-  Bu sağlayıcı seçildiğinde otomatik yakalama / profil prompt’ları, model yanıtları ve ilgili konuşma bağlamı `https://router.requesty.ai` adresine iletilir.
+
+Önceden yerleşik olan OpenAI uyumlu sağlayıcı kimlikleri, `openai-chat` için takma ad olarak çalışmaya devam eder. Tanımlı olan varsayılan uç noktalar, modeller ve API anahtarı için kullanılan ortam değişkenleri korunur. Mevcut yapılandırmayı değiştirmeniz gerekmez.
+
+Manuel API istekleri, otomatik yakalama ve profil istemlerini ilgili konuşma bağlamıyla birlikte yapılandırılan uç noktaya gönderir.
 
 Sorun giderme:
 
@@ -734,7 +648,7 @@ Sorun giderme:
 - Otomatik yakalama bir sağlayıcının bağlı olmadığını bildirirse, sağlayıcı adını `opencode providers list` ile doğrulayın ve önce o sağlayıcıyı opencode’da yapılandırın.
 - Bir proxy veya özel sağlayıcı yapılandırılmış/araç çıktısı yerine düz metin döndürürse, başka bir model/sağlayıcı seçin veya yukarıdaki manuel sağlayıcı modlarından birini kullanın.
 - `temperature` reddeden modeller için manuel API yapılandırması kullanırken `"memoryTemperature": false` ekleyin.
-- Zorlanmış araç çağrılarını (`tool_choice: "required"`, örn. bazı düşünme modları) reddeden modeller için `openai-chat` / `orcarouter` / `atlas-cloud` / `cheaper-inference` / `api-route` / `runcrate` / `cloudgpu` / `standardcompute` / `martllm` / `aigrow` / `teamorouter` / `onomeo` / `llmtr` / `morse` / `worldrouter` / `requesty` kullanırken `"forceToolChoice": false` ekleyin.
+- Zorlanmış araç çağrılarını (`tool_choice: "required"`, örn. bazı düşünme modları) reddeden modeller için `openai-chat` kullanırken `"forceToolChoice": false` ekleyin.
 - `opencodeProvider` / `opencodeModel` için (örn. DeepSeek V4 thinking), OpenCode yapılandırılmış çıktı için hâlâ zorlanmış `tool_choice` gönderir. opencode-mem dahili `opencode-mem-structured` ajanında düşünmeyi devre dışı bırakır (ve varyant birleştirmesinden sonra bunu `chat.params` içinde yeniden uygular); böylece otomatik yakalama ve profil öğrenme tamamlanabilir. Etkileşimli sohbet ajanınız değişmez. Yakalama hâlâ bir thinking/`tool_choice` hatasıyla başarısız olursa, `opencodeModel` için düşünmeyen bir model seçin veya eksiksiz bir manuel yedek yapılandırın (`memoryModel` + `memoryApiUrl`).
 - **`opencode-claude-auth` / Claude Code:** otomatik yakalama, kimlik doğrulanmış `anthropic` sağlayıcınızla OpenCode kullanır. Zorlanmış `format: json_schema` Claude-auth ile sık sık döngüye girer; bu nedenle opencode-mem `opencodeProvider: "anthropic"` için kimlik doğrulamayı koruyan bir **metin-JSON** yolu kullanır (zorlanmış `StructuredOutput` araçları yok; yanıt Zod ile ayrıştırılır). Bir adım watchdog’u hâlâ 2 adımdan sonra kaçak dahili oturumları iptal eder. Yakalama hâlâ başarısız olursa, eksiksiz bir manuel Anthropic API anahtarı yedeği yapılandırın (`memoryProvider: "anthropic"` + `memoryModel` + `memoryApiUrl` + `memoryApiKey`) — Claude Pro/Max OAuth OpenCode dışında yeniden kullanılamaz.
 - **Desteklenmeyen platformlar:** Intel Mac (`darwin/x64`) desteklenmez — `@tursodatabase/database` ve sabit `onnxruntime-node` sürümleri (sabitlenmiş `1.31.1`) x64 yerel bağlayıcı yayınlamaz. Apple Silicon, Linux veya Windows kullanın; ya da `embeddingApiUrl` + `embeddingApiKey` ile uzak bir embedding uç noktası. MLX desteklenmez.
