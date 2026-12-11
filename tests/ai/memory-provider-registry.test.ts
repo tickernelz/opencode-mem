@@ -73,7 +73,9 @@ describe("memoryProviders user registry", () => {
     expect(providerConfig.apiKey).toBe("sk-custom");
 
     const provider = AIProviderFactory.createProvider("my-gateway", providerConfig);
-    expect(provider).toBeInstanceOf(PresetOpenAIChatProvider);
+    if (!(provider instanceof PresetOpenAIChatProvider)) {
+      throw new Error("Expected the registered OpenAI Chat provider");
+    }
     expect(provider.getProviderName()).toBe("my-gateway");
     expect(provider.resolveEndpoint()).toBe("https://llm.example.com/v1");
     expect(provider.resolveModel()).toBe("vendor/fast");

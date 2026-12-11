@@ -142,7 +142,7 @@ describe("AI provider config", () => {
 
   it.each([undefined, "   "])("omits Authorization for a loopback key of %j", async (key) => {
     let headers: Headers | undefined;
-    globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    globalThis.fetch = (async (_input: Parameters<typeof fetch>[0], init?: RequestInit) => {
       headers = new Headers(init?.headers);
       return new Response("Bad request", { status: 400 });
     }) as typeof fetch;
@@ -183,7 +183,7 @@ describe("AI provider config", () => {
 
   it("omits temperature for openai-chat when memoryTemperature is false", async () => {
     let capturedBody: Record<string, unknown> | undefined;
-    globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    globalThis.fetch = (async (_input: Parameters<typeof fetch>[0], init?: RequestInit) => {
       capturedBody = JSON.parse(String(init?.body ?? "{}"));
       return {
         ok: false,
@@ -211,7 +211,7 @@ describe("AI provider config", () => {
 
   it("uses provided temperature for openai-chat when explicitly configured", async () => {
     let capturedBody: Record<string, unknown> | undefined;
-    globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    globalThis.fetch = (async (_input: Parameters<typeof fetch>[0], init?: RequestInit) => {
       capturedBody = JSON.parse(String(init?.body ?? "{}"));
       return {
         ok: false,
@@ -298,7 +298,7 @@ describe("AI provider config", () => {
 
   it("never sends temperature for openai-responses", async () => {
     let capturedBody: Record<string, unknown> | undefined;
-    globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    globalThis.fetch = (async (_input: Parameters<typeof fetch>[0], init?: RequestInit) => {
       capturedBody = JSON.parse(String(init?.body ?? "{}"));
       return {
         ok: false,

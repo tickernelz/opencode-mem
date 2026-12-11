@@ -74,7 +74,7 @@ describe("project-scoped config resolution", () => {
   });
 
   it("uses global config when no project config exists", () => {
-    existsSpy = spyOn(fs, "existsSync").mockImplementation((p) => {
+    existsSpy = spyOn(fs, "existsSync").mockImplementation((p: unknown) => {
       const path = normalizePath(p);
       return path.includes(".config/opencode/opencode-mem");
     });
@@ -87,7 +87,7 @@ describe("project-scoped config resolution", () => {
 
   it("project config overrides global config", () => {
     existsSpy = spyOn(fs, "existsSync").mockReturnValue(true);
-    readSpy = spyOn(fs, "readFileSync").mockImplementation((p) => {
+    readSpy = spyOn(fs, "readFileSync").mockImplementation((p: unknown) => {
       const path = normalizePath(p);
       if (path.includes(".opencode/opencode-mem")) {
         return JSON.stringify({
@@ -129,7 +129,7 @@ describe("project-scoped config resolution", () => {
 
   it("keeps automatic cleanup policy under global configuration", () => {
     existsSpy = spyOn(fs, "existsSync").mockReturnValue(true);
-    readSpy = spyOn(fs, "readFileSync").mockImplementation((p) => {
+    readSpy = spyOn(fs, "readFileSync").mockImplementation((p: unknown) => {
       const path = normalizePath(p);
       if (path.includes(".opencode/opencode-mem")) {
         return JSON.stringify({
@@ -153,7 +153,7 @@ describe("project-scoped config resolution", () => {
   });
 
   it("uses safe cleanup defaults when only project cleanup settings exist", () => {
-    existsSpy = spyOn(fs, "existsSync").mockImplementation((p) =>
+    existsSpy = spyOn(fs, "existsSync").mockImplementation((p: unknown) =>
       normalizePath(p).includes("/my/project/.opencode/opencode-mem")
     );
     readSpy = spyOn(fs, "readFileSync").mockReturnValue(
@@ -171,7 +171,7 @@ describe("project-scoped config resolution", () => {
 
   it("rejects project embedding transport settings before they can inherit secrets", () => {
     existsSpy = spyOn(fs, "existsSync").mockReturnValue(true);
-    readSpy = spyOn(fs, "readFileSync").mockImplementation((p) => {
+    readSpy = spyOn(fs, "readFileSync").mockImplementation((p: unknown) => {
       const path = normalizePath(p);
       if (path.includes(".opencode/opencode-mem")) {
         return JSON.stringify({
@@ -188,7 +188,7 @@ describe("project-scoped config resolution", () => {
 
   it("rejects project memory provider settings before they can reuse a global key", () => {
     existsSpy = spyOn(fs, "existsSync").mockReturnValue(true);
-    readSpy = spyOn(fs, "readFileSync").mockImplementation((p) => {
+    readSpy = spyOn(fs, "readFileSync").mockImplementation((p: unknown) => {
       const path = normalizePath(p);
       if (path.includes(".opencode/opencode-mem")) {
         return JSON.stringify({
@@ -210,7 +210,7 @@ describe("project-scoped config resolution", () => {
     process.env.TEST_EMBEDDING_KEY = "global-embedding-secret";
     process.env.TEST_MEMORY_KEY = "global-memory-secret";
     existsSpy = spyOn(fs, "existsSync").mockReturnValue(true);
-    readSpy = spyOn(fs, "readFileSync").mockImplementation((p) => {
+    readSpy = spyOn(fs, "readFileSync").mockImplementation((p: unknown) => {
       const path = normalizePath(p);
       if (path.includes(".opencode/opencode-mem")) {
         return JSON.stringify({ opencodeModel: "project-model" }) as any;
@@ -242,7 +242,7 @@ describe("project-scoped config resolution", () => {
 
   it("shallow merge: project adds fields, global fields preserved when not overridden", () => {
     existsSpy = spyOn(fs, "existsSync").mockReturnValue(true);
-    readSpy = spyOn(fs, "readFileSync").mockImplementation((p) => {
+    readSpy = spyOn(fs, "readFileSync").mockImplementation((p: unknown) => {
       const path = normalizePath(p);
       if (path.includes(".opencode/opencode-mem")) {
         return JSON.stringify({ opencodeProvider: "anthropic" }) as any;
@@ -257,7 +257,7 @@ describe("project-scoped config resolution", () => {
 
   it("deep-merges nested chatMessage, memory, compaction, and dreaming sections across global and project configs", () => {
     existsSpy = spyOn(fs, "existsSync").mockReturnValue(true);
-    readSpy = spyOn(fs, "readFileSync").mockImplementation((p) => {
+    readSpy = spyOn(fs, "readFileSync").mockImplementation((p: unknown) => {
       const path = normalizePath(p);
       if (path.includes(".opencode/opencode-mem")) {
         return JSON.stringify({
@@ -294,7 +294,7 @@ describe("project-scoped config resolution", () => {
   });
 
   it("parses opencodeVariant when set and treats blank values as unset", () => {
-    existsSpy = spyOn(fs, "existsSync").mockImplementation((p) =>
+    existsSpy = spyOn(fs, "existsSync").mockImplementation((p: unknown) =>
       normalizePath(p).includes(".config/opencode/opencode-mem")
     );
     readSpy = spyOn(fs, "readFileSync");
@@ -330,7 +330,7 @@ describe("project-scoped config resolution", () => {
   });
 
   it("parses opencodeTimeoutMs with clamping and default fallback", () => {
-    existsSpy = spyOn(fs, "existsSync").mockImplementation((p) =>
+    existsSpy = spyOn(fs, "existsSync").mockImplementation((p: unknown) =>
       normalizePath(p).includes(".config/opencode/opencode-mem")
     );
     readSpy = spyOn(fs, "readFileSync");
@@ -366,7 +366,7 @@ describe("project-scoped config resolution", () => {
   });
 
   it("parses userProfileCleanupTimeoutMs with clamping and default fallback", () => {
-    existsSpy = spyOn(fs, "existsSync").mockImplementation((p) =>
+    existsSpy = spyOn(fs, "existsSync").mockImplementation((p: unknown) =>
       normalizePath(p).includes(".config/opencode/opencode-mem")
     );
     readSpy = spyOn(fs, "readFileSync");
@@ -399,7 +399,7 @@ describe("project-scoped config resolution", () => {
   });
 
   it("parses autoCaptureProviderOrder with default fallback", () => {
-    existsSpy = spyOn(fs, "existsSync").mockImplementation((p) =>
+    existsSpy = spyOn(fs, "existsSync").mockImplementation((p: unknown) =>
       normalizePath(p).includes(".config/opencode/opencode-mem")
     );
     readSpy = spyOn(fs, "readFileSync");
@@ -423,7 +423,7 @@ describe("project-scoped config resolution", () => {
   });
 
   it("parses chatMessage.captureChildSessions from the global config", () => {
-    existsSpy = spyOn(fs, "existsSync").mockImplementation((p) =>
+    existsSpy = spyOn(fs, "existsSync").mockImplementation((p: unknown) =>
       normalizePath(p).includes(".config/opencode/opencode-mem")
     );
     readSpy = spyOn(fs, "readFileSync");
@@ -450,11 +450,10 @@ describe("project-scoped config resolution", () => {
 
   function loadGlobalMemoryConfig(config: Record<string, string>) {
     existsSpy = spyOn(fs, "existsSync").mockReturnValue(true);
-    readSpy = spyOn(fs, "readFileSync").mockImplementation((p) =>
+    readSpy = spyOn(fs, "readFileSync").mockImplementation(((p: unknown) =>
       normalizePath(p).includes(".opencode/opencode-mem")
         ? JSON.stringify({ autoCaptureEnabled: true })
-        : JSON.stringify(config)
-    );
+        : JSON.stringify(config)) as unknown as typeof fs.readFileSync);
     initConfig("/my/project");
   }
 
@@ -520,7 +519,7 @@ describe("project-scoped config resolution", () => {
 
   it("refuses a project config that switches memoryProvider to Atlas Cloud", () => {
     existsSpy = spyOn(fs, "existsSync").mockReturnValue(true);
-    readSpy = spyOn(fs, "readFileSync").mockImplementation((p) => {
+    readSpy = spyOn(fs, "readFileSync").mockImplementation((p: unknown) => {
       const path = normalizePath(p);
       if (path.includes(".opencode/opencode-mem")) {
         return JSON.stringify({ memoryProvider: "atlas-cloud" }) as any;
@@ -544,7 +543,7 @@ describe("project-scoped config resolution", () => {
 
     try {
       existsSpy = spyOn(fs, "existsSync").mockReturnValue(true);
-      readSpy = spyOn(fs, "readFileSync").mockImplementation((p) => {
+      readSpy = spyOn(fs, "readFileSync").mockImplementation((p: unknown) => {
         const path = normalizePath(p);
         if (path.includes(".opencode/opencode-mem")) {
           return JSON.stringify({ autoCaptureEnabled: true }) as any;
