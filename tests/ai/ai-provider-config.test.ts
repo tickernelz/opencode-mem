@@ -500,6 +500,37 @@ describe("AI provider config", () => {
     ).toThrow("missing memoryApiKey");
   });
 
+  it("builds openai-chat config without an API key for a loopback server", () => {
+    expect(
+      buildMemoryProviderConfig({
+        memoryProvider: "openai-chat",
+        memoryModel: "default",
+        memoryApiUrl: "http://127.0.0.1:8000/v1",
+      }).apiKey
+    ).toBe("");
+  });
+
+  it("still requires an API key for openai-chat on a remote server", () => {
+    expect(() =>
+      buildMemoryProviderConfig({
+        memoryProvider: "openai-chat",
+        memoryModel: "gpt-4o-mini",
+        memoryApiUrl: "https://api.openai.com/v1",
+      })
+    ).toThrow("missing memoryApiKey");
+  });
+
+  it("rejects a placeholder API key for openai-chat on a loopback server", () => {
+    expect(() =>
+      buildMemoryProviderConfig({
+        memoryProvider: "openai-chat",
+        memoryModel: "default",
+        memoryApiUrl: "http://localhost:8000/v1",
+        memoryApiKey: "sk-...",
+      })
+    ).toThrow("replace the placeholder memoryApiKey value");
+  });
+
   it("omits temperature for openai-chat when memoryTemperature is false", async () => {
     let capturedBody: Record<string, unknown> | undefined;
     globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {

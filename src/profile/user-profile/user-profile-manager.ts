@@ -10,6 +10,7 @@ import { EmbeddingService } from "../../embedding/embedding.js";
 import { log } from "../../shared/logger.js";
 import { cosineSimilarityNumbers, l2Normalize } from "../../shared/utils/math.js";
 import { loadOpencodeProvider } from "../../ai/opencode-provider-loader.js";
+import { bearerAuthHeader } from "../../ai/local-endpoint.js";
 
 const CENTROID_EMA_WEIGHT = 0.85;
 const CENTROID_EMA_WEIGHT_COMPLEMENT = 0.15;
@@ -1586,7 +1587,7 @@ Answer JSON only: { "duplicate": true|false, "reason": "one sentence explanation
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            Authorization: `Bearer ${CONFIG.memoryApiKey || ""}`,
+            ...bearerAuthHeader(CONFIG.memoryApiKey),
           },
           body: JSON.stringify({
             model: CONFIG.memoryModel,
@@ -1787,7 +1788,7 @@ Answer JSON only: { "conflict": true|false, "reason": "one sentence explanation"
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            Authorization: `Bearer ${CONFIG.memoryApiKey || ""}`,
+            ...bearerAuthHeader(CONFIG.memoryApiKey),
           },
           body: JSON.stringify({
             model: CONFIG.memoryModel,
@@ -2052,7 +2053,7 @@ Generate a concise, abstract description of the user's general behavioral tenden
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${CONFIG.memoryApiKey || ""}`,
+        ...bearerAuthHeader(CONFIG.memoryApiKey),
       },
       body: JSON.stringify({
         model: CONFIG.memoryModel,

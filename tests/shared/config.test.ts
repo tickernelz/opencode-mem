@@ -235,6 +235,47 @@ describe("config", () => {
       });
     });
 
+    it("should report manual mode for openai-chat on a loopback URL without an API key", () => {
+      for (const memoryApiUrl of [
+        "http://127.0.0.1:8000/v1",
+        "http://localhost:8000/v1",
+        "http://[::1]:8000/v1",
+      ]) {
+        expect(
+          getAutoCaptureProviderStatus({
+            ...CONFIG,
+            opencodeProvider: undefined,
+            opencodeModel: undefined,
+            memoryProvider: "openai-chat",
+            memoryModel: "local-model",
+            memoryApiUrl,
+            memoryApiKey: undefined,
+          })
+        ).toEqual({ ready: true, mode: "manual", issues: [] });
+      }
+    });
+
+    it("should still require an API key for non-loopback or non-openai-chat endpoints", () => {
+      for (const [memoryProvider, memoryApiUrl] of [
+        ["openai-chat", "http://192.168.1.20:8000/v1"],
+        ["openai-chat", "http://localhost.example.com/v1"],
+        ["openai-responses", "http://127.0.0.1:8000/v1"],
+        ["anthropic", "http://localhost:8000/v1"],
+      ] as const) {
+        expect(
+          getAutoCaptureProviderStatus({
+            ...CONFIG,
+            opencodeProvider: undefined,
+            opencodeModel: undefined,
+            memoryProvider,
+            memoryModel: "local-model",
+            memoryApiUrl,
+            memoryApiKey: undefined,
+          }).issues
+        ).toContain("memoryApiKey is not configured");
+      }
+    });
+
     it("should report each missing manual provider field independently", () => {
       expect(
         getAutoCaptureProviderStatus({

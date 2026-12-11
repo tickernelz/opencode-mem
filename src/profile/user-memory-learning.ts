@@ -8,6 +8,7 @@ import { userProfileManager } from "./user-profile/user-profile-manager.js";
 import { sortProfileItems } from "../shared/utils/profile.js";
 import type { UserProfile, UserProfileData } from "./user-profile/types.js";
 import { loadOpencodeProvider } from "../ai/opencode-provider-loader.js";
+import { bearerAuthHeader } from "../ai/local-endpoint.js";
 import { tryAcquireProfileLearningLock } from "./user-profile/learning-lock.js";
 
 let isLearningRunning = false;
@@ -928,7 +929,7 @@ If no clear chains, return { "paths": [] }.`;
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${CONFIG.memoryApiKey || ""}`,
+          ...bearerAuthHeader(CONFIG.memoryApiKey),
         },
         body: JSON.stringify({
           model: CONFIG.memoryModel,
