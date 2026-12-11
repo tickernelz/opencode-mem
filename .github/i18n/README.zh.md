@@ -62,7 +62,7 @@ opencode-mem **不**需要 GPU。本地嵌入通过 `@huggingface/transformers` 
 
 **opencode-mem 3.0 不会迁移或检测旧版 libSQL/DiskANN 存储。** 升级到 3.x 之前，请先用**最新 2.x** 对现有 `storagePath` 启动一次，以便在那里完成引擎转换与分片迁移。全新的 3.x 存储以及已迁移的 Turso 存储无需升级步骤；启动时仅恢复中断的重新嵌入交换、加密迁移与分片路径交换。
 
-完整 2.x→3.0 清单：[docs/MIGRATION-3.0.md](../../docs/MIGRATION-3.0.md)。
+完整 2.x→3.0 清单：[docs/MIGRATION-3.0.md](https://github.com/tickernelz/opencode-mem/blob/40ba2ff/docs/MIGRATION-3.0.md)。
 
 在 macOS 与 Linux 上，多个 OpenCode 会话可通过 Turso 的实验性 `multiprocess_wal` 共享同一 `storagePath`（每个进程必须使用相同模式 — 升级后请重启所有会话）。在 Windows 上引擎会拒绝该标志，因此同一时间只能有一个 OpenCode 会话拥有记忆数据库。
 
@@ -102,7 +102,7 @@ OpenCode 自动拉取。
 （默认）时，插件会在有更新的**同主版本** npm 发布时清除该缓存并提示重启。
 该开关不会把 `@latest` 钉在旧主版本上。精确包装如 `opencode-mem@3.0.4`
 也不会被插件清除。旧存储会在首次 3.0.1+ 启动时迁移——见
-[docs/MIGRATION-3.0.md](docs/MIGRATION-3.0.md)。
+[docs/MIGRATION-3.0.md](https://github.com/tickernelz/opencode-mem/blob/40ba2ff/docs/MIGRATION-3.0.md)。
 
 ### OpenCode v2 上的自动记忆上下文
 

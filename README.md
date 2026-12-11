@@ -95,7 +95,7 @@ For the supported host platforms, see [Prerequisites](#prerequisites). For the l
 
 **opencode-mem 3.0.1+ migrates legacy libSQL/DiskANN stores on startup** (same engine + shard conversion as 2.x). Fresh 3.x stores and already-migrated Turso stores skip that work; startup still recovers interrupted re-embed swaps, encryption migration, and shard-path swaps. Stay on the 2.x line with `opencode-mem@latest-2` if you are not ready for 3.x yet.
 
-Full 2.x → 3.0 checklist (config removals, `/api/v2`, exports, Nomic prefixes): [docs/MIGRATION-3.0.md](docs/MIGRATION-3.0.md).
+Full 2.x → 3.0 checklist (config removals, `/api/v2`, exports, Nomic prefixes): [docs/MIGRATION-3.0.md](https://github.com/tickernelz/opencode-mem/blob/40ba2ff/docs/MIGRATION-3.0.md).
 
 On macOS and Linux, multiple OpenCode sessions can share the same `storagePath` via Turso’s experimental `multiprocess_wal` (every process must use the same mode — restart all sessions after upgrading). On Windows the engine rejects that flag, so only one OpenCode session can own the memory databases at a time.
 
@@ -137,7 +137,7 @@ wrapper and `autoUpdate: true` in `opencode-mem.jsonc` (default), the plugin
 clears that cached install for a newer **same-major** npm release and asks you
 to restart. That switch does not hold an `@latest` entry on an older major.
 Pinned wrappers like `opencode-mem@3.0.4` are never cleared by the plugin either.
-Legacy stores migrate on first 3.0.1+ boot — see [docs/MIGRATION-3.0.md](docs/MIGRATION-3.0.md).
+Legacy stores migrate on first 3.0.1+ boot — see [docs/MIGRATION-3.0.md](https://github.com/tickernelz/opencode-mem/blob/40ba2ff/docs/MIGRATION-3.0.md).
 
 ### Automatic memory context on OpenCode v2
 

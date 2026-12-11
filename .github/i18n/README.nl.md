@@ -62,7 +62,7 @@ Bovenstaande platformbeperkingen blijven gelden (geen Intel Mac `darwin/x64`; ge
 
 **opencode-mem 3.0 migreert of detecteert geen legacy libSQL/DiskANN-stores.** Start vóór een upgrade naar 3.x één keer de **nieuwste 2.x**-release tegen je bestaande `storagePath`, zodat engineconversie en shard-migratie daar afronden. Verse 3.x-stores en al gemigreerde Turso-stores hebben geen upgradestap nodig; bij opstarten herstelt de plugin alleen onderbroken re-embed-swaps, encryption-migratie en shard-pad-swaps.
 
-Volledige 2.x→3.0-checklist: [docs/MIGRATION-3.0.md](../../docs/MIGRATION-3.0.md).
+Volledige 2.x→3.0-checklist: [docs/MIGRATION-3.0.md](https://github.com/tickernelz/opencode-mem/blob/40ba2ff/docs/MIGRATION-3.0.md).
 
 Op macOS en Linux kunnen meerdere OpenCode-sessies hetzelfde `storagePath` delen via Turso’s experimentele `multiprocess_wal` (elk proces moet dezelfde modus gebruiken — herstart alle sessies na een upgrade). Op Windows weigert de engine die flag, dus slechts één OpenCode-sessie kan tegelijk de geheugendatabases bezitten.
 
@@ -103,7 +103,7 @@ Apart wist de plugin bij `autoUpdate: true` (standaard) onder een OpenCode-
 vraagt om herstart. Die schakelaar houdt `@latest` niet op een oudere major.
 Exacte wrappers zoals `opencode-mem@3.0.4` wist de plugin ook niet. Legacy-
 stores migreren bij de eerste 3.0.1+-boot — zie
-[docs/MIGRATION-3.0.md](docs/MIGRATION-3.0.md).
+[docs/MIGRATION-3.0.md](https://github.com/tickernelz/opencode-mem/blob/40ba2ff/docs/MIGRATION-3.0.md).
 
 ### Automatische geheugencontext op OpenCode v2
 

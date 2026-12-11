@@ -62,7 +62,7 @@ Die oben genannten Plattformgrenzen gelten weiterhin (kein Intel Mac `darwin/x64
 
 **opencode-mem 3.0 migriert oder erkennt keine Legacy-libSQL/DiskANN-Stores.** Vor dem Upgrade auf 3.x die **neueste 2.x**-Version einmal gegen den bestehenden `storagePath` starten, damit Engine-Konvertierung und Shard-Migration dort abgeschlossen werden. Frische 3.x-Stores und bereits migrierte Turso-Stores brauchen keinen Upgrade-Schritt; der Start stellt nur unterbrochene Re-Embed-Swaps, Encryption-Migration und Shard-Path-Swaps wieder her.
 
-Vollständige 2.x→3.0-Checkliste: [docs/MIGRATION-3.0.md](../../docs/MIGRATION-3.0.md).
+Vollständige 2.x→3.0-Checkliste: [docs/MIGRATION-3.0.md](https://github.com/tickernelz/opencode-mem/blob/40ba2ff/docs/MIGRATION-3.0.md).
 
 Unter macOS und Linux können mehrere OpenCode-Sitzungen denselben `storagePath` über Turso’s experimentelles `multiprocess_wal` teilen (jeder Prozess muss denselben Modus nutzen — nach dem Upgrade alle Sitzungen neu starten). Unter Windows lehnt die Engine dieses Flag ab, sodass nur eine OpenCode-Sitzung die Speicherdatenbanken gleichzeitig besitzen kann.
 
@@ -104,7 +104,7 @@ OpenCode-`@latest`-/Range-Wrapper den Cache bei einem neueren **same-major**-Rel
 und bittet um einen Neustart. Dieser Schalter hält einen `@latest`-Eintrag nicht
 auf einer älteren Major. Gepinnte Wrapper wie `opencode-mem@3.0.4` werden vom
 Plugin ebenfalls nicht geleert. Legacy-Stores migrieren beim ersten 3.0.1+-Boot —
-siehe [docs/MIGRATION-3.0.md](docs/MIGRATION-3.0.md).
+siehe [docs/MIGRATION-3.0.md](https://github.com/tickernelz/opencode-mem/blob/40ba2ff/docs/MIGRATION-3.0.md).
 
 ### Automatischer Speicher-Kontext unter OpenCode v2
 

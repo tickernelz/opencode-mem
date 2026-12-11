@@ -70,7 +70,7 @@ Les limites de plateforme ci-dessus s'appliquent toujours (pas de Mac Intel `dar
 
 **opencode-mem 3.0 ne migre ni ne détecte les stores legacy libSQL/DiskANN.** Avant de passer à 3.x, lancez une fois la **dernière version 2.x** contre votre `storagePath` existant pour y terminer la conversion moteur et la migration des shards. Les stores 3.x neufs et les stores Turso déjà migrés n'ont pas d'étape de mise à niveau ; le démarrage ne récupère que les remplacements re-embed interrompus, la migration de chiffrement et les swaps de chemin de shard.
 
-Checklist complète 2.x→3.0 : [docs/MIGRATION-3.0.md](../../docs/MIGRATION-3.0.md).
+Checklist complète 2.x→3.0 : [docs/MIGRATION-3.0.md](https://github.com/tickernelz/opencode-mem/blob/40ba2ff/docs/MIGRATION-3.0.md).
 
 Sur macOS et Linux, plusieurs sessions OpenCode peuvent partager le même `storagePath` via le `multiprocess_wal` expérimental de Turso (tous les processus doivent utiliser le même mode — redémarrez toutes les sessions après la mise à niveau). Sur Windows, le moteur rejette ce drapeau, si bien qu'une seule session OpenCode à la fois peut posséder les bases de mémoires.
 
@@ -96,7 +96,7 @@ OpenCode charge aussi automatiquement le compagnon `./tui` du paquet pour que le
 
 Préférez `opencode-mem@3` pour rester sur la ligne 3.x plutôt que `@latest` : OpenCode installe et recharge à chaud les plugins écrits `name@latest` (et les plages semver) au démarrage et environ toutes les 24 h, y compris d'un major à l'autre (`2.x` → `3.0`). Ce chemin hôte **ne lit pas** `autoUpdate` dans `opencode-mem.jsonc`. Restez en 2.x avec `opencode-mem@2` ou `opencode-mem@latest-2`. Une version exacte (p. ex. `opencode-mem@3.0.4`) n'est pas installée automatiquement par OpenCode.
 
-À part, avec `autoUpdate: true` (défaut) sous un wrapper OpenCode `@latest` / plage, le plugin vide ce cache pour une release npm **du même major** et demande un redémarrage. Ce réglage ne maintient pas `@latest` sur un ancien major. Les pins exacts comme `opencode-mem@3.0.4` ne sont pas non plus vidés par le plugin. Les stores legacy migrent au premier démarrage 3.0.1+ — voir [docs/MIGRATION-3.0.md](docs/MIGRATION-3.0.md).
+À part, avec `autoUpdate: true` (défaut) sous un wrapper OpenCode `@latest` / plage, le plugin vide ce cache pour une release npm **du même major** et demande un redémarrage. Ce réglage ne maintient pas `@latest` sur un ancien major. Les pins exacts comme `opencode-mem@3.0.4` ne sont pas non plus vidés par le plugin. Les stores legacy migrent au premier démarrage 3.0.1+ — voir [docs/MIGRATION-3.0.md](https://github.com/tickernelz/opencode-mem/blob/40ba2ff/docs/MIGRATION-3.0.md).
 
 ### Contexte mémoire automatique sur OpenCode v2
 
