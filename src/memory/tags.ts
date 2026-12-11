@@ -10,6 +10,7 @@ import {
   join,
   delimiter,
   relative,
+  sep,
 } from "node:path";
 import { accessSync, constants, realpathSync, existsSync } from "node:fs";
 
@@ -46,7 +47,8 @@ function canonicalPath(path: string): string {
 
 function isPathInside(root: string, candidate: string): boolean {
   const rel = relative(root, candidate);
-  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+  // A sibling named "..bin" is inside the root; only a ".." segment leaves it.
+  return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
 
 function findUntrustedProjectRoot(directory: string): string {
