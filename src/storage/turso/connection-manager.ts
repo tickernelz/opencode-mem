@@ -519,4 +519,14 @@ export class TursoConnectionManager {
   }
 }
 
-export const tursoConnectionManager = new TursoConnectionManager();
+/**
+ * One pool per process. OpenCode hosts every directory as its own location and
+ * evaluates this module once per location; a per-evaluation pool would open the
+ * same Turso files twice, so the second location deadlocks on the first pool's
+ * locks and its plugin activation never finishes.
+ */
+const globalForTurso = globalThis as typeof globalThis & {
+  __opencodeMemTursoConnectionManager?: TursoConnectionManager;
+};
+export const tursoConnectionManager = (globalForTurso.__opencodeMemTursoConnectionManager ??=
+  new TursoConnectionManager());

@@ -681,4 +681,12 @@ export class LocalMemoryClient {
   }
 }
 
-export const memoryClient = new LocalMemoryClient();
+/**
+ * One client per process, for the same reason as the Turso pool: every OpenCode
+ * location evaluates this module, but the client owns process-wide state (the
+ * embedding model and the storage lease) and must not be duplicated per location.
+ */
+const globalForMemory = globalThis as typeof globalThis & {
+  __opencodeMemClient?: LocalMemoryClient;
+};
+export const memoryClient = (globalForMemory.__opencodeMemClient ??= new LocalMemoryClient());
