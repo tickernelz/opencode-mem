@@ -1,67 +1,78 @@
 /**
- * Lease count for live plugin instances that share this module's Turso pool.
+ * Lease count for live plugin instances that share this install's Turso pool.
  *
- * OpenCode Desktop hosts several sessions in one process; each session may load
- * its own plugin instance from the same package evaluation. Disposing one must
- * not close the shared Turso pool while siblings from this copy are alive (#443).
+ * OpenCode 2.5 hosts every directory as its own location in one process. Each
+ * location evaluates this package again (plugin `setup` runs per location), so a
+ * module-scoped counter starts at 0 in every copy and every location believes it
+ * is the first one. `claimPluginTurso` would then wait on the previous copy's
+ * generation gate, which only resolves when that other location disposes — for
+ * an open window, never.
  *
- * The counter is module-scoped on purpose. A host hot-reload of a newer package
- * install evaluates a second copy of this module with its own counter and pool.
- * A process-wide Symbol.for lease would let the new copy's retain keep the old
- * copy from closing, leaving stale -shm/-tshm handles mapped while the new
- * engine opens the same paths.
+ * The lease therefore lives on `globalThis`, keyed by this package's entry URL:
+ * locations of the same install share one counter, while a hot-reloaded or newly
+ * installed copy (different path) still gets its own lease and waits for the old
+ * generation through `plugin-generation.ts`.
  *
- * Crossing package copies is handled separately by `plugin-generation.ts`: the
- * new copy waits for the previous copy to finish closing storage before the
- * first claim (0→1) proceeds.
- *
- * Kept free of manager imports so `index.ts` can retain without pulling the
- * full Turso lifecycle graph at module load.
+ * Kept free of manager imports so `index.ts` can retain without pulling the full
+ * Turso lifecycle graph at module load.
  */
 import { beginPluginGeneration, endPluginGeneration } from "./plugin-generation.js";
 
-type PluginTursoRefs = { count: number };
+type PluginTursoLease = { count: number; generationHeld: boolean };
 
-const pluginTursoRefsState: PluginTursoRefs = { count: 0 };
+const LEASES_KEY = Symbol.for("opencode-mem.plugin.leases");
 
-/** True after this module copy took the process-wide generation slot. */
-let generationHeld = false;
+function leaseMap(): Map<string, PluginTursoLease> {
+  const host = globalThis as typeof globalThis & {
+    [LEASES_KEY]?: Map<string, PluginTursoLease>;
+  };
+  if (!host[LEASES_KEY]) host[LEASES_KEY] = new Map();
+  return host[LEASES_KEY];
+}
 
-function pluginTursoRefs(): PluginTursoRefs {
-  return pluginTursoRefsState;
+/** This package copy's identity: one install shares one lease. */
+function leaseKey(): string {
+  return import.meta.url;
+}
+
+function lease(): PluginTursoLease {
+  const map = leaseMap();
+  const key = leaseKey();
+  const existing = map.get(key);
+  if (existing) return existing;
+  const created: PluginTursoLease = { count: 0, generationHeld: false };
+  map.set(key, created);
+  return created;
 }
 
 /**
  * Claim a lease, waiting for any previous package copy to release storage when
- * this is the first live instance of the current module evaluation.
+ * this is the first live instance of this install.
  */
 export async function claimPluginTurso(): Promise<void> {
-  const refs = pluginTursoRefs();
-  if (refs.count === 0) {
+  const current = lease();
+  if (current.count === 0) {
     await beginPluginGeneration();
-    generationHeld = true;
+    current.generationHeld = true;
   }
-  refs.count += 1;
+  current.count += 1;
 }
 
-/**
- * Synchronous retain for tests / callers that already waited on the generation
- * gate. Prefer {@link claimPluginTurso} at plugin startup.
- */
+/** Synchronous retain for tests / callers that already waited on the generation gate. */
 export function retainPluginTurso(): void {
-  pluginTursoRefs().count += 1;
+  lease().count += 1;
 }
 
 /**
  * Drop one plugin-instance lease.
- * @returns `true` when the caller should close this module's Turso pool
+ * @returns `true` when the caller should close this install's Turso pool
  *   (last live instance, or no retain was recorded — tests / direct close)
  */
 export function releasePluginTursoLease(): boolean {
-  const refs = pluginTursoRefs();
-  if (refs.count > 0) {
-    refs.count -= 1;
-    return refs.count === 0;
+  const current = lease();
+  if (current.count > 0) {
+    current.count -= 1;
+    return current.count === 0;
   }
   // No retain recorded (tests calling memoryClient.close() directly) — close.
   return true;
@@ -69,18 +80,18 @@ export function releasePluginTursoLease(): boolean {
 
 /** After the pool is closed, release the process-wide generation handoff. */
 export function releasePluginGenerationIfHeld(): void {
-  if (!generationHeld) return;
-  generationHeld = false;
+  const current = lease();
+  if (!current.generationHeld) return;
+  current.generationHeld = false;
   endPluginGeneration();
 }
 
 /** Current live plugin-instance lease count (test / diagnostics). */
 export function pluginTursoRefCount(): number {
-  return pluginTursoRefs().count;
+  return lease().count;
 }
 
 /** Reset lease count without touching connections (tests). */
 export function resetPluginTursoRefsForTests(): void {
-  pluginTursoRefs().count = 0;
-  generationHeld = false;
+  leaseMap().clear();
 }
