@@ -277,13 +277,19 @@ export function createMemHostClient(ctx: Context, toastRpc?: ToastEmitter) {
           ),
         };
       },
-      create: async () => {
+      create: async (input?: { directory?: string }) => {
         // Prefer a real transient session so providers that abort on the
         // sessionless Generate API (notably Google/Gemini) can use
         // session.generate. Fall back to a synthetic id for the same
         // create/prompt/delete contract when session.create is unavailable.
         try {
-          const session = await ctx.session.create({ title: "opencode-mem-capture" });
+          const session = await ctx.session.create({
+            title: "opencode-mem-capture",
+            location: {
+              directory: (input?.directory ||
+                ctx.location.directory) as typeof ctx.location.directory,
+            },
+          });
           const id = session.id;
           generatedSessions.add(id);
           return { data: { id } };

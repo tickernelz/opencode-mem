@@ -664,7 +664,8 @@ export class UserProfileManager {
     existing: UserProfileData,
     updates: Partial<UserProfileData>,
     embedService?: EmbeddingService,
-    profileId?: string
+    profileId?: string,
+    directory?: string
   ): Promise<UserProfileData> {
     // Cross-process safety: cooperative learners hold the learning lock and
     // start every round from the freshest complete on-disk snapshot. Fails
@@ -685,7 +686,8 @@ export class UserProfileManager {
         this.ensureArray(updates.preferences),
         "preference",
         embedService,
-        profileId
+        profileId,
+        directory
       );
     }
 
@@ -695,7 +697,8 @@ export class UserProfileManager {
         this.ensureArray(updates.patterns),
         "pattern",
         embedService,
-        profileId
+        profileId,
+        directory
       );
     }
 
@@ -705,22 +708,23 @@ export class UserProfileManager {
         this.ensureArray(updates.workflows),
         "workflow",
         embedService,
-        profileId
+        profileId,
+        directory
       );
     }
 
     if (profileId) {
       if (merged.preferences.length >= 2) {
-        await this.detectConflicts(merged.preferences, "preference", profileId);
-        await this.deduplicateItems(merged.preferences, "preference", profileId);
+        await this.detectConflicts(merged.preferences, "preference", profileId, directory);
+        await this.deduplicateItems(merged.preferences, "preference", profileId, directory);
       }
       if (merged.patterns.length >= 2) {
-        await this.detectConflicts(merged.patterns, "pattern", profileId);
-        await this.deduplicateItems(merged.patterns, "pattern", profileId);
+        await this.detectConflicts(merged.patterns, "pattern", profileId, directory);
+        await this.deduplicateItems(merged.patterns, "pattern", profileId, directory);
       }
       if (merged.workflows.length >= 2) {
-        await this.detectConflicts(merged.workflows, "workflow", profileId);
-        await this.deduplicateItems(merged.workflows, "workflow", profileId);
+        await this.detectConflicts(merged.workflows, "workflow", profileId, directory);
+        await this.deduplicateItems(merged.workflows, "workflow", profileId, directory);
       }
     }
 
@@ -732,7 +736,8 @@ export class UserProfileManager {
     incoming: T[],
     itemType: "preference" | "pattern" | "workflow",
     embedService?: EmbeddingService,
-    profileId?: string
+    profileId?: string,
+    directory?: string
   ): Promise<T[]> {
     const embed = embedService ?? EmbeddingService.getInstance();
     const useEmbedding = embed.isWarmedUp;
@@ -903,7 +908,7 @@ export class UserProfileManager {
             this.isMilestone((threeWayResult as any).frequency || 1) &&
             (threeWayResult as any).evidence?.length >= this.minEvidenceForEvolve(itemType)
           ) {
-            await this.evolveAndUpdate(threeWayResult as any, itemType, profileId);
+            await this.evolveAndUpdate(threeWayResult as any, itemType, profileId, directory);
           }
           continue;
         }
@@ -1048,7 +1053,7 @@ export class UserProfileManager {
             this.isMilestone(newFreq) &&
             (combined as any).evidence?.length >= this.minEvidenceForEvolve(itemType)
           ) {
-            await this.evolveAndUpdate(combined as any, itemType, profileId);
+            await this.evolveAndUpdate(combined as any, itemType, profileId, directory);
           }
 
           continue;
@@ -1146,7 +1151,7 @@ export class UserProfileManager {
               this.isMilestone(newFreq) &&
               (combined as any).evidence?.length >= this.minEvidenceForEvolve(itemType)
             ) {
-              await this.evolveAndUpdate(combined as any, itemType, profileId);
+              await this.evolveAndUpdate(combined as any, itemType, profileId, directory);
             }
 
             continue;
@@ -1200,7 +1205,7 @@ export class UserProfileManager {
               this.isMilestone(newFreq) &&
               (combined as any).evidence?.length >= this.minEvidenceForEvolve(itemType)
             ) {
-              await this.evolveAndUpdate(combined as any, itemType, profileId);
+              await this.evolveAndUpdate(combined as any, itemType, profileId, directory);
             }
 
             continue;
@@ -1478,7 +1483,12 @@ export class UserProfileManager {
     this.syncConfidence(item);
   }
 
-  private async detectConflicts(items: any[], itemType: string, _profileId: string): Promise<void> {
+  private async detectConflicts(
+    items: any[],
+    itemType: string,
+    _profileId: string,
+    directory?: string
+  ): Promise<void> {
     const candidates: { a: any; b: any; cos: number }[] = [];
     const limit = items.length;
     for (let i = 0; i < limit; i++) {
@@ -1502,7 +1512,7 @@ export class UserProfileManager {
       if (checked >= maxChecks) break;
       if (removeIndices.includes(items.indexOf(a)) || removeIndices.includes(items.indexOf(b)))
         continue;
-      const conflict = await this.checkConflict(a.description, b.description);
+      const conflict = await this.checkConflict(a.description, b.description, directory);
       if (conflict) {
         checked++;
         const keeper = (a.frequency || 0) >= (b.frequency || 0) ? a : b;
@@ -1538,7 +1548,11 @@ export class UserProfileManager {
     }
   }
 
-  private async checkSemanticDuplicate(descA: string, descB: string): Promise<boolean> {
+  private async checkSemanticDuplicate(
+    descA: string,
+    descB: string,
+    directory?: string
+  ): Promise<boolean> {
     const prompt = `Do these two descriptions refer to the same user behavior, preference, or pattern? Answer only whether they are semantically equivalent (same meaning, different wording).
 
 A: "${descA}"
@@ -1563,6 +1577,7 @@ Answer JSON only: { "duplicate": true|false, "reason": "one sentence explanation
           const result: any = await Promise.race([
             generateStructuredOutput({
               client: v2Client,
+              directory,
               providerID: CONFIG.opencodeProvider,
               modelID: CONFIG.opencodeModel,
               ...(CONFIG.opencodeVariant ? { variant: CONFIG.opencodeVariant } : {}),
@@ -1620,7 +1635,8 @@ Answer JSON only: { "duplicate": true|false, "reason": "one sentence explanation
   private async deduplicateItems(
     items: any[],
     itemType: string,
-    profileId?: string
+    profileId?: string,
+    directory?: string
   ): Promise<void> {
     if (!profileId || items.length < 2) return;
 
@@ -1676,7 +1692,11 @@ Answer JSON only: { "duplicate": true|false, "reason": "one sentence explanation
         }
 
         llmCalls++;
-        const isDuplicate = await this.checkSemanticDuplicate(a.description, b.description);
+        const isDuplicate = await this.checkSemanticDuplicate(
+          a.description,
+          b.description,
+          directory
+        );
 
         if (isDuplicate) {
           const keeper = (a.frequency || 0) >= (b.frequency || 0) ? a : b;
@@ -1739,7 +1759,7 @@ Answer JSON only: { "duplicate": true|false, "reason": "one sentence explanation
     }
   }
 
-  private async checkConflict(descA: string, descB: string): Promise<boolean> {
+  private async checkConflict(descA: string, descB: string, directory?: string): Promise<boolean> {
     const prompt = `Are these two user preferences contradictory (opposing, incompatible)?
 
 A: "${descA}"
@@ -1764,6 +1784,7 @@ Answer JSON only: { "conflict": true|false, "reason": "one sentence explanation"
           const result: any = await Promise.race([
             generateStructuredOutput({
               client: v2Client,
+              directory,
               providerID: CONFIG.opencodeProvider,
               modelID: CONFIG.opencodeModel,
               ...(CONFIG.opencodeVariant ? { variant: CONFIG.opencodeVariant } : {}),
@@ -1833,7 +1854,8 @@ Answer JSON only: { "conflict": true|false, "reason": "one sentence explanation"
   private async evolveDescription(
     item: any,
     itemType: "preference" | "pattern" | "workflow",
-    profileId?: string
+    profileId?: string,
+    directory?: string
   ): Promise<string | null> {
     if (!profileId) {
       log("profile description evolution blocked: no profileId");
@@ -1881,7 +1903,7 @@ Generate a concise, abstract description of the user's general behavioral tenden
 
     if (CONFIG.opencodeProvider && CONFIG.opencodeModel) {
       try {
-        newDescription = await this.callOpencodeProvider(systemPrompt, userPrompt);
+        newDescription = await this.callOpencodeProvider(systemPrompt, userPrompt, directory);
       } catch (e) {
         log("profile description evolution: native provider failed, trying external API", {
           error: String(e),
@@ -1910,10 +1932,15 @@ Generate a concise, abstract description of the user's general behavioral tenden
     return newDescription;
   }
 
-  async evolveAndUpdate(item: any, itemType: string, profileId?: string): Promise<void> {
+  async evolveAndUpdate(
+    item: any,
+    itemType: string,
+    profileId?: string,
+    directory?: string
+  ): Promise<void> {
     if (!profileId) return;
     try {
-      const evolved = await this.evolveDescription(item, itemType as any, profileId);
+      const evolved = await this.evolveDescription(item, itemType as any, profileId, directory);
       if (evolved && evolved !== item.description) {
         const embed = EmbeddingService.getInstance();
 
@@ -2007,7 +2034,8 @@ Generate a concise, abstract description of the user's general behavioral tenden
 
   private async callOpencodeProvider(
     systemPrompt: string,
-    userPrompt: string
+    userPrompt: string,
+    directory?: string
   ): Promise<string | null> {
     const { generateStructuredOutput } = await loadOpencodeProvider();
     const { getOpenCodeClient } = await import("../../ai/profile-llm-client.js");
@@ -2029,6 +2057,7 @@ Generate a concise, abstract description of the user's general behavioral tenden
     const result: any = await Promise.race([
       generateStructuredOutput({
         client: v2Client,
+        directory,
         providerID: CONFIG.opencodeProvider!,
         modelID: CONFIG.opencodeModel!,
         ...(CONFIG.opencodeVariant ? { variant: CONFIG.opencodeVariant } : {}),

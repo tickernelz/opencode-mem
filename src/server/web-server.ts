@@ -792,7 +792,12 @@ export class WebServer {
           : undefined;
         const profileVersion =
           typeof body.profileVersion === "number" ? body.profileVersion : undefined;
-        const result = await handleAICleanup(userId, includeIds, profileVersion);
+        const result = await handleAICleanup(
+          userId,
+          includeIds,
+          profileVersion,
+          this.config.projectDirectory
+        );
         return this.jsonResponse(result);
       }
 

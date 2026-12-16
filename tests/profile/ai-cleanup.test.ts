@@ -99,6 +99,7 @@ function runCleanupScenario(opts: {
   const script = `
 import { mock } from "bun:test";
 
+const createCalls = [];
 const promptCalls = [];
 const deleteCalls = [];
 let externalFetchCalled = false;
@@ -147,7 +148,10 @@ mock.module(${JSON.stringify(opencodeProviderLoaderUrl)}, () => ({
         ${clientAvailable}
           ? {
               session: {
-                create: async () => ({ data: { id: "sess-cleanup-1" } }),
+                create: async (args) => {
+                  createCalls.push(args);
+                  return { data: { id: "sess-cleanup-1" } };
+                },
                 prompt: async (args) => {
                   promptCalls.push(args);
                   if (${promptThrows}) {
@@ -198,7 +202,7 @@ const profile = {
 let errorMessage = null;
 let result = null;
 try {
-  result = await aiCleanupProfile(profile);
+  result = await aiCleanupProfile(profile, "/workspace");
 } catch (e) {
   errorMessage = String(e?.message || e);
 }
@@ -206,6 +210,7 @@ try {
 console.log(
   JSON.stringify({
     errorMessage,
+    createCalls,
     promptCalls,
     deleteCalls,
     externalFetchCalled,
@@ -246,7 +251,11 @@ describe("AI cleanup opencode provider path (#177)", () => {
     expect(result.parsed?.errorMessage).toBeNull();
     expect(result.parsed?.noReply).toBe(false);
     expect(result.parsed?.promptCalls).toHaveLength(1);
-    expect(result.parsed?.deleteCalls).toEqual([{ sessionID: "sess-cleanup-1" }]);
+    expect(result.parsed?.createCalls[0]?.directory).toBe("/workspace");
+    expect(result.parsed?.promptCalls[0]?.directory).toBe("/workspace");
+    expect(result.parsed?.deleteCalls).toEqual([
+      { sessionID: "sess-cleanup-1", directory: "/workspace" },
+    ]);
     expect(result.parsed?.kept).toEqual(["Prefer concise answers"]);
     expect(result.parsed?.removed).toEqual(["pref_1"]);
     expect(result.parsed?.externalFetchCalled).toBe(false);
