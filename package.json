@@ -17,6 +17,10 @@
     "./tags": {
       "import": "./dist/memory/tags.js",
       "types": "./dist/memory/tags.d.ts"
+    },
+    "./server": {
+      "import": "./dist/plugin.js",
+      "types": "./dist/plugin.d.ts"
     }
   },
   "scripts": {

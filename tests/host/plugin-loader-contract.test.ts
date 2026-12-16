@@ -33,10 +33,15 @@ describe("OpenCode v2 root plugin entrypoint", () => {
     expect(source).not.toMatch(/require\s*\(\s*["']node:fs["']\s*\)/);
   });
 
-  it('package.json does not publish a legacy "./server" export', () => {
+  it('publishes "./server" as the native v2 plugin entry', () => {
+    // OpenCode 2.5 probes `<package>/server` before the root export. Under Bun a
+    // missing subpath throws ResolveMessage without a Node error code, so the
+    // probe's fallback list misses it and the whole location loads zero plugins
+    // (anomalyco/opencode#48122). The export is therefore kept as a compat alias,
+    // and it must stay the native entrypoint instead of reintroducing V1 surface.
     const pkg = readPackageJson();
-    const exports = pkg["exports"] as Record<string, unknown> | undefined;
-    expect(exports?.["./server"]).toBeUndefined();
+    const exports = pkg["exports"] as Record<string, { import?: string }> | undefined;
+    expect(exports?.["./server"]?.import).toBe("./dist/plugin.js");
   });
 
   it("dist/plugin.js default export is a native v2 plugin object", async () => {

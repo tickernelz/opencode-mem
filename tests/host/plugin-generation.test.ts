@@ -6,6 +6,28 @@ describe("plugin generation handoff", () => {
     resetPluginTursoRefsForTests();
   });
 
+  it("shares a pending generation between concurrent locations", async () => {
+    const {
+      claimPluginTurso,
+      releasePluginTurso,
+      pluginTursoRefCount,
+      resetPluginTursoRefsForTests,
+    } = await import("../../src/storage/turso/lifecycle.js");
+    const { beginPluginGeneration, endPluginGeneration } =
+      await import("../../src/storage/turso/plugin-generation.js");
+    resetPluginTursoRefsForTests();
+    await beginPluginGeneration();
+    const claims = Promise.all([claimPluginTurso(), claimPluginTurso()]);
+    await Bun.sleep(0);
+    expect(pluginTursoRefCount()).toBe(0);
+    endPluginGeneration();
+    await Bun.sleep(0);
+    expect(pluginTursoRefCount()).toBe(2);
+    await claims;
+    expect(await releasePluginTurso()).toBe(false);
+    expect(await releasePluginTurso()).toBe(true);
+  });
+
   it("waits for the previous generation to release before the next claim", async () => {
     const {
       claimPluginTurso,
