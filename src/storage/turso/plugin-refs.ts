@@ -18,7 +18,7 @@
  */
 import { beginPluginGeneration, endPluginGeneration } from "./plugin-generation.js";
 
-type PluginTursoLease = { count: number; generationHeld: boolean };
+type PluginTursoLease = { count: number; generationHeld: boolean; pending?: Promise<void> };
 
 const LEASES_KEY = Symbol.for("opencode-mem.plugin.leases");
 
@@ -52,8 +52,14 @@ function lease(): PluginTursoLease {
 export async function claimPluginTurso(): Promise<void> {
   const current = lease();
   if (current.count === 0) {
-    await beginPluginGeneration();
-    current.generationHeld = true;
+    // A second location must join the first wait, not queue behind its own install.
+    current.pending ??= beginPluginGeneration();
+    try {
+      await current.pending;
+      current.generationHeld = true;
+    } finally {
+      delete current.pending;
+    }
   }
   current.count += 1;
 }
@@ -93,5 +99,5 @@ export function pluginTursoRefCount(): number {
 
 /** Reset lease count without touching connections (tests). */
 export function resetPluginTursoRefsForTests(): void {
-  leaseMap().clear();
+  leaseMap().delete(leaseKey());
 }

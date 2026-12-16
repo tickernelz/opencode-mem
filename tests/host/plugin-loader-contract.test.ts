@@ -33,7 +33,7 @@ describe("OpenCode v2 root plugin entrypoint", () => {
     expect(source).not.toMatch(/require\s*\(\s*["']node:fs["']\s*\)/);
   });
 
-  it('a "./server" export, when present, is the native v2 plugin entry', () => {
+  it('publishes "./server" as the native v2 plugin entry', () => {
     // OpenCode 2.5 probes `<package>/server` before the root export. Under Bun a
     // missing subpath throws ResolveMessage without a Node error code, so the
     // probe's fallback list misses it and the whole location loads zero plugins
@@ -41,10 +41,7 @@ describe("OpenCode v2 root plugin entrypoint", () => {
     // and it must stay the native entrypoint instead of reintroducing V1 surface.
     const pkg = readPackageJson();
     const exports = pkg["exports"] as Record<string, { import?: string }> | undefined;
-    const server = exports?.["./server"];
-    if (server) {
-      expect(server.import).toBe("./dist/plugin.js");
-    }
+    expect(exports?.["./server"]?.import).toBe("./dist/plugin.js");
   });
 
   it("dist/plugin.js default export is a native v2 plugin object", async () => {

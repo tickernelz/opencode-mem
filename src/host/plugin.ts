@@ -15,23 +15,31 @@ import { log } from "../shared/logger.js";
  * A bounded setup also keeps the rest of the location usable when the runtime
  * cannot start (another location still holds storage, a lock is stuck, ...).
  */
-function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(
-      () => reject(new Error(`opencode-mem: ${label} timed out after ${ms}ms`)),
-      ms
-    );
-    promise.then(
-      (value) => {
-        clearTimeout(timer);
-        resolve(value);
-      },
-      (error) => {
-        clearTimeout(timer);
-        reject(error);
+export async function withTimeout<T>(
+  promise: Promise<T>,
+  ms: number,
+  label: string,
+  disposeLate?: (value: T) => Promise<void>
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(`opencode-mem: ${label} timed out after ${ms}ms`));
+      // A timeout does not cancel startup. The host won't receive its finalizer.
+      if (disposeLate) {
+        void promise
+          .then(disposeLate, () => {})
+          .catch((error) => {
+            log("Late plugin cleanup failed", { label, error: String(error) });
+          });
       }
-    );
+    }, ms);
   });
+  try {
+    return await Promise.race([promise, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 const memoryPlugin: Plugin = {
@@ -45,14 +53,18 @@ const memoryPlugin: Plugin = {
         { registerMemoryPlugin },
         { createMemHostClient },
         { MemToast },
-      ] = await Promise.all([
-        import("../index.js"),
-        import("../config.js"),
-        import("../ai/opencode-provider-loader.js"),
-        import("./adapter.js"),
-        import("./mem-host-client.js"),
-        import("./toast-rpc.js"),
-      ]);
+      ] = await withTimeout(
+        Promise.all([
+          import("../index.js"),
+          import("../config.js"),
+          import("../ai/opencode-provider-loader.js"),
+          import("./adapter.js"),
+          import("./mem-host-client.js"),
+          import("./toast-rpc.js"),
+        ]),
+        20_000,
+        "runtime imports"
+      );
 
       // Server Context has no ui.toast; bridge toast intents to the ./tui companion.
       const toastRpc = await withTimeout(ctx.rpc.register(MemToast, {}), 20_000, "rpc.register");
@@ -60,7 +72,11 @@ const memoryPlugin: Plugin = {
 
       // Register the host client before startMemoryRuntime so early async work
       // (provider refresh, pending captures) never hits "v2 client not initialized".
-      const { setV2Client, setStructuredOutputTimeoutConfig } = await loadOpencodeProvider();
+      const { setV2Client, setStructuredOutputTimeoutConfig } = await withTimeout(
+        loadOpencodeProvider(),
+        20_000,
+        "loadOpencodeProvider"
+      );
       setV2Client(client);
       setStructuredOutputTimeoutConfig(CONFIG.opencodeTimeoutMs);
 
@@ -93,10 +109,17 @@ const memoryPlugin: Plugin = {
           },
         }),
         60_000,
-        "startMemoryRuntime"
+        "startMemoryRuntime",
+        (lateRuntime) => lateRuntime.dispose()
       );
 
-      return await withTimeout(registerMemoryPlugin(ctx, runtime), 30_000, "registerMemoryPlugin");
+      const registration = registerMemoryPlugin(ctx, runtime).catch(async (error) => {
+        await runtime.dispose();
+        throw error;
+      });
+      return await withTimeout(registration, 30_000, "registerMemoryPlugin", (dispose) =>
+        dispose()
+      );
     } catch (error) {
       // Memory is optional: keep the rest of the location's plugins (and its
       // configured providers) loading even when this location cannot host it.
