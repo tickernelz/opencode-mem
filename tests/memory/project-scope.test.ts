@@ -55,6 +55,32 @@ afterEach(() => {
 });
 
 describe("project scope identity", () => {
+  it.skipIf(process.platform === "win32")(
+    "ignores a Git shim in a repository directory whose name starts with two dots",
+    () => {
+      const repoDir = mkdtempSync(join(tmpdir(), "opencode-mem-git-dotdot-"));
+      createdDirs.push(repoDir);
+      run("git init", repoDir);
+
+      const sentinel = join(repoDir, "shim-executed.txt");
+      const shimDir = join(repoDir, "..bin");
+      mkdirSync(shimDir, { recursive: true });
+      writeFileSync(join(shimDir, "git"), `#!/bin/sh\necho executed > "${sentinel}"\nexit 1\n`, {
+        encoding: "utf-8",
+        mode: 0o755,
+      });
+
+      const oldPath = process.env.PATH;
+      try {
+        process.env.PATH = `${shimDir}:${oldPath ?? ""}`;
+        expect(getGitCommonDir(repoDir)).not.toBeNull();
+        expect(existsSync(sentinel)).toBe(false);
+      } finally {
+        process.env.PATH = oldPath;
+      }
+    }
+  );
+
   it.skipIf(process.platform !== "win32")(
     "ignores repository-local Git command shims on Windows",
     () => {
