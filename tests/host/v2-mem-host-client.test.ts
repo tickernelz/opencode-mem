@@ -103,6 +103,25 @@ describe("OpenCode v2 host client", () => {
     expect((await client.session.delete({ sessionID })).data).toBe(true);
   });
 
+  it("routes concurrent internal sessions by request, falling back to the host location", async () => {
+    const locations: string[] = [];
+    const ctx = createContext({
+      session: {
+        create: async ({ location }: { location: { directory: string } }) => {
+          locations.push(location.directory);
+          return { id: location.directory };
+        },
+      },
+    });
+    const client = createMemHostClient(ctx);
+    await Promise.all([
+      client.session.create({ directory: "C:/Projects/one" }),
+      client.session.create({ directory: "C:/Projects/two" }),
+      client.session.create(),
+    ]);
+    expect(locations).toEqual(["C:/Projects/one", "C:/Projects/two", "/workspace/project"]);
+  });
+
   it("prefers session-bound generate for capture sessions when available", async () => {
     const calls: string[] = [];
     let removed: string | undefined;

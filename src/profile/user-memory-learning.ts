@@ -27,7 +27,7 @@ export function shouldRunAutomaticProfileCleanup(
   );
 }
 
-async function runAutomaticProfileCleanup(userId: string): Promise<void> {
+async function runAutomaticProfileCleanup(userId: string, directory: string): Promise<void> {
   try {
     const profile = await userProfileManager.getActiveProfile(userId);
     if (!profile) return;
@@ -37,7 +37,7 @@ async function runAutomaticProfileCleanup(userId: string): Promise<void> {
     if (itemCount < 2) return;
 
     const { aiCleanupProfile } = await import("./user-profile/ai-cleanup.js");
-    const result = await aiCleanupProfile(profileData);
+    const result = await aiCleanupProfile(profileData, directory);
     if (result.diff.merged.length === 0 && result.diff.removed.length === 0) return;
 
     const updated = await userProfileManager.updateProfile(
@@ -188,14 +188,14 @@ Rules:
     const context = buildUserAnalysisContext(prompts, existingProfile, validationPrompt);
     const langName = await resolveProfileLanguageName(prompts);
 
-    const analysisResult = await analyzeUserProfile(context, existingProfile, langName);
+    const analysisResult = await analyzeUserProfile(context, existingProfile, langName, directory);
 
     log("user-profile-learning: analyze done", { hasResult: !!analysisResult });
 
     if (!analysisResult) {
       await userPromptManager.markMultipleAsUserLearningCaptured(prompts.map((p) => p.id));
       if (prompts.length >= 10 && existingProfile) {
-        buildLearningPaths(prompts, existingProfile.id).catch(() => {});
+        buildLearningPaths(prompts, existingProfile.id, directory).catch(() => {});
       }
       return;
     }
@@ -220,7 +220,8 @@ Rules:
             decayedRetry,
             llmResult,
             undefined,
-            existingProfile.id
+            existingProfile.id,
+            directory
           );
           log("user-profile-learning: retry merge", {
             retry: retries,
@@ -238,6 +239,7 @@ Rules:
           updatedProfileData,
           llmResult,
           existingProfile.id,
+          directory,
           validationPrefKeys
         );
         if (validationSummary) {
@@ -285,7 +287,7 @@ Rules:
     }
 
     if (shouldRunAutomaticProfileCleanup(cleanupPreviousPromptCount, prompts.length)) {
-      await runAutomaticProfileCleanup(userId);
+      await runAutomaticProfileCleanup(userId, directory);
     }
 
     if (CONFIG.showUserProfileToasts) {
@@ -588,6 +590,7 @@ async function applyValidations(
   profileData: UserProfileData,
   llmResult: UserProfileData,
   profileId: string,
+  directory: string,
   prefKeys?: string[]
 ): Promise<string | null> {
   const validations = (llmResult as any).validations as
@@ -650,7 +653,7 @@ async function applyValidations(
         // caller serializes updatedProfileData — otherwise the evolved description is
         // included or lost nondeterministically. Failures stay non-fatal.
         try {
-          await userProfileManager.evolveAndUpdate(item, itemType, profileId);
+          await userProfileManager.evolveAndUpdate(item, itemType, profileId, directory);
         } catch {
           // description evolution is best-effort
         }
@@ -732,7 +735,8 @@ ${closing}`;
 async function analyzeUserProfile(
   context: string,
   existingProfile: UserProfile | null,
-  langName: string
+  langName: string,
+  directory: string
 ): Promise<AnalysisResult | null> {
   // Outer safety net for the structured-output call. Derived from the same
   // configured timeout the inner (informative) structured-output timeout uses,
@@ -772,6 +776,7 @@ async function analyzeUserProfile(
       const result = await Promise.race([
         generateStructuredOutput({
           client: v2Client,
+          directory,
           providerID: CONFIG.opencodeProvider,
           modelID: CONFIG.opencodeModel,
           ...(CONFIG.opencodeVariant ? { variant: CONFIG.opencodeVariant } : {}),
@@ -808,7 +813,8 @@ async function analyzeUserProfile(
           existingData,
           rawData as unknown as Partial<UserProfileData>,
           undefined,
-          existingProfile.id
+          existingProfile.id,
+          directory
         );
         return { raw: rawData, merged };
       }
@@ -855,7 +861,8 @@ async function analyzeUserProfile(
       existingData,
       rawData,
       undefined,
-      existingProfile.id
+      existingProfile.id,
+      directory
     );
     return { raw: rawData, merged };
   }
@@ -865,7 +872,11 @@ async function analyzeUserProfile(
 
 type LearningPathsResult = { paths: { topic: string; chain: string[]; description: string }[] };
 
-async function buildLearningPaths(prompts: UserPrompt[], profileId: string): Promise<void> {
+async function buildLearningPaths(
+  prompts: UserPrompt[],
+  profileId: string,
+  directory: string
+): Promise<void> {
   const promptTexts = prompts.map((p, i) => `${i + 1}. ${p.content}`).join("\n");
   const systemPrompt =
     "You are a learning path analyst. Identify causal chains across a user's prompts. Output valid JSON.";
@@ -895,6 +906,7 @@ If no clear chains, return { "paths": [] }.`;
         result = (await Promise.race([
           generateStructuredOutput({
             client: v2Client,
+            directory,
             providerID: CONFIG.opencodeProvider,
             modelID: CONFIG.opencodeModel,
             ...(CONFIG.opencodeVariant ? { variant: CONFIG.opencodeVariant } : {}),

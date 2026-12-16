@@ -17,7 +17,10 @@ export interface CleanupDiff {
   removed: Array<{ id: string; reason: string }>;
 }
 
-export async function aiCleanupProfile(profileData: UserProfileData): Promise<AICleanupResult> {
+export async function aiCleanupProfile(
+  profileData: UserProfileData,
+  directory?: string
+): Promise<AICleanupResult> {
   const t0 = Date.now();
   const indexed = addIdsToProfile(profileData);
   const prompt = buildAICleanupPrompt(indexed);
@@ -31,7 +34,7 @@ export async function aiCleanupProfile(profileData: UserProfileData): Promise<AI
   });
 
   const aiStart = Date.now();
-  const result = await callAICleanup(prompt);
+  const result = await callAICleanup(prompt, directory);
   log("AI cleanup: AI response received", { callMs: Date.now() - aiStart });
 
   const cleanedById = buildItemIndex(result.profile);
@@ -66,7 +69,8 @@ export async function aiCleanupProfile(profileData: UserProfileData): Promise<AI
 }
 
 export async function aiCleanupProfileFromIndexed(
-  indexed: IndexedProfile
+  indexed: IndexedProfile,
+  directory?: string
 ): Promise<AICleanupResult> {
   const t0 = Date.now();
   const prompt = buildAICleanupPrompt(indexed);
@@ -80,7 +84,7 @@ export async function aiCleanupProfileFromIndexed(
   });
 
   const aiStart = Date.now();
-  const result = await callAICleanup(prompt);
+  const result = await callAICleanup(prompt, directory);
   log("AI cleanup: AI response received (filtered)", { callMs: Date.now() - aiStart });
 
   const cleanedById = buildItemIndex(result.profile);
@@ -213,7 +217,8 @@ function formatForAI(item: IndexedProfileItem): Record<string, unknown> {
 }
 
 async function callAICleanup(
-  prompt: string
+  prompt: string,
+  directory?: string
 ): Promise<{ profile: IndexedProfile; mapping: AIMapping }> {
   // Use opencode internal session when opencodeProvider is configured (same pattern as auto-capture).
   // When the client is available, surface OpenCode errors instead of masking them as
@@ -222,7 +227,7 @@ async function callAICleanup(
     const { getV2Client } = await loadOpencodeProvider();
     const v2Client = getV2Client();
     if (v2Client) {
-      return callViaOpencodeWithClient(v2Client, prompt);
+      return callViaOpencodeWithClient(v2Client, prompt, directory);
     }
     log("AI cleanup: opencode client unavailable, falling back to external API");
   }
@@ -329,7 +334,8 @@ function raceWithTimeout<T>(promise: Promise<T>, ms: number, message: string): P
 
 async function callViaOpencodeWithClient(
   v2Client: any,
-  prompt: string
+  prompt: string,
+  directory?: string
 ): Promise<{ profile: IndexedProfile; mapping: AIMapping }> {
   const t0 = Date.now();
   const systemPrompt =
@@ -348,7 +354,7 @@ async function callViaOpencodeWithClient(
   const created = (await raceWithTimeout(
     v2Client.session.create({
       title: "opencode-mem profile cleanup",
-      directory: process.cwd(),
+      directory,
     }),
     30000,
     "session.create timeout"
@@ -370,6 +376,7 @@ async function callViaOpencodeWithClient(
     const promptResult = await raceWithTimeout(
       v2Client.session.prompt({
         sessionID,
+        directory,
         model,
         // V1 prompt body: variant is a sibling of `model`, not inside it.
         ...(CONFIG.opencodeVariant ? { variant: CONFIG.opencodeVariant } : {}),
@@ -400,7 +407,7 @@ async function callViaOpencodeWithClient(
     };
   } finally {
     try {
-      await v2Client.session.delete({ sessionID });
+      await v2Client.session.delete({ sessionID, directory });
     } catch {
       // ignore cleanup failures for ephemeral sessions
     }

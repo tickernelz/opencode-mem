@@ -1366,7 +1366,8 @@ const pendingCleanups = new Map<
 export async function handleAICleanup(
   userId?: string,
   includeIds?: string[],
-  profileVersion?: number
+  profileVersion?: number,
+  directory?: string
 ): Promise<ApiResponse<any>> {
   try {
     const { userProfileManager } = await import("../profile/user-profile/user-profile-manager.js");
@@ -1398,9 +1399,9 @@ export async function handleAICleanup(
     const scopedIds = includeIds && includeIds.length > 0 ? includeIds : undefined;
     if (scopedIds) {
       indexed = filterProfileForCleanup(profileData, scopedIds);
-      result = await aiCleanupProfileFromIndexed(indexed);
+      result = await aiCleanupProfileFromIndexed(indexed, directory);
     } else {
-      result = await aiCleanupProfile(profileData);
+      result = await aiCleanupProfile(profileData, directory);
     }
 
     pendingCleanups.set(targetUserId, {

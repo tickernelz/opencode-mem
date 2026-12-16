@@ -255,7 +255,14 @@ async function capturePrompt(
         phase = "summary";
         let summaryResult: { summary: string; type: string; tags: string[] } | null;
         try {
-          summaryResult = await generateSummary(ctx, context, sessionID, prompt.content, prompt);
+          summaryResult = await generateSummary(
+            ctx,
+            context,
+            sessionID,
+            directory,
+            prompt.content,
+            prompt
+          );
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
           throw new Error(`Summary generation failed: ${message}`, { cause: error });
@@ -295,6 +302,7 @@ async function capturePrompt(
 
         const result = await persistAutoCaptureMemory(
           ctx,
+          directory,
           sessionID,
           prompt,
           summaryWithTags,
@@ -777,6 +785,7 @@ function showFallbackToast(
 }
 
 async function tryOpencodeSummary(
+  directory: string,
   context: string,
   userPrompt: string,
   prompt?: { id?: string; providerId: string | null; modelId: string | null }
@@ -827,6 +836,7 @@ async function tryOpencodeSummary(
 
   const result = await generateStructuredOutput({
     client: v2Client,
+    directory,
     providerID,
     modelID,
     ...(CONFIG.opencodeVariant ? { variant: CONFIG.opencodeVariant } : {}),
@@ -912,6 +922,7 @@ async function tryExternalSummary(
 
 async function persistAutoCaptureMemory(
   ctx: MemPluginInput,
+  directory: string,
   sessionID: string,
   prompt: UserPrompt,
   summaryWithTags: string,
@@ -963,7 +974,14 @@ async function persistAutoCaptureMemory(
 
   let decision: UpdateOnCaptureDecision;
   try {
-    decision = await decideUpdateOnCapture(ctx, sessionID, prompt, summaryWithTags, candidates);
+    decision = await decideUpdateOnCapture(
+      ctx,
+      directory,
+      sessionID,
+      prompt,
+      summaryWithTags,
+      candidates
+    );
   } catch (error) {
     log("update-on-capture: decision failed, falling back to add", serializeError(error));
     decision = { action: "add" };
@@ -990,6 +1008,7 @@ async function persistAutoCaptureMemory(
 
 async function decideUpdateOnCapture(
   ctx: MemPluginInput,
+  directory: string,
   sessionID: string,
   prompt: UserPrompt,
   summary: string,
@@ -1005,7 +1024,7 @@ async function decideUpdateOnCapture(
     if (!isChannelConfigured(channel)) continue;
     try {
       return channel === "opencode"
-        ? await tryOpencodeUpdateDecision(summary, candidates, prompt)
+        ? await tryOpencodeUpdateDecision(directory, summary, candidates, prompt)
         : await tryExternalUpdateDecision(summary, candidates, sessionID, prompt);
     } catch (error) {
       lastError = error;
@@ -1019,6 +1038,7 @@ async function decideUpdateOnCapture(
 }
 
 async function tryOpencodeUpdateDecision(
+  directory: string,
   summary: string,
   candidates: UpdateOnCaptureCandidate[],
   prompt?: { id?: string; providerId: string | null; modelId: string | null }
@@ -1056,6 +1076,7 @@ async function tryOpencodeUpdateDecision(
 
   return generateStructuredOutput({
     client: v2Client,
+    directory,
     providerID,
     modelID,
     ...(CONFIG.opencodeVariant ? { variant: CONFIG.opencodeVariant } : {}),
@@ -1126,6 +1147,7 @@ async function generateSummary(
   ctx: MemPluginInput,
   context: string,
   sessionID: string,
+  directory: string,
   userPrompt: string,
   prompt?: { id?: string; providerId: string | null; modelId: string | null }
 ): Promise<CaptureSummary | null> {
@@ -1156,7 +1178,7 @@ async function generateSummary(
     try {
       const result =
         channel === "opencode"
-          ? await tryOpencodeSummary(context, userPrompt, prompt)
+          ? await tryOpencodeSummary(directory, context, userPrompt, prompt)
           : await tryExternalSummary(context, sessionID, userPrompt, prompt);
       return validateCaptureSummary(result);
     } catch (error) {

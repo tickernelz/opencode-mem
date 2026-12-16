@@ -341,7 +341,7 @@ console.log(JSON.stringify({ toasts, failedAttempts, released }));
   };
 }
 
-function runVariantScenario(opencodeModel: string, opencodeVariant?: string) {
+function runVariantScenario(opencodeModel: string, opencodeVariant?: string, update = false) {
   const dir = mkdtempSync(join(tmpdir(), "opencode-mem-auto-capture-variant-"));
   tempDirs.push(dir);
   const scriptPath = join(dir, "scenario.mjs");
@@ -371,6 +371,10 @@ const prompts = [
 mock.module(${JSON.stringify(configUrl)}, () => ({
   CONFIG: {
     autoCaptureMaxRetries: 1,
+    updateOnCaptureEnabled: ${update},
+    updateOnCaptureMaxCandidates: 3,
+    updateOnCaptureSimilarityThreshold: 0.8,
+    memory: { defaultScope: "project" },
     autoCaptureProviderStatus: { ready: true, mode: "opencode", issues: [] },
     autoCaptureLanguage: "en",
     opencodeProvider: "newapi",
@@ -384,6 +388,7 @@ mock.module(${JSON.stringify(configUrl)}, () => ({
 mock.module(${JSON.stringify(clientUrl)}, () => ({
   memoryClient: {
     listMemories: async () => ({ success: true, memories: [] }),
+    searchMemories: async () => ({ success: true, results: [{ id: "old", memory: "previous", similarity: 0.95 }] }),
     addMemory: async () => ({ success: true, id: "mem-variant" }),
     close() {},
   },
@@ -453,7 +458,9 @@ mock.module(${JSON.stringify(opencodeProviderLoaderUrl)}, () => ({
         providerID: args.providerID,
         modelID: args.modelID,
         variant: args.variant,
+        directory: args.directory,
       });
+      if (generateCalls.length === 2) return { action: "add" };
       return { summary: "variant-summary", type: "discussion", tags: [] };
     },
   }),
@@ -526,6 +533,15 @@ describe("auto-capture idle processing", () => {
     expect(message).not.toContain("External API not configured");
   });
 
+  it("scopes both the summary and update decision to the capture directory", () => {
+    const result = runVariantScenario("grok-4.7", undefined, true);
+    expect(result.exitCode).toBe(0);
+    expect(result.parsed?.generateCalls).toEqual([
+      expect.objectContaining({ directory: "/workspace" }),
+      expect.objectContaining({ directory: "/workspace" }),
+    ]);
+  });
+
   it("forwards CONFIG.opencodeVariant to the structured-output helper for a configured model", () => {
     const result = runVariantScenario("grok-4.7", "xhigh");
 
@@ -533,6 +549,7 @@ describe("auto-capture idle processing", () => {
     expect(result.stderr).toBe("");
     expect(result.parsed?.generateCalls).toHaveLength(1);
     expect(result.parsed?.generateCalls[0]).toEqual({
+      directory: "/workspace",
       providerID: "newapi",
       modelID: "grok-4.7",
       variant: "xhigh",
@@ -546,6 +563,7 @@ describe("auto-capture idle processing", () => {
     expect(result.stderr).toBe("");
     expect(result.parsed?.generateCalls).toHaveLength(1);
     expect(result.parsed?.generateCalls[0]).toEqual({
+      directory: "/workspace",
       providerID: "newapi",
       modelID: "recorded-model",
       variant: "xhigh",
@@ -559,6 +577,7 @@ describe("auto-capture idle processing", () => {
     expect(result.stderr).toBe("");
     expect(result.parsed?.generateCalls).toHaveLength(1);
     expect(result.parsed?.generateCalls[0]).toEqual({
+      directory: "/workspace",
       providerID: "newapi",
       modelID: "recorded-model",
       variant: undefined,

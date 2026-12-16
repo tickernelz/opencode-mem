@@ -55,7 +55,7 @@ const prompts = promptTexts.map((content, i) => ({
   id: \`prompt-\${i}\`,
   sessionId: "session-1",
   messageId: \`msg-\${i}\`,
-  projectPath: "/workspace",
+  projectPath: "/other-project",
   content,
   createdAt: i + 1,
   captured: false,
@@ -106,12 +106,14 @@ mock.module(${JSON.stringify(profileManagerUrl)}, () => ({
 
 mock.module(${JSON.stringify(loggerUrl)}, () => ({ log: () => {}, safeLog: () => {}, serializeError: (error) => ({ error: error instanceof Error ? error.message : String(error) }) }));
 
+let capturedDirectory = null;
 let capturedSystemPrompt = null;
 let capturedUserPrompt = null;
 
 mock.module(${JSON.stringify(opencodeProviderLoaderUrl)}, () => ({
   loadOpencodeProvider: async () => ({
-    generateStructuredOutput: async ({ systemPrompt, userPrompt }) => {
+    generateStructuredOutput: async ({ systemPrompt, userPrompt, directory }) => {
+      capturedDirectory = directory;
       capturedSystemPrompt = systemPrompt;
       capturedUserPrompt = userPrompt;
       return { preferences: [], patterns: [], workflows: [] };
@@ -126,7 +128,7 @@ mock.module(${JSON.stringify(profileLlmClientUrl)}, () => ({
 try {
   const { performUserProfileLearning } = await import(${JSON.stringify(learningUrl)});
   await performUserProfileLearning({}, "/workspace");
-  console.log(JSON.stringify({ error: null, systemPrompt: capturedSystemPrompt, userPrompt: capturedUserPrompt }));
+  console.log(JSON.stringify({ error: null, directory: capturedDirectory, systemPrompt: capturedSystemPrompt, userPrompt: capturedUserPrompt }));
 } catch (e) {
   console.log(JSON.stringify({ error: e?.message ?? String(e), systemPrompt: capturedSystemPrompt, userPrompt: capturedUserPrompt }));
 }
@@ -152,6 +154,7 @@ process.exit(0);
     parsed: jsonLine
       ? (JSON.parse(jsonLine) as {
           error: string | null;
+          directory: string | null;
           systemPrompt: string | null;
           userPrompt: string | null;
         })
@@ -174,6 +177,7 @@ describe("user profile learning output language", () => {
     expect(result.stderr).toBe("");
     expect(result.parsed?.error).toBeNull();
     // Sanity check: the context sent to the LLM really is wrapped in the English scaffold.
+    expect(result.parsed?.directory).toBe("/workspace");
     expect(result.parsed?.userPrompt).toContain("# User Profile Analysis");
     expect(result.parsed?.systemPrompt).toContain("text in Spanish.");
   });
