@@ -14,6 +14,12 @@ import { cleanupTursoTestDirectory } from "./turso-test-utils.js";
 
 const SCOPE_HASH = "0123456789abcdef";
 
+// Windows CI can spend more than 5s on shard I/O. A timed-out migration
+// keeps running and blocks the next test on the shared migration service.
+function reembedTest(name: string, run: () => Promise<void>) {
+  it(name, run, process.platform === "win32" ? 20_000 : undefined);
+}
+
 describe("turso re-embed migration safety", () => {
   let baseDir: string;
   let restoreEmbedding: (() => void) | undefined;
@@ -77,7 +83,7 @@ describe("turso re-embed migration safety", () => {
     restoreEmbedding = () => Object.assign(service, original);
   }
 
-  it("stages a complete replacement and preserves metadata, tags, and pins", async () => {
+  reembedTest("stages a complete replacement and preserves metadata, tags, and pins", async () => {
     const shard = await createSourceShard();
     await stubEmbedding();
     const { CONFIG } = await import("../../src/config.js");
@@ -116,7 +122,7 @@ describe("turso re-embed migration safety", () => {
     expect(String(fingerprint?.value)).toBe(computeEmbeddingConfigFingerprint());
   });
 
-  it("preserves session_id and soft-deleted trash across re-embed", async () => {
+  reembedTest("preserves session_id and soft-deleted trash across re-embed", async () => {
     const shard = await createSourceShard();
     const { tursoConnectionManager } =
       await import("../../src/storage/turso/connection-manager.js");
@@ -152,7 +158,7 @@ describe("turso re-embed migration safety", () => {
     expect(trash?.deleted_at).not.toBeNull();
   });
 
-  it("leaves the source shard untouched when any embedding fails", async () => {
+  reembedTest("leaves the source shard untouched when any embedding fails", async () => {
     const shard = await createSourceShard();
     await stubEmbedding("content 1");
     const { CONFIG } = await import("../../src/config.js");
@@ -179,7 +185,7 @@ describe("turso re-embed migration safety", () => {
   });
 
   for (const loseLock of [false, true]) {
-    it(`heartbeats re-embed progress (ownership lost: ${loseLock})`, async () => {
+    reembedTest(`heartbeats re-embed progress (ownership lost: ${loseLock})`, async () => {
       const shard = await createSourceShard();
       await stubEmbedding();
       const { CONFIG } = await import("../../src/config.js");
@@ -219,7 +225,7 @@ describe("turso re-embed migration safety", () => {
     });
   }
 
-  it("preserves a successor re-embed journal after ownership loss", async () => {
+  reembedTest("preserves a successor re-embed journal after ownership loss", async () => {
     const shard = await createSourceShard();
     await stubEmbedding();
     const { CONFIG } = await import("../../src/config.js");
