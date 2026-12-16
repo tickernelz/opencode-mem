@@ -53,7 +53,9 @@ Example: `fix(ai): harden provider discovery`
 ## Pull requests
 
 - Base: `main` · **PR title** = landing commit on `main` (Conventional Commit subject; repo squash-merges)
-- Open as **draft** by default (`gh pr create --draft`); mark ready when checks + review look good
+- **Ready for review is the default.** Once implementation, self-review, and required local checks are complete, open the PR with `gh pr create` (no `--draft`). Do not wait for maintainer review or pending remote CI to request review.
+- Use `--draft` only for unfinished work or when the user explicitly requests it. When finishing work on an existing draft, run `gh pr ready <number>` unless the user asked to keep it in draft.
+- **Before reporting a PR task complete**, run `gh pr view <number> --json url,isDraft` and verify `isDraft` is `false`. If the PR remains a draft, report why and what is needed to make it ready. Report pending or failed CI separately.
 - Body **must** follow [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md) (Summary, Test plan, Checklist) — fill every section; no Conventional Commit syntax in the body
 - Before opening / marking ready: `bun run check` + relevant `bun test` (full `bun test` when the change is broad)
 - Update README/docs when behavior or process changes
