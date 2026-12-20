@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { useI18n } from "$lib/i18n/context.svelte";
+  const i18n = useI18n();
   import { Dialog as DialogPrimitive } from "bits-ui";
   import XIcon from "@lucide/svelte/icons/x";
   import { cn } from "$lib/utils";
@@ -45,11 +47,11 @@
             <Button
               {...props}
               variant="ghost"
-              class="bg-secondary absolute top-4 right-4 z-10"
+              class="bg-secondary absolute top-4 inset-e-4 z-10"
               size="icon-sm"
             >
               <XIcon />
-              <span class="sr-only">Close</span>
+              <span class="sr-only">{i18n.t("btn-close")}</span>
             </Button>
           {/snippet}
         </DialogPrimitive.Close>

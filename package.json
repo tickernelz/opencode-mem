@@ -30,7 +30,8 @@
     "dev": "tsc --watch",
     "test": "bun test",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint . --max-warnings=0",
+    "lint": "eslint . --max-warnings=0 && bun run lint:tailwind",
+    "lint:tailwind": "bun web/scripts/check-tailwind.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "check": "bun run format:check && bun run lint && bun run typecheck",
@@ -87,6 +88,7 @@
     "prettier": "^3.10.1",
     "prettier-plugin-astro": "^1.1.2",
     "prettier-plugin-svelte": "^4.2.0",
+    "svelte-eslint-parser": "^1.13.0",
     "typescript": "6.0.3",
     "typescript-eslint": "^8.74.0"
   },

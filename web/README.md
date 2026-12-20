@@ -17,7 +17,8 @@ via a Vite middleware (see [`vite-plugins/opencode-mem-sim.ts`](./vite-plugins/o
 Normal `bun run dev` still proxies to `:4747`.
 
 Covered: health, tags, stats, memories (paginated + tag filter + get-by-id),
-search, user profile, changelog, migration detect (no-op), AI cleanup preview,
+search, single-memory soft delete and restore via Trash (in-memory until the
+simulator restarts), user profile, changelog, migration detect (no-op), AI cleanup preview,
 skills (CRUD in-memory from [`sim/skills.json`](./sim/skills.json)), and the
 **Markdown vault** sidebar (`GET /api/markdown/status`, `POST /api/markdown/reindex`
 from [`sim/markdown-status.json`](./sim/markdown-status.json) — enabled so the

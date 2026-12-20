@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { useI18n } from "$lib/i18n/context.svelte";
+  const i18n = useI18n();
   import CircleAlert from "@lucide/svelte/icons/circle-alert";
   import CircleCheck from "@lucide/svelte/icons/circle-check";
   import Info from "@lucide/svelte/icons/info";
@@ -68,8 +70,8 @@
     </p>
     <button
       type="button"
-      aria-label="Close"
-      title="Close"
+      aria-label={i18n.t("btn-close")}
+      title={i18n.t("btn-close")}
       tabindex={dimmed ? -1 : 0}
       onclick={(event) => {
         event.stopPropagation();

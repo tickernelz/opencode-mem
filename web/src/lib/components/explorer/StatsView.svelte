@@ -59,7 +59,7 @@
   }
 
   function date(value: string | null | undefined) {
-    return value ? formatDate(value) : "—";
+    return value ? formatDate(value, i18n.language) : "—";
   }
 </script>
 
@@ -77,7 +77,7 @@
   {#if error !== null}
     <Alert variant="destructive">
       <TriangleAlert aria-hidden="true" />
-      <AlertDescription class="break-words">
+      <AlertDescription class="wrap-break-word">
         <p>{i18n.t("stats-load-failed")}</p>
         {#if error}<p>{error}</p>{/if}
         {#if data}<p>{i18n.t("stats-stale")}</p>{/if}
@@ -113,7 +113,7 @@
         <h2 class="text-sm text-muted-foreground">{i18n.t("tab-profile")}</h2>
         {#if data.profile?.error || !data.profile}
           <p class="text-sm text-warning">{i18n.t("stats-unavailable")}</p>
-          {#if data.profile?.error}<p class="break-words text-xs text-warning">
+          {#if data.profile?.error}<p class="wrap-break-word text-xs text-warning">
               {data.profile.error}
             </p>{/if}
         {:else if data.profile.exists}
@@ -159,7 +159,7 @@
       {#if data.dailyError}
         <Alert variant="destructive">
           <TriangleAlert aria-hidden="true" />
-          <AlertDescription class="break-words">{data.dailyError}</AlertDescription>
+          <AlertDescription class="wrap-break-word">{data.dailyError}</AlertDescription>
         </Alert>
       {:else if !data.daily}
         <EmptyState>{i18n.t("stats-unavailable")}</EmptyState>
@@ -206,7 +206,7 @@
                           {buckets.reduce((sum, [, count]) => sum + count, 0)}
                         </summary>
                         <ul class="mt-2 space-y-1 text-xs">
-                          {#each buckets as [bucket, count]}<li class="break-words">
+                          {#each buckets as [bucket, count]}<li class="wrap-break-word">
                               <bdi>{bucket}</bdi> ×{count}
                             </li>{/each}
                         </ul>
@@ -258,7 +258,7 @@
                       {shard.scopeHash.slice(0, 8) || "—"}
                     </bdi>
                   </td>
-                  <td class="min-w-40 max-w-64 break-words">
+                  <td class="min-w-40 max-w-64 wrap-break-word">
                     <bdi class="text-xs">{shard.fileName}</bdi>
                     <p
                       class={cn(

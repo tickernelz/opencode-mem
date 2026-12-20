@@ -158,6 +158,7 @@ export function opencodeMemSimPlugin(simRoot: string): Plugin {
       let memories: MemoryItem[] = readJson<MemoriesFile>(
         path.join(simRoot, "memories.json")
       ).items.map((item) => ({ ...item }));
+      const trash = new Map<string, MemoryItem & { deletedAt: number }>();
       let skills: SkillItem[] = readJson<SkillsFile>(path.join(simRoot, "skills.json")).items.map(
         (item) => ({ ...item })
       );
@@ -310,6 +311,24 @@ export function opencodeMemSimPlugin(simRoot: string): Plugin {
             return;
           }
 
+          if (pathname === "/api/v2/memories/trash" && method === "GET") {
+            sendJson(res, 200, { success: true, data: [...trash.values()].reverse() });
+            return;
+          }
+          const restoreMatch = pathname.match(/^\/api\/v2\/memories\/([^/]+)\/restore$/);
+          if (restoreMatch && method === "POST") {
+            const id = decodeURIComponent(restoreMatch[1]);
+            const item = trash.get(id);
+            if (!item) {
+              sendJson(res, 404, { success: false, error: "Memory not found in trash" });
+              return;
+            }
+            trash.delete(id);
+            memories.push({ ...item, deletedAt: undefined });
+            sendJson(res, 200, { success: true, data: { restored: true } });
+            return;
+          }
+
           const memoryIdMatch = pathname.match(/^\/api\/v2\/memories\/([^/]+)$/);
           if (memoryIdMatch && method === "GET") {
             const id = decodeURIComponent(memoryIdMatch[1]);
@@ -379,6 +398,8 @@ export function opencodeMemSimPlugin(simRoot: string): Plugin {
 
           if (memoryIdMatch && method === "DELETE") {
             const id = decodeURIComponent(memoryIdMatch[1]);
+            const item = findMemory(id);
+            if (item?.type === "memory") trash.set(id, { ...item, deletedAt: Date.now() });
             const before = memories.length;
             memories = memories.filter(
               (item) => item.id !== id && item.linkedMemoryId !== id && item.linkedPromptId !== id
@@ -387,8 +408,7 @@ export function opencodeMemSimPlugin(simRoot: string): Plugin {
               sendJson(res, 404, { success: false, error: "Memory not found" });
               return;
             }
-            markdownStatus.files = markdownStatus.files.filter((file) => file.id !== id);
-            syncMarkdownFileCount();
+            // Soft deletes retain the underlying Markdown file until purge.
             sendJson(res, 200, stubOk("Deleted"));
             return;
           }

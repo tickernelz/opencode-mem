@@ -27,6 +27,18 @@ for (const required of ["index.html", "404.html", "sitemap-index.xml", "og.png"]
   if (!(await exists(join(dist, required)))) failures.push(`missing dist/${required}`);
 }
 
+const routes = new Set(
+  (await readdir(dist, { recursive: true }))
+    .filter((file) => file.endsWith("index.html"))
+    .map((file) => `/${file.replaceAll("\\", "/").slice(0, -"index.html".length)}`)
+);
+for (const route of routes) {
+  const html = await readFile(join(dist, route, "index.html"), "utf8");
+  for (const [, href] of html.matchAll(/<a\b[^>]*\bhref="(\/(?:[a-z]{2}\/)?docs\/[^"#?]*)/g)) {
+    if (!routes.has(href)) failures.push(`${route}: missing docs target ${href}`);
+  }
+}
+
 const landing = await readFile(join(dist, "index.html"), "utf8");
 const staticImport = /\b(?:import|export)\s*(?:[\w$*{}\s,]*?from\s*)?["']([^"']+\.js)["']/g;
 const scripts = [...landing.matchAll(/<script[^>]*src="([^"]+)"/g)].map((m) => m[1]);

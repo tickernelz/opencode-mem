@@ -11,6 +11,21 @@ describe("handleListTags scope coverage", () => {
     await cleanupTursoTestDirectory(baseDir);
   });
 
+  it("offers the host project for the first manual memory in an empty store", async () => {
+    baseDir = mkdtempSync(join(tmpdir(), "turso-first-tag-"));
+    const { CONFIG } = await import("../../src/config.js");
+    CONFIG.storagePath = baseDir;
+    const { closeTursoAndInvalidateCaches } = await import("../../src/storage/turso/lifecycle.js");
+    await closeTursoAndInvalidateCaches();
+    const { handleListTags } = await import("../../src/server/api-handlers.js");
+    const { getProjectTagInfo } = await import("../../src/memory/tags.js");
+    expect((await handleListTags()).data?.project).toEqual([]);
+    const current = getProjectTagInfo(baseDir);
+    expect((await handleListTags(baseDir)).data?.project).toEqual([
+      expect.objectContaining({ tag: current.tag, displayName: current.projectName }),
+    ]);
+  });
+
   it("returns user-scope tags alongside project tags", async () => {
     baseDir = mkdtempSync(join(tmpdir(), "turso-list-tags-"));
 

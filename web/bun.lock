@@ -15,6 +15,7 @@
         "@lucide/svelte": "^1.90.0",
         "@resvg/resvg-js": "^2.6.2",
         "@sveltejs/vite-plugin-svelte": "^7.3.3",
+        "@tailwindcss/oxide": "4.3.5",
         "@tailwindcss/vite": "^4.3.5",
         "@types/node": "^26.6.12",
         "bits-ui": "^2.24.0",

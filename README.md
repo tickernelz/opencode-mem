@@ -801,12 +801,13 @@ Build and test locally:
 
 ```bash
 bun install
+bun install --cwd web
 bun run build
 bun test
 bun run check
 ```
 
-`bun run check` runs `format:check`, `lint` and `typecheck`; `bun run format` rewrites formatting.
+`bun run check` runs `format:check`, `lint` and `typecheck`; `bun run format` rewrites formatting. Lint includes `bun run lint:tailwind`, which checks the Explorer and website for non-canonical Tailwind classes without opening files in an editor.
 
 The [docs](https://opencode-mem.zhafron.my.id/docs/) are generated from this README and the translations under `.github/i18n/`; the [landing page](https://opencode-mem.zhafron.my.id) lives in `github-site/src/`. Every README heading must be mapped to a docs page in `github-site/docs-map.json`, otherwise the site build fails. Build the site locally with `cd github-site && bun install && bun run build`.
 

@@ -34,13 +34,14 @@
     onSearch?.();
     const form = event.currentTarget.closest("form");
     if (form) form.requestSubmit();
+    else if (!onSearch) event.currentTarget.parentElement?.querySelector("input")?.focus();
   }
 </script>
 
 <div class={cn("relative min-w-0 w-full", className)}>
   <input
     {id}
-    class={cn(FIELD_INPUT, "placeholder:text-muted-foreground", showClear ? "pr-18" : "pr-11")}
+    class={cn(FIELD_INPUT, "placeholder:text-muted-foreground", showClear ? "pe-20" : "pe-11")}
     bind:value
     {placeholder}
     aria-label={placeholder}
@@ -50,7 +51,7 @@
     <button
       type="button"
       class={cn(
-        "absolute top-1/2 right-10 inline-flex -translate-y-1/2 items-center justify-center text-muted-foreground transition-[color,transform] active:scale-90 motion-reduce:transition-none motion-reduce:active:scale-100 focus-ring",
+        "absolute top-1/2 inset-e-10 inline-flex -translate-y-1/2 items-center justify-center text-muted-foreground transition-[color,transform] active:scale-90 motion-reduce:transition-none motion-reduce:active:scale-100 focus-ring",
         ICON_BTN_DENSE,
         HOVER_SURFACE
       )}
@@ -63,7 +64,7 @@
   <button
     type="button"
     class={cn(
-      "absolute top-1/2 right-1 inline-flex -translate-y-1/2 items-center justify-center text-muted-foreground transition-[color,transform] active:scale-90 motion-reduce:transition-none motion-reduce:active:scale-100 focus-ring",
+      "absolute top-1/2 inset-e-1 inline-flex -translate-y-1/2 items-center justify-center text-muted-foreground transition-[color,transform] active:scale-90 motion-reduce:transition-none motion-reduce:active:scale-100 focus-ring",
       ICON_BTN_DENSE,
       HOVER_SURFACE
     )}

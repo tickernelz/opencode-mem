@@ -5,6 +5,10 @@
       "preferences": [
         { "category": "ui", "description": "Likes green accents", "confidence": 0.5 },
         { "category": "ui", "description": "Prefers blue accents", "confidence": 0.7 }
+      ],
+      "patterns": [
+        { "description": "Use only green accents" },
+        { "description": "Keep shared UI tokens" }
       ]
     },
     "new": {
@@ -13,9 +17,9 @@
       ]
     },
     "changes": {
-      "merged": [{ "ids": ["pref_a", "pref_b"], "result": "Prefers muted blue accents" }],
-      "removed": [{ "id": "pref_old", "reason": "Superseded by blue preference" }],
-      "kept": ["pref_code_style"]
+      "merged": [{ "ids": ["pref_0", "pref_1"], "result": "Prefers muted blue accents" }],
+      "removed": [{ "id": "pat_0", "reason": "Superseded by blue preference" }],
+      "kept": ["pat_1"]
     }
   }
 }

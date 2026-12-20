@@ -196,6 +196,22 @@ html.theme-switching *::after {
   margin: 0.45em 0;
   padding-inline-start: 1.35rem;
 }
+.markdown-content ul {
+  list-style: disc;
+}
+.markdown-content ol {
+  list-style: decimal;
+}
+.markdown-content table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}
+.markdown-content th,
+.markdown-content td {
+  border: 1px solid var(--border);
+  padding: 0.25em 0.5em;
+}
 .markdown-content li {
   margin: 0.2em 0;
 }

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { similarityLabel } from "../../web/src/lib/memory-display.ts";
 import { getDisplayedMemoryCount } from "../../web/src/lib/memory-count.ts";
 
 describe("getDisplayedMemoryCount", () => {
@@ -23,4 +24,10 @@ describe("getDisplayedMemoryCount", () => {
   test("keeps the store total when no search and no tag filter", () => {
     expect(getDisplayedMemoryCount(false, 3, 120, false)).toBe(120);
   });
+});
+
+test("formats fractional search scores consistently, including zero and missing scores", () => {
+  expect(similarityLabel({ similarity: 0.827 })).toBe("83%");
+  expect(similarityLabel({ similarity: 0 })).toBe("0%");
+  expect(similarityLabel({})).toBeNull();
 });

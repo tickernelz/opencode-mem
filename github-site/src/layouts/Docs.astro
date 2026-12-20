@@ -15,7 +15,7 @@ interface Props {
 
 const { lang, slug, title, description, pageLang = "en" } = Astro.props;
 const canonical = new URL(Astro.url.pathname, Astro.site);
-const groups = sidebarGroups(lang);
+const { groups, locales } = await sidebarGroups(lang, slug);
 const htmlLang = lang || pageLang;
 ---
 
@@ -23,10 +23,7 @@ const htmlLang = lang || pageLang;
 <html lang={htmlLang} data-theme="dark" dir={lang === "ar" ? "rtl" : "ltr"}>
   <head>
     <meta charset="utf-8" />
-    <meta
-      name="viewport"
-      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"
-    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title} · opencode-mem docs</title>
     {description && <meta name="description" content={description} />}
     <link rel="canonical" href={canonical} />
@@ -66,12 +63,8 @@ const htmlLang = lang || pageLang;
     </style>
   </head>
   <body>
-    <DocsShell client:load lang={lang} currentSlug={slug} title={title} groups={groups}>
+    <DocsShell client:load {locales} lang={lang} currentSlug={slug} title={title} groups={groups}>
       <slot />
     </DocsShell>
-    <script>
-      import { installNoZoom } from "../scripts/no-zoom";
-      installNoZoom();
-    </script>
   </body>
 </html>

@@ -548,7 +548,7 @@ export class WebServer {
       }
 
       if (path === "/api/v2/tags" && method === "GET") {
-        const result = await handleListTags();
+        const result = await handleListTags(this.config.projectDirectory);
         return this.jsonResponse(result);
       }
 

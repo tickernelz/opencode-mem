@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Broom from "@lucide/svelte/icons/broom";
+  import MoonStar from "@lucide/svelte/icons/moon-star";
   import Loader from "@lucide/svelte/icons/loader";
   import Menu from "@lucide/svelte/icons/menu";
   import PanelLeftClose from "@lucide/svelte/icons/panel-left-close";
@@ -24,6 +26,7 @@
   import AlertDescription from "$lib/components/ui/alert-description.svelte";
   import Button from "$lib/components/ui/button.svelte";
   import Checkbox from "$lib/components/ui/checkbox.svelte";
+  import { MediaQuery } from "svelte/reactivity";
   import SearchInput from "$lib/components/ui/search-input.svelte";
   import ToastStack from "$lib/components/ui/toast-stack.svelte";
   import ConfirmDialog from "$lib/components/ui/confirm-dialog.svelte";
@@ -69,9 +72,20 @@
   const markdownVault = createMarkdownVaultStore();
   const stats = createStatsStore();
 
+  const desktop = new MediaQuery("(min-width: 48rem)");
+  let menuButton: HTMLDivElement;
   let sidebarOpen = $state(false);
   let sidebarCollapsed = $state(readCollapsed());
   let langLabel = $state(getLanguage().toUpperCase());
+  $effect(() => {
+    if (desktop.current) sidebarOpen = false;
+  });
+
+  function toggleDrawer(open: boolean) {
+    sidebarOpen = open;
+    if (!open) queueMicrotask(() => menuButton.querySelector<HTMLButtonElement>("button")?.focus());
+  }
+
   let headerScrolled = $state(false);
 
   const pageTitle = $derived(
@@ -144,11 +158,6 @@
 
   function onLangToggle() {
     langLabel = cycleLanguage().toUpperCase();
-    void explorer.loadMemories();
-    void explorer.loadStats();
-    if (router.view === "profile") void profile.loadUserProfile();
-    if (router.view === "skills") void skills.loadSkills();
-    if (router.view === "markdown") void markdownVault.loadStatus();
   }
 
   async function openMarkdownFile(file: { id: string }) {
@@ -199,7 +208,7 @@
   <AppSidebar
     open={sidebarOpen}
     collapsed={sidebarCollapsed}
-    onOpenChange={(open) => (sidebarOpen = open)}
+    onOpenChange={toggleDrawer}
     currentView={router.view}
     brand={i18n.t("brand")}
     projectLabel={i18n.t("tab-project")}
@@ -224,7 +233,7 @@
     aria-hidden="true"
   ></div>
 
-  <div class="flex min-w-0 flex-1 flex-col">
+  <div class="flex min-w-0 flex-1 flex-col" inert={sidebarOpen && !desktop.current}>
     <header
       class={cn(
         "fixed top-0 inset-e-0 z-30 flex h-14 items-center border-b transition-[background-color,border-color,backdrop-filter,inset-inline-start] duration-200",
@@ -235,12 +244,14 @@
           : "border-border bg-background/95 backdrop-blur-md"
       )}
     >
-      <div class={`flex w-full items-center ${GAP_LOOSE} ${HEADER_GUTTER}`}>
+      <div bind:this={menuButton} class={`flex w-full items-center ${GAP_LOOSE} ${HEADER_GUTTER}`}>
         <Button
           variant="ghost"
           size="icon"
           class="md:hidden shrink-0"
-          onclick={() => (sidebarOpen = true)}
+          onclick={() => toggleDrawer(true)}
+          aria-expanded={sidebarOpen}
+          aria-controls="app-sidebar"
           aria-label={i18n.t("nav-menu")}
         >
           <Menu class={ICON} aria-hidden="true" />
@@ -313,8 +324,10 @@
       {/if}
 
       {#if router.view === "project"}
-        <div class={PAGE_TOOLBAR}>
-          <div class={cn("flex w-full min-w-0 items-center", GAP)}>
+        <div class={cn(PAGE_TOOLBAR, "@container/memories")}>
+          <div
+            class="grid grid-cols-[4rem_minmax(0,1fr)] items-center gap-2 @min-[26rem]/memories:grid-cols-[9rem_minmax(0,1fr)] @min-[38rem]/memories:grid-cols-[9rem_minmax(0,1fr)_auto]"
+          >
             <TagFilter
               tags={explorer.tags}
               value={explorer.selectedTags}
@@ -328,39 +341,37 @@
               onChange={explorer.onTagFilterChange}
             />
 
-            <div class="flex min-w-0 flex-1 justify-center px-1">
+            <div class="min-w-0">
               <SearchInput
                 id="search-input"
-                class="w-full max-w-xl"
+                class="w-full"
                 placeholder={i18n.t("placeholder-search")}
                 bind:value={explorer.searchInput}
-                showClear={explorer.isSearching}
+                showClear={explorer.isSearching || !!explorer.searchInput}
                 onClear={explorer.clearSearch}
                 onSearch={explorer.performSearch}
                 onkeydown={(e) => e.key === "Enter" && explorer.performSearch()}
               />
             </div>
 
-            <div class={cn("flex shrink-0 items-center", GAP)}>
-              <Button type="button" variant="outline" onclick={explorer.runCleanup}>
-                <Trash2 class={ICON_SM} aria-hidden="true" />
-                {i18n.t("btn-cleanup")}
-              </Button>
-              <Button type="button" variant="outline" onclick={explorer.runDeduplication}>
-                <RefreshCw class={ICON_SM} aria-hidden="true" />
-                {i18n.t("btn-deduplicate")}
-              </Button>
-              <Button type="button" variant="outline" onclick={explorer.openTrash}>
-                {i18n.t("btn-trash")}
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={explorer.dreamingBusy}
-                onclick={explorer.runDreaming}
-              >
-                {i18n.t("btn-dreaming")}
-              </Button>
+            <div
+              class="col-span-full grid grid-cols-[repeat(5,2.5rem)] justify-between gap-2 @min-[38rem]/memories:col-span-1 @min-[64rem]/memories:grid-cols-[8rem_12rem_8rem_7.5rem_2.5rem]"
+            >
+              {#each [{ key: "btn-cleanup", icon: Broom, run: explorer.runCleanup }, { key: "btn-deduplicate", icon: RefreshCw, run: explorer.runDeduplication }, { key: "btn-trash", icon: Trash2, run: explorer.openTrash }, { key: "btn-dreaming", icon: MoonStar, run: explorer.runDreaming, busy: explorer.dreamingBusy }] as action (action.key)}
+                {@const label = i18n.t(action.key)}
+                <Button
+                  type="button"
+                  variant="outline"
+                  class="px-0"
+                  aria-label={label}
+                  title={label}
+                  disabled={action.busy}
+                  onclick={action.run}
+                >
+                  <action.icon class={ICON_SM} aria-hidden="true" />
+                  <span class="hidden @min-[64rem]/memories:inline">{label}</span>
+                </Button>
+              {/each}
               <Button
                 variant="default"
                 size="icon"
@@ -519,6 +530,7 @@
           profile={profile.userProfile}
           loading={profile.loadingProfile}
           onRefresh={profile.refreshProfile}
+          onSaved={profile.loadUserProfile}
           onCleanup={() => (profile.aiCleanupOpen = true)}
         />
       {/if}
@@ -564,5 +576,6 @@
   bind:open={explorer.trashOpen}
   items={explorer.trashItems}
   loading={explorer.trashLoading}
+  error={explorer.trashError}
   onRestore={explorer.restoreTrashItem}
 />

@@ -54,13 +54,13 @@
   const i18n = useI18n();
 
   const pairPinned = $derived(memory?.isPinned || false);
-  const pairDates = $derived(memory ? dateInfo(memory) : null);
-  const pairSim = $derived(memory ? similarityLabel(memory, true) : null);
+  const pairDates = $derived(memory ? dateInfo(memory, i18n.language) : null);
+  const pairSim = $derived(memory ? similarityLabel(memory) : null);
   const promptIsLinked = $derived(!!item?.linkedMemoryId);
   const memoryPinned = $derived(item?.isPinned || false);
   const memoryIsLinked = $derived(!!item?.linkedPromptId);
-  const memoryDates = $derived(item ? dateInfo(item) : null);
-  const memorySim = $derived(item ? similarityLabel(item, false) : null);
+  const memoryDates = $derived(item ? dateInfo(item, i18n.language) : null);
+  const memorySim = $derived(item ? similarityLabel(item) : null);
 </script>
 
 {#snippet tagsRow(tags: string[] | undefined, memoryId?: string)}
@@ -87,7 +87,7 @@
     {#if dates.updatedDate}
       <span>{i18n.t("date-updated")} {dates.updatedDate}</span>
     {/if}
-    <span>ID: {id}</span>
+    <span class="wrap-anywhere">ID: {id}</span>
   </div>
 {/snippet}
 
@@ -124,10 +124,10 @@
       checked={opts.selected}
       onCheckedChange={(v) => onSelect?.(id, v === true)}
       class="shrink-0"
-      aria-label={`Select ${title}`}
+      aria-label={i18n.t("select-item", { name: title })}
     />
     <h3 class={cn(CARD_TITLE, "min-w-0 flex-1")}>
-      <span class="truncate">{title}</span>
+      <span class="truncate" {title}>{title}</span>
       {#if projectLabel}
         <span class="font-normal text-muted-foreground">·</span>
         <span class="truncate font-normal text-muted-foreground" title={projectLabel}>
@@ -180,7 +180,7 @@
         <MessageCircle class={cn(ICON_SM, "shrink-0")} />
         <span class="font-medium text-foreground/80">{i18n.t("badge-prompt")}</span>
         <span>·</span>
-        <span>{formatDate(prompt.createdAt)}</span>
+        <span>{formatDate(prompt.createdAt, i18n.language)}</span>
       </div>
       <p class="text-sm whitespace-pre-wrap wrap-break-word text-muted-foreground">
         {prompt.content}
@@ -201,7 +201,7 @@
     })}
     <div class={cn("flex flex-wrap items-center text-xs text-muted-foreground", GAP_TIGHT)}>
       <MessageCircle class={ICON_SM} />
-      <span>{formatDate(item.createdAt)}</span>
+      <span>{formatDate(item.createdAt, i18n.language)}</span>
     </div>
     <p class="text-sm whitespace-pre-wrap wrap-break-word">{item.content}</p>
     {#if promptIsLinked}

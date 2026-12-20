@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { useI18n } from "$lib/i18n/context.svelte";
   import Plus from "@lucide/svelte/icons/plus";
   import X from "@lucide/svelte/icons/x";
   import Badge from "$lib/components/ui/badge.svelte";
@@ -26,6 +27,7 @@
     onChange,
   }: Props = $props();
 
+  const i18n = useI18n();
   let drafting = $state(false);
   let draft = $state("");
   let inputEl: HTMLInputElement | undefined = $state();
@@ -101,13 +103,13 @@
 
 <div class={cn("relative flex flex-wrap items-center", GAP_TIGHT, className)} bind:this={root}>
   {#each tags as tag (tag)}
-    <Badge variant="outline" class="gap-1 font-normal">
-      {tag}
+    <Badge variant="outline" class="gap-1 font-normal max-w-full">
+      <span class="truncate" title={tag}>{tag}</span>
       {#if !disabled}
         <button
           type="button"
           class="relative inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-ring before:absolute before:-inset-1.5 before:content-['']"
-          aria-label={`Remove ${tag}`}
+          aria-label={`${i18n.t("label-ai-cleanup-remove-check")} ${tag}`}
           onclick={() => removeTag(tag)}
         >
           <X class={ICON_XS} aria-hidden="true" />
@@ -119,6 +121,7 @@
   {#if drafting}
     <div class="relative">
       <input
+        name="new-tag"
         bind:this={inputEl}
         bind:value={draft}
         class="h-5 w-28 min-w-0 rounded-lg border border-border bg-card px-2 text-xs text-foreground-bright outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/40"

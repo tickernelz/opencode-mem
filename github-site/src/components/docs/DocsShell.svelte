@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import { MediaQuery } from "svelte/reactivity";
   import GithubSlugger from "github-slugger";
   import Moon from "@lucide/svelte/icons/moon";
   import Sun from "@lucide/svelte/icons/sun";
@@ -17,18 +18,24 @@
   type Props = {
     lang: string;
     currentSlug: string;
+    locales: string[];
     title: string;
     groups: NavGroup[];
     children?: Snippet;
   };
 
-  let { lang, currentSlug, title, groups, children }: Props = $props();
+  let { lang, locales, currentSlug, title, groups, children }: Props = $props();
 
   let navOpen = $state(false);
+  let menu: HTMLButtonElement;
+  const desktop = new MediaQuery("(min-width: 48rem)");
+  $effect(() => {
+    if (desktop.current) navOpen = false;
+  });
 
   const localeOrder = $derived([
     { code: "en" as DocsLocale, href: docsHref("", currentSlug), label: "English" },
-    ...LOCALES.map((code) => ({
+    ...LOCALES.filter((code) => locales.includes(code)).map((code) => ({
       code: code as DocsLocale,
       href: docsHref(code, currentSlug),
       label: (
@@ -76,12 +83,18 @@
 
   function closeNav() {
     navOpen = false;
+    menu.focus();
   }
 </script>
 
+<svelte:window
+  onkeydown={(event) => {
+    if (navOpen && event.key === "Escape" && !document.querySelector("dialog:modal")) closeNav();
+  }}
+/>
+
 <div class="docs min-h-screen text-[0.9375rem] leading-relaxed">
-  <!-- Fixed corner controls (no top bar) -->
-  <div class="docs__corner">
+  <div class="docs__corner md:ms-sidebar" inert={navOpen}>
     <a
       class="theme-toggle"
       href="https://github.com/tickernelz/opencode-mem"
@@ -112,6 +125,7 @@
   </div>
 
   <button
+    bind:this={menu}
     class="docs__menu theme-toggle"
     type="button"
     aria-label={navOpen ? "Close navigation" : "Open navigation"}
@@ -128,7 +142,8 @@
 
   {#if navOpen}
     <button
-      class="fixed inset-0 z-[35] cursor-pointer border-0 bg-black/45 md:hidden"
+      tabindex="-1"
+      class="fixed inset-0 z-35 cursor-pointer border-0 bg-black/45 md:hidden"
       type="button"
       aria-label="Close navigation"
       onclick={closeNav}
@@ -138,16 +153,16 @@
   <aside
     id="docs-sidebar"
     class={[
-      "docs__sidebar fixed inset-y-0 left-0 z-[36] flex w-[min(18rem,88vw)] flex-col border-r md:z-30 md:w-sidebar",
+      "docs__sidebar fixed inset-y-0 inset-s-0 z-36 flex w-[min(18rem,88vw)] flex-col border-e md:z-30 md:w-sidebar",
       "max-md:transition-transform max-md:duration-200",
       navOpen
         ? "max-md:translate-x-0 max-md:shadow-[12px_0_40px_color-mix(in_srgb,black_35%,transparent)]"
-        : "max-md:-translate-x-full",
+        : "max-md:invisible max-md:-translate-x-full rtl:max-md:translate-x-full",
     ].join(" ")}
   >
-    <div class="flex flex-col gap-3 px-3 pt-4 pb-2">
+    <div class="flex flex-col gap-3 px-3 pt-4 pb-2 max-md:pt-16">
       <BrandMark />
-      <DocsSearch {lang} variant="sidebar" />
+      <DocsSearch {lang} />
     </div>
 
     <nav class="min-h-0 flex-1 overflow-auto overscroll-contain px-3 pt-1 pb-6" aria-label="Docs">
@@ -190,7 +205,8 @@
   </aside>
 
   <main
-    class="docs__main min-h-screen min-w-0 px-6 pt-8 pb-14 pe-[max(var(--docs-edge),4.5rem)] md:ms-sidebar md:px-8 max-md:px-[var(--docs-edge)] max-md:pt-16"
+    inert={navOpen}
+    class="docs__main min-w-0 px-(--docs-edge) pb-14 md:ms-sidebar md:px-8"
     id="docs-content"
   >
     <article class="docs__article mx-auto max-w-3xl">
@@ -214,7 +230,7 @@
             <span class="font-semibold leading-snug text-foreground-bright">{prev.title}</span>
           </a>
         {:else}
-          <span></span>
+          <span class="max-sm:hidden"></span>
         {/if}
         {#if next}
           <a

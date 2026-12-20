@@ -1,8 +1,6 @@
 /* Same stacks as web/src/app.css (`--font-sans` / `--font-mono`). */
 
 html {
-  touch-action: pan-x pan-y;
-  -ms-touch-action: pan-x pan-y;
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
 }

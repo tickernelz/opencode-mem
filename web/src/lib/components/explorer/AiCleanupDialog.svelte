@@ -63,9 +63,11 @@
   let keptOpen = $state(false);
   let applying = $state(false);
   let wasOpen = false;
+  let generation = 0;
 
   const cats = $derived.by(() => {
-    const map: Record<string, { pref: CleanupItem[]; pat: CleanupItem[]; wf: CleanupItem[] }> = {};
+    const map: Record<string, { pref: CleanupItem[]; pat: CleanupItem[]; wf: CleanupItem[] }> =
+      Object.create(null);
     for (const it of allItems) {
       const cat = it.category || "(none)";
       if (!map[cat]) map[cat] = { pref: [], pat: [], wf: [] };
@@ -108,6 +110,7 @@
     if (isOpen && !wasOpen) {
       untrack(() => initSelect());
     } else if (!isOpen && wasOpen) {
+      generation++;
       phase = "select";
       pendingCleanup = null;
       applying = false;
@@ -140,7 +143,7 @@
     const next = new Set<string>();
     for (const cat of Object.keys(cats)) {
       const items = [...cats[cat].pref, ...cats[cat].pat, ...cats[cat].wf];
-      if (items.length >= 3) {
+      if (items.length >= 2) {
         for (const it of items) next.add(it._id);
       }
     }
@@ -149,10 +152,8 @@
 
   async function analyze() {
     const ids = [...selectedIds];
-    if (ids.length === 0) {
-      toast.warning("No items selected");
-      return;
-    }
+    if (ids.length === 0) return;
+    const request = generation;
     phase = "loading";
     const result = await fetchAPI<PendingCleanup>("/api/v2/user-profile/ai-cleanup", {
       method: "POST",
@@ -160,6 +161,7 @@
       // Covers max userProfileCleanupTimeoutMs (600s) + HTTP idle grace (30s).
       timeout: 630000,
     });
+    if (request !== generation || !open) return;
     if (
       !(await toastApiResult(result, { failKey: "toast-ai-cleanup-failed", translate: i18n.t })) ||
       !result.data
@@ -193,6 +195,7 @@
 
   async function apply() {
     if (!pendingCleanup || diffSelectedCount === 0) return;
+    const request = generation;
     applying = true;
     const acceptedMergedIds = [...acceptedMerged]
       .map((mi) => pendingCleanup?.changes.merged?.[mi]?.ids)
@@ -209,6 +212,10 @@
         acceptedRemoved: acceptedRemovedIds,
       }),
     });
+    if (request !== generation) {
+      if (result.success) onApplied?.();
+      return;
+    }
     applying = false;
 
     await toastApiResult(result, {
@@ -259,7 +266,7 @@
           <div class={STACK_DENSE_MD}>
             <div class="flex items-center {GAP}">
               <span class="text-xs rounded-full bg-muted px-2 py-0.5">{cat}</span>
-              <span class="text-xs text-muted-foreground">{items.length} items</span>
+              <span class="text-xs text-muted-foreground">({items.length})</span>
             </div>
             {#each items as it (it._id)}
               {@const checked = selectedIds.has(it._id)}
@@ -283,11 +290,13 @@
           </div>
         {/each}
       </div>
-      <div class="flex items-center justify-between {GAP} pt-1">
+      <div class="flex flex-wrap items-center justify-between {GAP} pt-1">
         <span class="text-xs text-muted-foreground">
           {i18n.t("label-ai-cleanup-selected", { count: selectedCount })}
         </span>
-        <Button onclick={analyze}>{i18n.t("label-ai-cleanup-analyze")}</Button>
+        <Button disabled={selectedCount === 0} onclick={analyze}>
+          {i18n.t("label-ai-cleanup-analyze")}
+        </Button>
       </div>
     </div>
   {:else if phase === "diff" && pendingCleanup}
