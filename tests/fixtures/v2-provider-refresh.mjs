@@ -32,6 +32,42 @@ const listDelayMs = scenario === "burst" ? 25 : 0;
 
 let listCalls = 0;
 const logs = [];
+const blocked = scenario.startsWith("handoff");
+const starts = [];
+let releaseStorage;
+if (blocked) {
+  const watchdog = setTimeout(() => {
+    throw new Error("Setup or disposal blocked on handoff");
+  }, 5000);
+  const pending = new Promise((resolve) => {
+    releaseStorage = () => {
+      clearTimeout(watchdog);
+      resolve();
+    };
+  });
+  mock.module(moduleUrl("storage/turso/storage-handoff"), () => ({
+    waitForExclusiveStorageAccess: ({ signal } = {}) => {
+      signal?.addEventListener("abort", releaseStorage, { once: true });
+      return pending;
+    },
+  }));
+  mock.module(moduleUrl("storage/turso/ready"), () => ({
+    ensureTursoReady: async () => starts.push("ready"),
+  }));
+  mock.module(moduleUrl("storage/markdown/backend"), () => ({
+    startMarkdownBackend: async () => starts.push("markdown"),
+    stopMarkdownBackend() {},
+  }));
+  mock.module(moduleUrl("skills/skills-manager"), () => ({
+    skillsManager: {
+      list: async () => {
+        starts.push("skills");
+        return [];
+      },
+    },
+    onSkillsChanged: () => () => {},
+  }));
+}
 const toasts = [];
 let failedAttempts = 0;
 let released = false;
@@ -75,7 +111,8 @@ mock.module(moduleUrl("config"), () => ({
     showErrorToasts: true,
     chatMessage: { enabled: false },
     compaction: { enabled: false },
-    webServerEnabled: false,
+    webServerEnabled: blocked,
+    memoryBackend: blocked ? "markdown" : "database",
     autoUpdate: { enabled: false },
     storagePath: process.env.HOME,
   },
@@ -85,7 +122,8 @@ mock.module(moduleUrl("config"), () => ({
 
 mock.module(moduleUrl("memory/client"), () => ({
   memoryClient: {
-    warmup: async () => {},
+    ensureStorageReady: async () => starts.push("warmup"),
+    warmup: async () => starts.push("tool"),
     close: async () => {},
     listMemories: async () => ({ success: true, memories: [] }),
     addMemory: async () => ({ success: true, id: "mem-unexpected" }),
@@ -152,7 +190,16 @@ mock.module(moduleUrl("shared/logger"), () => ({
 }));
 
 mock.module(moduleUrl("server/web-server"), () => ({
-  startWebServer: async () => null,
+  startWebServer: async () => {
+    starts.push("web");
+    return {
+      getUrl: () => "",
+      setOnTakeoverCallback() {},
+      setOnPortsExhaustedCallback() {},
+      isServerOwner: () => false,
+      stop() {},
+    };
+  },
   WebServer: class {},
 }));
 
@@ -172,7 +219,10 @@ const fakeCtx = {
     },
   },
 };
-const client = createMemHostClient(fakeCtx);
+const client = createMemHostClient(
+  fakeCtx,
+  blocked ? { events: { emit: async () => {} } } : undefined
+);
 const runtime = await startMemoryRuntime({ directory: "/workspace/project", client });
 
 /** Real adapter wiring; events stay gated until init has settled. */
@@ -204,7 +254,29 @@ function makeAdapter(events) {
 
 const output = {};
 
-if (scenario === "bootstrap") {
+if (blocked) {
+  const adapter = makeAdapter([
+    { type: "provider.updated", location: { directory: "/workspace/project" }, data: {} },
+  ]);
+  adapter.ctx.skill = { transform: async () => {} };
+  const cleanup = await registerMemoryPlugin(adapter.ctx, runtime);
+  await poll(() => opencodeProvider.isProviderConnected("opencode"));
+  adapter.releaseGate();
+  await adapter.drained;
+  output.refreshed = await poll(() => opencodeProvider.isProviderConnected("newapi"));
+  const tool = scenario === "handoff" ? runtime.executeMemoryTool({ mode: "list" }, {}) : undefined;
+  await new Promise((resolve) => setImmediate(resolve));
+  output.before = [...starts];
+  if (scenario === "handoff-dispose") await cleanup();
+  releaseStorage();
+  await tool;
+  if (tool) {
+    await poll(() => starts.includes("skills") && starts.includes("web"));
+    await cleanup();
+  }
+  await new Promise((resolve) => setImmediate(resolve));
+  output.after = starts;
+} else if (scenario === "bootstrap") {
   const adapter = makeAdapter([
     { type: "provider.updated", location: { directory: "/workspace/project" }, data: {} },
   ]);

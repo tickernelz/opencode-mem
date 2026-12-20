@@ -40,13 +40,19 @@ function pickProbeDb(storagePath: string): string | undefined {
  * a *cross-process* holder (another OpenCode window).
  */
 export async function waitForExclusiveStorageAccess(
-  options: { timeoutMs?: number; intervalMs?: number; yieldTurns?: number } = {}
+  options: {
+    timeoutMs?: number;
+    intervalMs?: number;
+    yieldTurns?: number;
+    signal?: AbortSignal;
+  } = {}
 ): Promise<void> {
   const yieldTurns = Math.max(0, options.yieldTurns ?? 2);
   for (let i = 0; i < yieldTurns; i++) {
     await new Promise<void>((resolve) => setImmediate(resolve));
   }
 
+  if (options.signal?.aborted) return;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const intervalMs = options.intervalMs ?? DEFAULT_INTERVAL_MS;
   // Tests often mock CONFIG with isConfigured() true but no storagePath.
@@ -66,6 +72,7 @@ export async function waitForExclusiveStorageAccess(
   const deadline = Date.now() + timeoutMs;
   let attempts = 0;
   while (Date.now() <= deadline) {
+    if (options.signal?.aborted) return;
     attempts += 1;
     try {
       const db = await connect(probe, opts);

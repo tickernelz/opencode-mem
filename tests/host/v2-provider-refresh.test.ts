@@ -46,6 +46,22 @@ function runScenario(scenario: string) {
 }
 
 describe("provider connectivity snapshot refresh (late provider registration)", () => {
+  it("registers and refreshes providers while storage consumers wait for handoff", () => {
+    const result = runScenario("handoff");
+    expect([result.exitCode, result.stderr]).toEqual([0, ""]);
+    expect(result.parsed.refreshed).toBe(true);
+    expect(result.parsed.before).toEqual([]);
+    expect(result.parsed.after).toEqual(
+      expect.arrayContaining(["warmup", "markdown", "web", "skills", "tool"])
+    );
+  }, 30_000);
+
+  it("disposes during handoff without starting late storage consumers", () => {
+    const result = runScenario("handoff-dispose");
+    expect([result.exitCode, result.stderr]).toEqual([0, ""]);
+    expect(result.parsed.after).toEqual([]);
+  }, 30_000);
+
   it("bootstraps with only 'opencode', then refreshes through the real event path", () => {
     const result = runScenario("bootstrap");
 
