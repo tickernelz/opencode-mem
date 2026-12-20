@@ -1,4 +1,3 @@
-/* Sidebar = hellgrau, content = dunkler — no top bar. */
 :root,
 :root[data-theme="dark"] {
   --docs-sidebar: #1a1a1a;
@@ -23,7 +22,7 @@
 
 .docs__sidebar {
   background: var(--docs-sidebar);
-  border-right-color: var(--docs-sidebar-border);
+  border-inline-end-color: var(--docs-sidebar-border);
 }
 
 .docs__main {
@@ -31,10 +30,13 @@
 }
 
 .docs__corner {
-  position: fixed;
-  top: 0.75rem;
-  right: max(0.75rem, var(--docs-edge));
-  z-index: 40;
+  position: sticky;
+  top: 0;
+  z-index: 32;
+  height: var(--docs-header-h);
+  padding-inline: var(--docs-gutter);
+  justify-content: flex-end;
+  background: var(--docs-pane);
   display: flex;
   align-items: center;
   gap: 0.15rem;
@@ -45,12 +47,12 @@
 }
 
 /* Match Tailwind `md` (48rem) — mobile drawer only */
-@media (max-width: 47.99rem) {
+@media (width < 48rem) {
   .docs__menu {
     display: grid;
     position: fixed;
-    bottom: 1rem;
-    left: 1rem;
+    top: 0.75rem;
+    inset-inline-start: var(--docs-gutter);
     z-index: 40;
     border: 1px solid var(--docs-sidebar-border);
     background: var(--docs-sidebar);
@@ -94,6 +96,16 @@
 
 /* Markdown article prose — nested selectors stay here; chrome uses Tailwind. */
 
+html:has(.docs__menu[aria-expanded="true"], .docs-search:modal) {
+  overflow: hidden;
+}
+
+.docs__article,
+.docs__pager-link,
+.docs__sidebar nav {
+  overflow-wrap: anywhere;
+}
+
 .docs__article {
   min-width: 0;
 }
@@ -104,7 +116,7 @@
   letter-spacing: -0.02em;
   line-height: 1.25;
   color: var(--om-foreground-bright);
-  scroll-margin-top: 1.25rem;
+  scroll-margin-top: calc(var(--docs-header-h) + 1rem);
   text-wrap: balance;
   overflow-wrap: anywhere;
 }
@@ -172,6 +184,8 @@
 }
 
 .docs__article pre {
+  direction: ltr;
+  text-align: left;
   overflow: auto;
   padding: 1rem 1.1rem;
   border-radius: 0.65rem;
@@ -190,7 +204,8 @@
 
 .docs__article blockquote {
   margin-inline: 0;
-  padding: 0.15rem 0 0.15rem 1rem;
+  padding-block: 0.15rem;
+  padding-inline-start: 1rem;
   border-inline-start: 3px solid color-mix(in srgb, var(--om-primary) 55%, transparent);
   color: var(--om-muted-foreground);
 }
@@ -213,7 +228,7 @@
 .docs__article td {
   border: 1px solid var(--om-border);
   padding: 0.55rem 0.7rem;
-  text-align: left;
+  text-align: start;
   vertical-align: top;
 }
 
@@ -227,4 +242,31 @@
   max-width: 100%;
   height: auto;
   border-radius: 0.5rem;
+}
+
+.docs__article pre span {
+  color: var(--shiki-dark, inherit);
+}
+
+:root[data-theme="light"] .docs__article pre span {
+  color: var(--shiki-light, inherit);
+}
+
+.docs-search {
+  visibility: visible;
+  color: var(--om-foreground);
+  width: min(36rem, 100% - 2rem);
+  max-height: min(32rem, 100dvh - 2rem);
+  margin: auto;
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+
+.docs-search[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.docs-search::backdrop {
+  background: rgb(0 0 0 / 55%);
 }

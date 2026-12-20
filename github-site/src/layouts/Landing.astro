@@ -42,10 +42,7 @@ const jsonLd = {
 <html lang={lang} data-theme="dark">
   <head>
     <meta charset="utf-8" />
-    <meta
-      name="viewport"
-      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"
-    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{copy.meta.title}</title>
     <meta name="description" content={copy.meta.description} />
     <link rel="canonical" href={canonical} />
@@ -79,9 +76,5 @@ const jsonLd = {
   </head>
   <body>
     <slot />
-    <script>
-      import { installNoZoom } from "../scripts/no-zoom";
-      installNoZoom();
-    </script>
   </body>
 </html>

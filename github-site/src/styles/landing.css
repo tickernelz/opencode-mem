@@ -49,7 +49,6 @@
 html,
 body {
   overflow-x: clip;
-  touch-action: pan-x pan-y;
 }
 
 html {
@@ -245,6 +244,26 @@ kbd {
 
 @media (max-width: 52rem) {
   .nav__optional {
+    display: none;
+  }
+}
+
+@media (width < 25rem) {
+  .nav__inner {
+    gap: 0.5rem;
+  }
+
+  .nav__inner > a {
+    gap: 0.4rem;
+  }
+
+  .nav__inner > a > span:last-child {
+    font-size: 1rem;
+  }
+}
+
+@media (width < 22rem) {
+  .nav__inner > a > span:first-child {
     display: none;
   }
 }

@@ -18,18 +18,24 @@ export function entryRoute(id: string): { lang: string; slug: string } {
   return { lang: "", slug: clean };
 }
 
-export function sidebarGroups(lang: string) {
-  const groups = [...new Set(map.pages.map((page) => page.group))];
-  return groups.map((label) => ({
+export async function sidebarGroups(lang: string, slug: string) {
+  const paths = await allDocsPaths();
+  const locales = paths.filter((page) => page.slug === slug).map((page) => page.lang);
+  const titles = new Map(
+    paths.filter((page) => page.lang === lang).map((page) => [page.slug, page.entry.data.title])
+  );
+  const labels = [...new Set(map.pages.map((page) => page.group))];
+  const groups = labels.map((label) => ({
     label,
     items: map.pages
       .filter((page) => page.group === label)
       .map((page) => ({
-        title: page.title ?? page.sections[0] ?? page.slug,
-        href: docsHref(lang, page.slug),
+        title: titles.get(page.slug) ?? `${page.title ?? page.sections[0] ?? page.slug} (EN)`,
+        href: docsHref(titles.has(page.slug) ? lang : "", page.slug),
         slug: page.slug,
       })),
   }));
+  return { groups, locales };
 }
 
 export async function allDocsPaths(): Promise<
