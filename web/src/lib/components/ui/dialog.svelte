@@ -47,7 +47,7 @@
             <Button
               {...props}
               variant="ghost"
-              class="bg-secondary absolute top-4 end-4 z-10"
+              class="bg-secondary absolute top-4 inset-e-4 z-10"
               size="icon-sm"
             >
               <XIcon />

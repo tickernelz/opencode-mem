@@ -87,7 +87,7 @@
     {#if dates.updatedDate}
       <span>{i18n.t("date-updated")} {dates.updatedDate}</span>
     {/if}
-    <span class="[overflow-wrap:anywhere]">ID: {id}</span>
+    <span class="wrap-anywhere">ID: {id}</span>
   </div>
 {/snippet}
 

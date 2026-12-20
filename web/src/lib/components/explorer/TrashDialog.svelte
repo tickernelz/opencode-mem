@@ -51,7 +51,7 @@
   {:else}
     <ul class={STACK}>
       {#each items as item (item.id)}
-        <li class="rounded border p-3 [overflow-wrap:anywhere]">
+        <li class="rounded border p-3 wrap-anywhere">
           <p class="line-clamp-3 text-sm whitespace-pre-wrap">{item.content}</p>
           <div class={cn("text-muted-foreground mt-2 flex flex-wrap items-center text-xs", GAP)}>
             <span>{new Date(item.deletedAt).toLocaleString(i18n.language)}</span>
