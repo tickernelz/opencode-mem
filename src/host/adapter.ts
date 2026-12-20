@@ -53,6 +53,7 @@ export async function registerMemoryPlugin(ctx: Context, runtime: MemoryRuntime)
     );
   }
 
+  const controller = new AbortController();
   const contexts = new Map<string, string>();
   const messageIDs = new Map<string, string>();
   const suppressed = new Set<string>();
@@ -75,6 +76,7 @@ export async function registerMemoryPlugin(ctx: Context, runtime: MemoryRuntime)
       return;
     }
 
+    if (controller.signal.aborted) return;
     const nextIds = new Set(skills.map((skill) => skill.id));
 
     await ctx.skill.transform((editor) => {
@@ -135,16 +137,18 @@ export async function registerMemoryPlugin(ctx: Context, runtime: MemoryRuntime)
     } as any)
   );
 
-  await registerDbSkills();
+  const refreshSkills = async () => {
+    try {
+      if (runtime.storageReady && !(await runtime.storageReady)) return;
+      if (controller.signal.aborted) return;
+      await registerDbSkills();
+      if (!controller.signal.aborted) await ctx.skill?.reload?.();
+    } catch (error) {
+      log("Failed to reload OpenCode skills", { error: String(error) });
+    }
+  };
   const unsubscribeSkills = onSkillsChanged(() => {
-    void (async () => {
-      try {
-        await registerDbSkills();
-        await ctx.skill?.reload?.();
-      } catch (error) {
-        log("Failed to reload OpenCode skills after DB change", { error: String(error) });
-      }
-    })();
+    void refreshSkills();
   });
 
   await ctx.session.hook("prompt", async (event) => {
@@ -197,7 +201,6 @@ export async function registerMemoryPlugin(ctx: Context, runtime: MemoryRuntime)
     );
   });
 
-  const controller = new AbortController();
   const watcher = (async () => {
     if (!ctx.event?.subscribe) return;
     try {
@@ -216,6 +219,10 @@ export async function registerMemoryPlugin(ctx: Context, runtime: MemoryRuntime)
       }
     }
   })();
+
+  // The host must be able to finish setup before the DB becomes available.
+  if (runtime.storageReady) void refreshSkills();
+  else await registerDbSkills();
 
   return async () => {
     unsubscribeSkills();

@@ -8,6 +8,7 @@ import { buildMemoryProvenanceSuffix } from "./memory/memory-provenance.js";
 import { getTags } from "./memory/tags.js";
 import { stripPrivateContent, isFullyPrivate, sanitizeMemoryContent } from "./memory/privacy.js";
 import { awaitCaptureDrain, performAutoCapture } from "./capture/auto-capture.js";
+import { isCaptureEvidenceEvent } from "./capture/capture-evidence-events.js";
 import { CaptureEvidenceRecorder } from "./capture/capture-evidence.js";
 import { performUserProfileLearning } from "./profile/user-memory-learning.js";
 import { userPromptManager } from "./profile/user-prompt/user-prompt-manager.js";
@@ -47,9 +48,6 @@ export {
   buildAutoCaptureConfigReminderMessage,
   notifyAutoCaptureProviderStatus,
 } from "./capture/auto-capture-config-status.js";
-
-/** Module-local: hot-reloaded package copies must warm again; siblings share. */
-let pluginStorageWarmedUp = false;
 
 export function isStructuredSummaryPromptMessage(userMessage: string): boolean {
   // This is the plugin's own structured-summary or profile-analysis request.
@@ -367,6 +365,7 @@ export async function configureOpencodeHostTransport(ctx: {
 export type MemoryRuntimeHost = MemPluginInput;
 
 export interface MemoryRuntime {
+  storageReady?: Promise<boolean>;
   dispose(): Promise<void>;
   memoryContext: {
     ownsPendingCaptureSession?(sessionID: string): Promise<boolean>;
@@ -451,24 +450,6 @@ export async function startMemoryRuntime(ctx: MemoryRuntimeHost): Promise<Memory
   // storage probe also covers a 2.x→3.x hot-reload where the old copy never
   // registered the generation gate.
   await claimPluginTurso();
-  if (isConfigured()) {
-    await waitForExclusiveStorageAccess();
-  }
-
-  if (!pluginStorageWarmedUp && isConfigured()) {
-    // Fire-and-forget: DB ready + embedding model must not block plugin init.
-    (async () => {
-      try {
-        // Storage only. Embedding weights load on the first embed, then idle out
-        // via embeddingIdleTimeoutMs (default 10 minutes).
-        await memoryClient.ensureStorageReady();
-        pluginStorageWarmedUp = true;
-      } catch (error) {
-        log("Plugin memory warmup failed", { error: String(error) });
-      }
-    })();
-  }
-
   await configureOpencodeHostTransport(ctx);
 
   // Re-reads the provider directory into the connectivity snapshot. On success
@@ -585,50 +566,7 @@ export async function startMemoryRuntime(ctx: MemoryRuntimeHost): Promise<Memory
     clearConnectedProvidersRefresher(providerRefresher);
   };
 
-  let tursoReadyForWeb = !isConfigured();
-  if (CONFIG.webServerEnabled && isConfigured()) {
-    try {
-      await ensureTursoReady();
-      tursoReadyForWeb = true;
-    } catch (error) {
-      log("Turso ready gate failed before web server start", { error: String(error) });
-      if (ctx.client?.tui) {
-        const { isTursoMultiProcessLockError } =
-          await import("./storage/turso/connection-manager.js");
-        const lockHeld = isTursoMultiProcessLockError(error);
-        const errorText = String(error);
-        ctx.client.tui
-          .showToast({
-            body: {
-              title: "Memory Explorer",
-              message: lockHeld
-                ? process.platform === "win32"
-                  ? "Memory DB locked by another OpenCode session (Windows is single-owner)"
-                  : "Memory DB locked by another session — close it or restart all OpenCode windows"
-                : `Database startup failed; web UI not started (${errorText})`,
-              variant: "error",
-              duration: 10000,
-            },
-          })
-          .catch(() => {});
-      }
-    }
-  }
-
-  if (isConfigured() && CONFIG.memoryBackend === "markdown") {
-    try {
-      if (!tursoReadyForWeb) {
-        await ensureTursoReady();
-        tursoReadyForWeb = true;
-      }
-      const { startMarkdownBackend } = await import("./storage/markdown/backend.js");
-      await startMarkdownBackend();
-    } catch (mdError) {
-      log("Markdown backend failed to start", { error: String(mdError) });
-    }
-  }
-
-  if (CONFIG.webServerEnabled && tursoReadyForWeb) {
+  function startWebUI() {
     const webAuth = new WebAuth({
       password: CONFIG.webServerAuthPassword,
       username: CONFIG.webServerAuthUsername,
@@ -643,7 +581,11 @@ export async function startMemoryRuntime(ctx: MemoryRuntimeHost): Promise<Memory
       loadProviderDirectory,
       reloadConfig,
     })
-      .then((server) => {
+      .then(async (server) => {
+        if (cleanedUp) {
+          await server.stop();
+          return;
+        }
         webServer = server;
         const url = webServer.getUrl();
 
@@ -725,6 +667,75 @@ export async function startMemoryRuntime(ctx: MemoryRuntimeHost): Promise<Memory
       });
   }
 
+  // Only DB consumers wait for the probe. Provider discovery and host registration
+  // must finish even while another process holds the store (#575).
+  const initializeStorage = async (): Promise<boolean> => {
+    if (isConfigured()) {
+      await waitForExclusiveStorageAccess({ signal: pluginLifetime.signal });
+      if (cleanedUp) return false;
+      // LocalMemoryClient coalesces concurrent warmups and resets on last close.
+      try {
+        await memoryClient.ensureStorageReady();
+      } catch (error) {
+        log("Plugin memory warmup failed", { error: String(error) });
+      }
+      if (cleanedUp) return false;
+    }
+    let tursoReadyForWeb = !isConfigured();
+    if (CONFIG.webServerEnabled && isConfigured()) {
+      try {
+        await ensureTursoReady();
+        tursoReadyForWeb = true;
+      } catch (error) {
+        log("Turso ready gate failed before web server start", { error: String(error) });
+        if (ctx.client?.tui) {
+          const { isTursoMultiProcessLockError } =
+            await import("./storage/turso/connection-manager.js");
+          const lockHeld = isTursoMultiProcessLockError(error);
+          const errorText = String(error);
+          ctx.client.tui
+            .showToast({
+              body: {
+                title: "Memory Explorer",
+                message: lockHeld
+                  ? process.platform === "win32"
+                    ? "Memory DB locked by another OpenCode session (Windows is single-owner)"
+                    : "Memory DB locked by another session — close it or restart all OpenCode windows"
+                  : `Database startup failed; web UI not started (${errorText})`,
+                variant: "error",
+                duration: 10000,
+              },
+            })
+            .catch(() => {});
+        }
+      }
+    }
+
+    if (cleanedUp) return false;
+    if (isConfigured() && CONFIG.memoryBackend === "markdown") {
+      try {
+        if (!tursoReadyForWeb) {
+          await ensureTursoReady();
+          tursoReadyForWeb = true;
+        }
+        const { startMarkdownBackend } = await import("./storage/markdown/backend.js");
+        if (!cleanedUp) await startMarkdownBackend();
+      } catch (mdError) {
+        log("Markdown backend failed to start", { error: String(mdError) });
+      }
+    }
+
+    if (cleanedUp) return false;
+    if (CONFIG.webServerEnabled && tursoReadyForWeb) startWebUI();
+    void resumePendingCaptures();
+    return true;
+  };
+  const storageReady = initializeStorage().catch((error) => {
+    log("Plugin storage handoff failed", { error: String(error) });
+    return false;
+  });
+  const canUseStorage = async () => (await storageReady) && !cleanedUp;
+
   const cleanupPlugin = async () => {
     if (cleanedUp) return;
     cleanedUp = true;
@@ -735,6 +746,7 @@ export async function startMemoryRuntime(ctx: MemoryRuntimeHost): Promise<Memory
     // Drain in-flight (and already-queued-before-abort) captures before
     // closing storage: abort only skips not-yet-started jobs.
     try {
+      await storageReady;
       await captureEvidence.drain();
       await awaitCaptureDrain();
       try {
@@ -797,8 +809,6 @@ export async function startMemoryRuntime(ctx: MemoryRuntimeHost): Promise<Memory
     await cleanupPlugin();
   };
 
-  void resumePendingCaptures();
-
   // In-memory cache of the most recent authored prompt per session so relevance
   // recall always has the active prompt text even if user-prompts.db lookup
   // returns empty or is mocked independently (#524).
@@ -853,6 +863,7 @@ export async function startMemoryRuntime(ctx: MemoryRuntimeHost): Promise<Memory
       const oldest = latestAuthoredPrompts.keys().next().value;
       if (oldest !== undefined) latestAuthoredPrompts.delete(oldest);
     }
+    if (!(await canUseStorage())) return false;
     latestAuthoredPrompts.set(sessionID, userMessage.trim());
     await userPromptManager.savePrompt(sessionID, messageID, directory, userMessage);
     return true;
@@ -887,11 +898,13 @@ export async function startMemoryRuntime(ctx: MemoryRuntimeHost): Promise<Memory
 
   const runtime: MemoryRuntime = {
     dispose: disposePlugin,
+    storageReady,
     memoryContext: {
       ownsPendingCaptureSession: async (sessionID: string) =>
         !cleanedUp &&
         isConfigured() &&
         CONFIG.autoCaptureEnabled &&
+        (await canUseStorage()) &&
         userPromptManager.hasPendingCaptureSession(sessionID, directory),
       enabled: () => {
         initConfig(directory, { onlyIfChanged: true });
@@ -926,6 +939,7 @@ export async function startMemoryRuntime(ctx: MemoryRuntimeHost): Promise<Memory
         ) {
           return "";
         }
+        if (!(await canUseStorage())) return "";
         return loadMemoryContext(sessionID);
       },
     },
@@ -952,6 +966,7 @@ export async function startMemoryRuntime(ctx: MemoryRuntimeHost): Promise<Memory
       if (typeof model?.providerID !== "string" || typeof model?.id !== "string") return;
 
       try {
+        if (!(await canUseStorage())) return;
         await userPromptManager.setPromptModel(input.message.id, model.providerID, model.id);
       } catch (error) {
         log("chat.params: ERROR", { error: String(error) });
@@ -1005,6 +1020,7 @@ export async function startMemoryRuntime(ctx: MemoryRuntimeHost): Promise<Memory
       }
 
       try {
+        if (mode !== "help" && !(await canUseStorage())) throw new Error("Storage unavailable");
         if (needsEmbedding) {
           await memoryClient.warmup();
         } else if (mode !== "help") {
@@ -1306,6 +1322,11 @@ export async function startMemoryRuntime(ctx: MemoryRuntimeHost): Promise<Memory
 
     handleEvent: async (input: { event: { type: string; properties?: any } }) => {
       const event = input.event;
+      if (
+        (isCaptureEvidenceEvent(event.type) || event.type === "session.compaction.ended") &&
+        !(await canUseStorage())
+      )
+        return;
       if (!cleanedUp && isConfigured() && CONFIG.autoCaptureEnabled) {
         try {
           await captureEvidence.observe(event);
