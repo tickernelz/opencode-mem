@@ -59,7 +59,7 @@
   }
 
   function date(value: string | null | undefined) {
-    return value ? formatDate(value) : "—";
+    return value ? formatDate(value, i18n.language) : "—";
   }
 </script>
 

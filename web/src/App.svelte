@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Broom from "@lucide/svelte/icons/broom";
+  import MoonStar from "@lucide/svelte/icons/moon-star";
   import Loader from "@lucide/svelte/icons/loader";
   import Menu from "@lucide/svelte/icons/menu";
   import PanelLeftClose from "@lucide/svelte/icons/panel-left-close";
@@ -156,11 +158,6 @@
 
   function onLangToggle() {
     langLabel = cycleLanguage().toUpperCase();
-    void explorer.loadMemories();
-    void explorer.loadStats();
-    if (router.view === "profile") void profile.loadUserProfile();
-    if (router.view === "skills") void skills.loadSkills();
-    if (router.view === "markdown") void markdownVault.loadStatus();
   }
 
   async function openMarkdownFile(file: { id: string }) {
@@ -327,8 +324,10 @@
       {/if}
 
       {#if router.view === "project"}
-        <div class={PAGE_TOOLBAR}>
-          <div class={cn("flex w-full min-w-0 flex-wrap items-center", GAP)}>
+        <div class={cn(PAGE_TOOLBAR, "@container/memories")}>
+          <div
+            class="grid grid-cols-[4rem_minmax(0,1fr)] items-center gap-2 @min-[26rem]/memories:grid-cols-[9rem_minmax(0,1fr)] @min-[38rem]/memories:grid-cols-[9rem_minmax(0,1fr)_auto]"
+          >
             <TagFilter
               tags={explorer.tags}
               value={explorer.selectedTags}
@@ -342,10 +341,10 @@
               onChange={explorer.onTagFilterChange}
             />
 
-            <div class="flex min-w-0 flex-[1_1_12rem] justify-center">
+            <div class="min-w-0">
               <SearchInput
                 id="search-input"
-                class="w-full max-w-xl"
+                class="w-full"
                 placeholder={i18n.t("placeholder-search")}
                 bind:value={explorer.searchInput}
                 showClear={explorer.isSearching || !!explorer.searchInput}
@@ -355,26 +354,24 @@
               />
             </div>
 
-            <div class={cn("flex flex-wrap items-center", GAP)}>
-              <Button type="button" variant="outline" onclick={explorer.runCleanup}>
-                <Trash2 class={ICON_SM} aria-hidden="true" />
-                {i18n.t("btn-cleanup")}
-              </Button>
-              <Button type="button" variant="outline" onclick={explorer.runDeduplication}>
-                <RefreshCw class={ICON_SM} aria-hidden="true" />
-                {i18n.t("btn-deduplicate")}
-              </Button>
-              <Button type="button" variant="outline" onclick={explorer.openTrash}>
-                {i18n.t("btn-trash")}
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={explorer.dreamingBusy}
-                onclick={explorer.runDreaming}
-              >
-                {i18n.t("btn-dreaming")}
-              </Button>
+            <div
+              class="col-span-full grid grid-cols-[repeat(5,2.5rem)] justify-between gap-2 @min-[38rem]/memories:col-span-1 @min-[64rem]/memories:grid-cols-[8rem_12rem_8rem_7.5rem_2.5rem]"
+            >
+              {#each [{ key: "btn-cleanup", icon: Broom, run: explorer.runCleanup }, { key: "btn-deduplicate", icon: RefreshCw, run: explorer.runDeduplication }, { key: "btn-trash", icon: Trash2, run: explorer.openTrash }, { key: "btn-dreaming", icon: MoonStar, run: explorer.runDreaming, busy: explorer.dreamingBusy }] as action (action.key)}
+                {@const label = i18n.t(action.key)}
+                <Button
+                  type="button"
+                  variant="outline"
+                  class="px-0"
+                  aria-label={label}
+                  title={label}
+                  disabled={action.busy}
+                  onclick={action.run}
+                >
+                  <action.icon class={ICON_SM} aria-hidden="true" />
+                  <span class="hidden @min-[64rem]/memories:inline">{label}</span>
+                </Button>
+              {/each}
               <Button
                 variant="default"
                 size="icon"

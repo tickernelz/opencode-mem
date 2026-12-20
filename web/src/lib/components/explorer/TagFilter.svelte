@@ -106,7 +106,7 @@
   <Button
     type="button"
     variant="outline"
-    class={cn(active && "border-primary/50 text-primary")}
+    class={cn("w-full px-0", active && "border-primary/50 text-primary")}
     aria-expanded={open}
     aria-haspopup="menu"
     aria-label={title}
@@ -114,7 +114,7 @@
     onclick={() => (open = !open)}
   >
     <ListFilter class={ICON_SM} aria-hidden="true" />
-    <span>{filterLabel}</span>
+    <span class="hidden @min-[26rem]/memories:inline">{filterLabel}</span>
     {#if active}
       <span
         class="rounded-full bg-primary px-1.5 text-[10px] font-semibold text-primary-foreground"
@@ -125,7 +125,7 @@
     <ChevronDown
       class={cn(
         ICON_SM,
-        "transition-transform motion-reduce:transition-none",
+        "hidden transition-transform motion-reduce:transition-none @min-[26rem]/memories:block",
         open && "rotate-180"
       )}
       aria-hidden="true"

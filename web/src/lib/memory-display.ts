@@ -1,3 +1,4 @@
+import type { Lang } from "./i18n/translations";
 import { formatDate } from "./format";
 import { CARD_PAD, GAP_TIGHT, STACK, STACK_TIGHT, SURFACE_CARD } from "./ui/styles";
 import { cn } from "./utils";
@@ -14,9 +15,10 @@ export function displayInfo(m: MemoryItem): string {
   return m.displayName || m.id;
 }
 
-export function dateInfo(m: MemoryItem) {
-  const createdDate = formatDate(m.createdAt);
-  const updatedDate = m.updatedAt && m.updatedAt !== m.createdAt ? formatDate(m.updatedAt) : null;
+export function dateInfo(m: MemoryItem, lang?: Lang) {
+  const createdDate = formatDate(m.createdAt, lang);
+  const updatedDate =
+    m.updatedAt && m.updatedAt !== m.createdAt ? formatDate(m.updatedAt, lang) : null;
   return { createdDate, updatedDate };
 }
 

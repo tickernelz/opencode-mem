@@ -64,7 +64,7 @@
             <p class="text-sm">{skill.description}</p>
           {/if}
           <div class={cn("flex items-center text-xs text-muted-foreground", GAP_TIGHT)}>
-            <span>{formatDate(skill.updatedAt)}</span>
+            <span>{formatDate(skill.updatedAt, i18n.language)}</span>
           </div>
         </div>
       {/each}

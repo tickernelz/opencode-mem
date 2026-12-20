@@ -54,12 +54,12 @@
   const i18n = useI18n();
 
   const pairPinned = $derived(memory?.isPinned || false);
-  const pairDates = $derived(memory ? dateInfo(memory) : null);
+  const pairDates = $derived(memory ? dateInfo(memory, i18n.language) : null);
   const pairSim = $derived(memory ? similarityLabel(memory) : null);
   const promptIsLinked = $derived(!!item?.linkedMemoryId);
   const memoryPinned = $derived(item?.isPinned || false);
   const memoryIsLinked = $derived(!!item?.linkedPromptId);
-  const memoryDates = $derived(item ? dateInfo(item) : null);
+  const memoryDates = $derived(item ? dateInfo(item, i18n.language) : null);
   const memorySim = $derived(item ? similarityLabel(item) : null);
 </script>
 
@@ -180,7 +180,7 @@
         <MessageCircle class={cn(ICON_SM, "shrink-0")} />
         <span class="font-medium text-foreground/80">{i18n.t("badge-prompt")}</span>
         <span>·</span>
-        <span>{formatDate(prompt.createdAt)}</span>
+        <span>{formatDate(prompt.createdAt, i18n.language)}</span>
       </div>
       <p class="text-sm whitespace-pre-wrap wrap-break-word text-muted-foreground">
         {prompt.content}
@@ -201,7 +201,7 @@
     })}
     <div class={cn("flex flex-wrap items-center text-xs text-muted-foreground", GAP_TIGHT)}>
       <MessageCircle class={ICON_SM} />
-      <span>{formatDate(item.createdAt)}</span>
+      <span>{formatDate(item.createdAt, i18n.language)}</span>
     </div>
     <p class="text-sm whitespace-pre-wrap wrap-break-word">{item.content}</p>
     {#if promptIsLinked}

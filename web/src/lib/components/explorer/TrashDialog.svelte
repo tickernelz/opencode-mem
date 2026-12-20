@@ -54,7 +54,7 @@
         <li class="rounded border p-3 [overflow-wrap:anywhere]">
           <p class="line-clamp-3 text-sm whitespace-pre-wrap">{item.content}</p>
           <div class={cn("text-muted-foreground mt-2 flex flex-wrap items-center text-xs", GAP)}>
-            <span>{new Date(item.deletedAt).toLocaleString()}</span>
+            <span>{new Date(item.deletedAt).toLocaleString(i18n.language)}</span>
             {#if item.projectName}
               <span>{item.projectName}</span>
             {/if}

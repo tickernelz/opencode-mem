@@ -19,15 +19,7 @@
   import { pageSlice } from "$lib/pagination";
   import { parseProfileField, type ProfileField } from "$lib/profile-utils";
   import type { ProfileItem, UserProfile } from "$lib/types";
-  import {
-    GAP,
-    GAP_TIGHT,
-    ICON_SM,
-    ICON_WELL,
-    META_CHIP,
-    STACK_SECTION,
-    STACK_TIGHT,
-  } from "$lib/ui/styles";
+  import { GAP, ICON_SM, ICON_WELL, META_CHIP, STACK_SECTION, STACK_TIGHT } from "$lib/ui/styles";
   import { cn } from "$lib/utils";
 
   type Props = {
@@ -145,26 +137,51 @@
     <p class="text-sm">{profile?.message || i18n.t("empty-preferences")}</p>
   </div>
 {:else if profileData}
-  <div class={STACK_SECTION}>
-    <div class={cn("flex flex-wrap items-center justify-between", GAP)}>
+  <div class={cn(STACK_SECTION, "@container/profile")}>
+    <div
+      class="flex flex-col items-start gap-2 @min-[50rem]/profile:flex-row @min-[50rem]/profile:items-center @min-[50rem]/profile:justify-between"
+    >
       <span class={META_CHIP}>
         {i18n.t("profile-meta", {
           count: profile.totalPromptsAnalyzed ?? 0,
-          date: profile.lastAnalyzedAt ? formatDate(profile.lastAnalyzedAt) : "—",
+          date: profile.lastAnalyzedAt ? formatDate(profile.lastAnalyzedAt, i18n.language) : "—",
         })}
       </span>
-      <div class={cn("flex flex-wrap items-center", GAP_TIGHT)}>
-        <Button type="button" variant="outline" onclick={() => onCleanup?.()}>
+      <div
+        class="grid grid-cols-[repeat(3,2.5rem)] gap-1.5 @min-[31rem]/profile:grid-cols-[12.5rem_9rem_9rem]"
+      >
+        <Button
+          class="px-0"
+          aria-label={i18n.t("btn-ai-cleanup")}
+          title={i18n.t("btn-ai-cleanup")}
+          type="button"
+          variant="outline"
+          onclick={() => onCleanup?.()}
+        >
           <Sparkles class={ICON_SM} aria-hidden="true" />
-          {i18n.t("btn-ai-cleanup")}
+          <span class="hidden @min-[31rem]/profile:inline">{i18n.t("btn-ai-cleanup")}</span>
         </Button>
-        <Button type="button" variant="outline" onclick={() => onRefresh?.()}>
+        <Button
+          class="px-0"
+          aria-label={i18n.t("btn-refresh")}
+          title={i18n.t("btn-refresh")}
+          type="button"
+          variant="outline"
+          onclick={() => onRefresh?.()}
+        >
           <RefreshCw class={ICON_SM} aria-hidden="true" />
-          {i18n.t("btn-refresh")}
+          <span class="hidden @min-[31rem]/profile:inline">{i18n.t("btn-refresh")}</span>
         </Button>
-        <Button type="button" variant="outline" onclick={() => (changelogOpen = true)}>
+        <Button
+          class="px-0"
+          aria-label={i18n.t("btn-history")}
+          title={i18n.t("btn-history")}
+          type="button"
+          variant="outline"
+          onclick={() => (changelogOpen = true)}
+        >
           <RotateCcwClock class={ICON_SM} aria-hidden="true" />
-          {i18n.t("btn-history")}
+          <span class="hidden @min-[31rem]/profile:inline">{i18n.t("btn-history")}</span>
         </Button>
       </div>
     </div>

@@ -89,7 +89,7 @@
             {#if status.lastReconcileAt}
               <span class="text-xs text-muted-foreground">
                 {i18n.t("markdown-last-sync", {
-                  date: formatDate(new Date(status.lastReconcileAt).toISOString()),
+                  date: formatDate(new Date(status.lastReconcileAt).toISOString(), i18n.language),
                 })}
               </span>
             {/if}
@@ -142,7 +142,7 @@
             </div>
             <p class="truncate font-mono text-xs text-muted-foreground">{file.relPath}</p>
             <div class={cn("flex items-center text-xs text-muted-foreground", GAP_TIGHT)}>
-              <span>{formatDate(new Date(file.mtimeMs).toISOString())}</span>
+              <span>{formatDate(new Date(file.mtimeMs).toISOString(), i18n.language)}</span>
             </div>
           </div>
         {/each}

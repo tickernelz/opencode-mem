@@ -72,7 +72,7 @@
               <span class="font-medium">v{entry.version}</span>
               <span class="text-muted-foreground">{entry.changeType}</span>
               <span class="text-muted-foreground ml-auto">
-                {formatDate(entry.createdAt)}
+                {formatDate(entry.createdAt, i18n.language)}
               </span>
             </div>
             <p class="text-sm">{entry.changeSummary}</p>
