@@ -1,6 +1,7 @@
 import js from "@eslint/js";
 import prettier from "eslint-config-prettier";
 import globals from "globals";
+import svelteParser from "svelte-eslint-parser";
 import ts from "typescript-eslint";
 
 export default ts.config(
@@ -40,6 +41,13 @@ export default ts.config(
           varsIgnorePattern: "^_",
         },
       ],
+    },
+  },
+  {
+    files: ["web/src/**/*.svelte", "github-site/src/**/*.svelte"],
+    languageOptions: {
+      parser: svelteParser,
+      parserOptions: { parser: ts.parser },
     },
   },
   {
