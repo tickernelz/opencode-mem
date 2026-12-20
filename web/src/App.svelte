@@ -24,6 +24,7 @@
   import AlertDescription from "$lib/components/ui/alert-description.svelte";
   import Button from "$lib/components/ui/button.svelte";
   import Checkbox from "$lib/components/ui/checkbox.svelte";
+  import { MediaQuery } from "svelte/reactivity";
   import SearchInput from "$lib/components/ui/search-input.svelte";
   import ToastStack from "$lib/components/ui/toast-stack.svelte";
   import ConfirmDialog from "$lib/components/ui/confirm-dialog.svelte";
@@ -69,9 +70,20 @@
   const markdownVault = createMarkdownVaultStore();
   const stats = createStatsStore();
 
+  const desktop = new MediaQuery("(min-width: 48rem)");
+  let menuButton: HTMLDivElement;
   let sidebarOpen = $state(false);
   let sidebarCollapsed = $state(readCollapsed());
   let langLabel = $state(getLanguage().toUpperCase());
+  $effect(() => {
+    if (desktop.current) sidebarOpen = false;
+  });
+
+  function toggleDrawer(open: boolean) {
+    sidebarOpen = open;
+    if (!open) queueMicrotask(() => menuButton.querySelector<HTMLButtonElement>("button")?.focus());
+  }
+
   let headerScrolled = $state(false);
 
   const pageTitle = $derived(
@@ -199,7 +211,7 @@
   <AppSidebar
     open={sidebarOpen}
     collapsed={sidebarCollapsed}
-    onOpenChange={(open) => (sidebarOpen = open)}
+    onOpenChange={toggleDrawer}
     currentView={router.view}
     brand={i18n.t("brand")}
     projectLabel={i18n.t("tab-project")}
@@ -224,7 +236,7 @@
     aria-hidden="true"
   ></div>
 
-  <div class="flex min-w-0 flex-1 flex-col">
+  <div class="flex min-w-0 flex-1 flex-col" inert={sidebarOpen && !desktop.current}>
     <header
       class={cn(
         "fixed top-0 inset-e-0 z-30 flex h-14 items-center border-b transition-[background-color,border-color,backdrop-filter,inset-inline-start] duration-200",
@@ -235,12 +247,14 @@
           : "border-border bg-background/95 backdrop-blur-md"
       )}
     >
-      <div class={`flex w-full items-center ${GAP_LOOSE} ${HEADER_GUTTER}`}>
+      <div bind:this={menuButton} class={`flex w-full items-center ${GAP_LOOSE} ${HEADER_GUTTER}`}>
         <Button
           variant="ghost"
           size="icon"
           class="md:hidden shrink-0"
-          onclick={() => (sidebarOpen = true)}
+          onclick={() => toggleDrawer(true)}
+          aria-expanded={sidebarOpen}
+          aria-controls="app-sidebar"
           aria-label={i18n.t("nav-menu")}
         >
           <Menu class={ICON} aria-hidden="true" />
@@ -314,7 +328,7 @@
 
       {#if router.view === "project"}
         <div class={PAGE_TOOLBAR}>
-          <div class={cn("flex w-full min-w-0 items-center", GAP)}>
+          <div class={cn("flex w-full min-w-0 flex-wrap items-center", GAP)}>
             <TagFilter
               tags={explorer.tags}
               value={explorer.selectedTags}
@@ -328,20 +342,20 @@
               onChange={explorer.onTagFilterChange}
             />
 
-            <div class="flex min-w-0 flex-1 justify-center px-1">
+            <div class="flex min-w-0 flex-[1_1_12rem] justify-center">
               <SearchInput
                 id="search-input"
                 class="w-full max-w-xl"
                 placeholder={i18n.t("placeholder-search")}
                 bind:value={explorer.searchInput}
-                showClear={explorer.isSearching}
+                showClear={explorer.isSearching || !!explorer.searchInput}
                 onClear={explorer.clearSearch}
                 onSearch={explorer.performSearch}
                 onkeydown={(e) => e.key === "Enter" && explorer.performSearch()}
               />
             </div>
 
-            <div class={cn("flex shrink-0 items-center", GAP)}>
+            <div class={cn("flex flex-wrap items-center", GAP)}>
               <Button type="button" variant="outline" onclick={explorer.runCleanup}>
                 <Trash2 class={ICON_SM} aria-hidden="true" />
                 {i18n.t("btn-cleanup")}
@@ -519,6 +533,7 @@
           profile={profile.userProfile}
           loading={profile.loadingProfile}
           onRefresh={profile.refreshProfile}
+          onSaved={profile.loadUserProfile}
           onCleanup={() => (profile.aiCleanupOpen = true)}
         />
       {/if}
@@ -564,5 +579,6 @@
   bind:open={explorer.trashOpen}
   items={explorer.trashItems}
   loading={explorer.trashLoading}
+  error={explorer.trashError}
   onRestore={explorer.restoreTrashItem}
 />

@@ -28,7 +28,7 @@
   onclick={() => onToggle(!checked)}
   onkeydown={onKeyDown}
 >
-  <span class="pointer-events-none inline-flex">
+  <span inert class="pointer-events-none inline-flex">
     <Checkbox {checked} tabindex={-1} />
   </span>
   {@render children?.()}

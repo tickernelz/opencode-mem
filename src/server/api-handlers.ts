@@ -168,9 +168,9 @@ async function collectDistinctTags(
   return Array.from(tagsMap.values());
 }
 
-export async function handleListTags(): Promise<
-  ApiResponse<{ project: TagInfo[]; user: TagInfo[] }>
-> {
+export async function handleListTags(
+  projectDirectory?: string
+): Promise<ApiResponse<{ project: TagInfo[]; user: TagInfo[] }>> {
   try {
     await ensureTursoReady();
     // Tags are stored as SQLite metadata; embedding model is not needed.
@@ -185,6 +185,18 @@ export async function handleListTags(): Promise<
       collectDistinctTags("user", "_user_"),
       tursoShardManager.getTagLabels(),
     ]);
+    // A new installation has no captured tags yet. Offer the host project so
+    // the explorer can create the first memory without inventing a scope.
+    if (projectDirectory && project.length === 0) {
+      const { getProjectTagInfo } = await import("../memory/tags.js");
+      const current = getProjectTagInfo(projectDirectory);
+      project.push({
+        tag: current.tag,
+        projectName: current.projectName,
+        projectPath: current.projectPath,
+        displayName: current.projectName || current.displayName,
+      });
+    }
     // Labels live beside the memories so a rename survives later captures,
     // which would otherwise reintroduce the capture-time display_name.
     const withLabels = (tags: TagInfo[]): TagInfo[] =>
@@ -876,10 +888,13 @@ export async function handleSearch(
       type: "memory",
       id: r.id,
       content: r.memory,
-      memoryType: r.metadata?.type,
+      memoryType: r.memoryType ?? r.metadata?.type,
       tags: r.tags,
       createdAt: safeToISOString(r.createdAt ?? r.metadata?.createdAt),
-      updatedAt: r.metadata?.updatedAt ? safeToISOString(r.metadata.updatedAt) : undefined,
+      updatedAt:
+        r.updatedAt || r.metadata?.updatedAt
+          ? safeToISOString(r.updatedAt ?? r.metadata?.updatedAt)
+          : undefined,
       similarity: r.similarity,
       metadata: r.metadata,
       displayName: r.displayName,

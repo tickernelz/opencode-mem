@@ -34,10 +34,11 @@
     profile: UserProfile | null;
     loading?: boolean;
     onRefresh?: () => void;
+    onSaved: () => void;
     onCleanup?: () => void;
   };
 
-  let { profile, loading = false, onRefresh, onCleanup }: Props = $props();
+  let { profile, loading = false, onRefresh, onSaved, onCleanup }: Props = $props();
 
   const PAGE_SIZE = 20;
   const i18n = useI18n();
@@ -163,7 +164,7 @@
         </Button>
         <Button type="button" variant="outline" onclick={() => (changelogOpen = true)}>
           <RotateCcwClock class={ICON_SM} aria-hidden="true" />
-          History
+          {i18n.t("btn-history")}
         </Button>
       </div>
     </div>
@@ -238,6 +239,6 @@
     index={itemIndex}
     action={itemAction}
     item={itemData}
-    onSaved={onRefresh}
+    {onSaved}
   />
 {/if}

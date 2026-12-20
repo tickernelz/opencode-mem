@@ -20,10 +20,9 @@ export function dateInfo(m: MemoryItem) {
   return { createdDate, updatedDate };
 }
 
-export function similarityLabel(m: MemoryItem, asFraction: boolean): string | null {
+export function similarityLabel(m: Pick<MemoryItem, "similarity">): string | null {
   if (m.similarity === undefined) return null;
-  if (asFraction) return `${Math.round(m.similarity * 100)}%`;
-  return `${m.similarity}%`;
+  return `${Math.round(m.similarity * 100)}%`;
 }
 
 export function memoryCardClass(opts: {

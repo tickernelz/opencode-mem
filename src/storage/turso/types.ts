@@ -40,6 +40,8 @@ export interface SearchResult {
   memory: string;
   similarity: number;
   createdAt?: number;
+  updatedAt?: number;
+  memoryType?: string;
   tags?: string[];
   metadata?: Record<string, unknown>;
   containerTag?: string;

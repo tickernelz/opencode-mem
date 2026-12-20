@@ -47,7 +47,7 @@
       ? i18n.t("btn-edit")
       : deleteStep === "2"
         ? i18n.t("confirm-delete-title")
-        : i18n.t("confirm-delete")
+        : i18n.t("confirm-delete-profile-item")
   );
 
   $effect(() => {
@@ -148,7 +148,7 @@
                 </span>
                 <FormField
                   id={`profile-step-${i}`}
-                  label={`Step ${i + 1}`}
+                  label={i18n.t("profile-step", { number: i + 1 })}
                   value={step}
                   class="flex-1"
                 >
@@ -158,7 +158,13 @@
                     oninput={(e) => updateStep(i, e.currentTarget.value)}
                   />
                 </FormField>
-                <Button type="button" variant="ghost" size="icon-xs" onclick={() => removeStep(i)}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label={`${i18n.t("label-ai-cleanup-remove-check")} ${i18n.t("profile-step", { number: i + 1 })}`}
+                  onclick={() => removeStep(i)}
+                >
                   <X class={ICON_SM} />
                 </Button>
               </div>
@@ -169,6 +175,9 @@
           </Button>
         </FormField>
       {/if}
+    {:else}
+      <p>{i18n.t("confirm-delete-profile-item")}</p>
+      <p class="wrap-anywhere text-muted-foreground">{description || category}</p>
     {/if}
   </form>
   {#snippet footer()}

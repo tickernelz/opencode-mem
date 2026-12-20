@@ -21,6 +21,7 @@ export function createMemoriesExplorer() {
   let statsTotal = $state(0);
   let loadingMemories = $state(true);
   let memoriesError = $state<string | null>(null);
+  let latestRequest = 0;
   let refreshing = $state(false);
   let showAuthWarning = $state(false);
   let migrationNeeded = $state(false);
@@ -37,6 +38,7 @@ export function createMemoriesExplorer() {
   let editType = $state("");
   let editTags = $state<string[]>([]);
   let trashOpen = $state(false);
+  let trashError = $state<string | null>(null);
   let trashLoading = $state(false);
   let trashItems = $state<
     Array<{
@@ -83,7 +85,7 @@ export function createMemoriesExplorer() {
     isSearching?: boolean;
     searchQuery?: string;
     selectedTags?: string[];
-  }) {
+  }): Promise<void> {
     const {
       currentPage: page,
       isSearching: searching,
@@ -95,6 +97,7 @@ export function createMemoriesExplorer() {
       currentPage: overrides?.page ?? snapshot().currentPage,
     };
 
+    const request = ++latestRequest;
     refreshing = true;
     memoriesError = null;
     let endpoint = `/api/v2/memories?page=${page}&pageSize=20&includePrompts=true`;
@@ -111,12 +114,18 @@ export function createMemoriesExplorer() {
       total: number;
       page: number;
     }>(endpoint);
+    // A previous search or periodic refresh may finish after a newer query.
+    if (request !== latestRequest) return;
+    // Deleting the last item on a page can leave the requested offset empty.
+    if (result.success && result.data && page > Math.max(1, result.data.totalPages)) {
+      return loadMemories({ ...overrides, page: Math.max(1, result.data.totalPages) });
+    }
     refreshing = false;
     loadingMemories = false;
 
     if (result.success && result.data) {
       memories = result.data.items;
-      totalPages = result.data.totalPages;
+      totalPages = Math.max(1, result.data.totalPages);
       totalItems = result.data.total;
       currentPage = result.data.page;
     } else {
@@ -184,6 +193,7 @@ export function createMemoriesExplorer() {
       clearSearch();
       return;
     }
+    if (query !== searchQuery) deselectAll();
     searchQuery = query;
     isSearching = true;
     currentPage = 1;
@@ -195,6 +205,7 @@ export function createMemoriesExplorer() {
   }
 
   function clearSearch() {
+    if (isSearching) deselectAll();
     searchQuery = "";
     searchInput = "";
     isSearching = false;
@@ -207,6 +218,7 @@ export function createMemoriesExplorer() {
   }
 
   function onTagFilterChange(value: string[]) {
+    deselectAll();
     selectedTags = value;
     currentPage = 1;
     isSearching = false;
@@ -257,12 +269,18 @@ export function createMemoriesExplorer() {
       toast.error(t("toast-add-error"));
       return;
     }
+    const target = tags.find((entry) => entry.tag === addTag);
     const tagsList = addTags.map((x) => x.trim()).filter(Boolean);
     const result = await fetchAPI("/api/v2/memories", {
       method: "POST",
       body: JSON.stringify({
         content,
         containerTag: addTag,
+        displayName: target?.displayName,
+        projectName: target?.projectName,
+        projectPath: target?.projectPath,
+        userName: target?.userName,
+        userEmail: target?.userEmail,
         type: addType || undefined,
         tags: tagsList,
       }),
@@ -303,7 +321,7 @@ export function createMemoriesExplorer() {
     const type = nextType ?? editType;
     const result = await fetchAPI(`/api/v2/memories/${editId}`, {
       method: "PUT",
-      body: JSON.stringify({ content, tags, type: type || undefined }),
+      body: JSON.stringify({ content, tags, type: type || (editType ? "other" : undefined) }),
     });
     await toastApiResult(result, {
       successKey: "toast-update-success",
@@ -321,7 +339,7 @@ export function createMemoriesExplorer() {
     memories = memories.map((item) => (item.id === id ? { ...item, tags: nextTags } : item));
     const result = await fetchAPI(`/api/v2/memories/${id}`, {
       method: "PUT",
-      body: JSON.stringify({ content: memory.content, tags: nextTags }),
+      body: JSON.stringify({ tags: nextTags }),
     });
     if (!result.success) {
       await loadMemories();
@@ -480,6 +498,7 @@ export function createMemoriesExplorer() {
 
   async function openTrash() {
     trashOpen = true;
+    trashError = null;
     trashLoading = true;
     const result = await fetchAPI<typeof trashItems>("/api/v2/memories/trash");
     trashLoading = false;
@@ -487,7 +506,7 @@ export function createMemoriesExplorer() {
       trashItems = result.data;
     } else {
       trashItems = [];
-      toast.error(result.error || t("toast-trash-load-failed"));
+      trashError = result.error || t("toast-trash-load-failed");
     }
   }
 
@@ -696,6 +715,9 @@ export function createMemoriesExplorer() {
     },
     set trashOpen(v: boolean) {
       trashOpen = v;
+    },
+    get trashError() {
+      return trashError;
     },
     get trashLoading() {
       return trashLoading;

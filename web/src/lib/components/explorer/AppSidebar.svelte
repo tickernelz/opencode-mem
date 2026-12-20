@@ -72,6 +72,22 @@
   /** Collapse is desktop-only; mobile drawer always shows labels. */
   const iconOnly = $derived(collapsed && !open);
 
+  let drawer: HTMLElement;
+  $effect(() => {
+    if (!open) return;
+    drawer.querySelector<HTMLButtonElement>("button")?.focus();
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = previous;
+      document.removeEventListener("keydown", onKey);
+    };
+  });
+
   function setOpen(next: boolean) {
     onOpenChange?.(next);
   }
@@ -80,7 +96,7 @@
     if (!shouldHandleSpaClick(event)) return;
     event.preventDefault();
     navigate(to);
-    setOpen(false);
+    if (open) setOpen(false);
   }
 
   function navClass(active: boolean) {
@@ -106,17 +122,19 @@
 {/if}
 
 <aside
+  bind:this={drawer}
+  id="app-sidebar"
   class={cn(
-    "inset-y-0 inset-s-0 z-50 flex h-svh shrink-0 flex-col overflow-hidden border-e border-sidebar-border bg-sidebar text-sidebar-foreground transition-[width,transform] duration-200 motion-reduce:transition-none",
-    "fixed top-0 translate-x-0!",
+    "inset-y-0 inset-s-0 z-50 flex h-svh shrink-0 flex-col overflow-y-auto border-e border-sidebar-border bg-sidebar text-sidebar-foreground transition-[width,translate] duration-200 motion-reduce:transition-none",
+    "fixed top-0",
     collapsed ? "md:w-16" : "md:w-64",
     "w-64",
-    open ? "translate-x-0" : "max-md:-translate-x-full max-md:rtl:translate-x-full"
+    open ? "translate-x-0" : "max-md:invisible max-md:-translate-x-full max-md:rtl:translate-x-full"
   )}
 >
   <div
     class={cn(
-      "flex shrink-0 items-center py-4",
+      "flex shrink-0 items-center py-4 max-md:px-2 max-md:gap-1",
       iconOnly ? "justify-center px-2" : cn(GAP_LOOSE, "px-4")
     )}
   >
@@ -134,7 +152,7 @@
         <Brain class={ICON} />
       </span>
       {#if !iconOnly}
-        <span class="min-w-0 truncate text-xl font-bold text-foreground-bright">
+        <span class="min-w-0 truncate text-base md:text-xl font-bold text-foreground-bright">
           {brand}
         </span>
       {/if}

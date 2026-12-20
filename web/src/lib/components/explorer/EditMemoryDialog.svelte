@@ -37,7 +37,7 @@
   $effect(() => {
     if (open) {
       draft = content;
-      draftType = type;
+      draftType = type === "other" ? "" : type;
       draftTags = [...tags];
     }
   });
@@ -62,9 +62,13 @@
   onOpenChange={handleOpenChange}
 >
   <form id="edit-memory-form" class={STACK_FORM} onsubmit={submit}>
-    <FormField id="edit-type" label={i18n.t("label-type")} value={draftType}>
+    <FormField id="edit-type" label={i18n.t("label-type")} floating={false} value={draftType}>
       <NativeSelect id="edit-type" bind:value={draftType}>
-        <option value=""></option>
+        {#if draftType && !MEMORY_TYPES.some((option) => option === draftType)}<option
+            value={draftType}
+          >
+            {draftType}
+          </option>{/if}
         {#each MEMORY_TYPES as memoryType (memoryType || "other")}
           <option value={memoryType}>
             {i18n.t(memoryType ? `opt-${memoryType}` : "opt-other")}
@@ -94,6 +98,7 @@
     <DialogActions
       onCancel={() => handleOpenChange(false)}
       primaryLabel={i18n.t("btn-save")}
+      primaryDisabled={!draft.trim()}
       onPrimary={() => submit()}
     />
   {/snippet}

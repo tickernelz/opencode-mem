@@ -43,6 +43,7 @@ describe("turso vector search", () => {
     `);
       expect(diskAnnIndexes).toHaveLength(0);
 
+      const updatedAt = Date.now();
       await tursoVectorSearch.insertVector(db, {
         id: "mem_test_1",
         content: "Turso native vector search",
@@ -50,8 +51,9 @@ describe("turso vector search", () => {
         tagsVector,
         containerTag,
         tags: "turso,vector",
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
+        type: "feature",
+        createdAt: updatedAt - 1000,
+        updatedAt,
       });
 
       const contentHit = await db.get<{ id: string }>(
@@ -96,6 +98,8 @@ describe("turso vector search", () => {
 
       expect(results.length).toBeGreaterThan(0);
       expect(results[0]?.id).toBe("mem_test_1");
+      expect(results[0]?.memoryType).toBe("feature");
+      expect(results[0]?.updatedAt).toBe(updatedAt);
       expect(results[0]?.similarity).toBeGreaterThan(0.5);
 
       const limitedResults = await tursoVectorSearch.searchInShard(

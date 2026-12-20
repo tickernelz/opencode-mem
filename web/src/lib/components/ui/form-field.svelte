@@ -41,7 +41,8 @@
 
 {#if srOnly || !floating}
   <div class={cn(spacing === "tight" ? STACK_DENSE : STACK_TIGHT, className)} {...rest}>
-    <label
+    <svelte:element
+      this={id ? "label" : "span"}
       for={id}
       class={cn(
         "flex items-center gap-2 text-xs font-medium leading-none select-none text-foreground",
@@ -50,7 +51,7 @@
       )}
     >
       {label}
-    </label>
+    </svelte:element>
     {@render children?.()}
   </div>
 {:else}

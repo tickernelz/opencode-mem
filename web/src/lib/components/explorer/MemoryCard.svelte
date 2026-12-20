@@ -55,12 +55,12 @@
 
   const pairPinned = $derived(memory?.isPinned || false);
   const pairDates = $derived(memory ? dateInfo(memory) : null);
-  const pairSim = $derived(memory ? similarityLabel(memory, true) : null);
+  const pairSim = $derived(memory ? similarityLabel(memory) : null);
   const promptIsLinked = $derived(!!item?.linkedMemoryId);
   const memoryPinned = $derived(item?.isPinned || false);
   const memoryIsLinked = $derived(!!item?.linkedPromptId);
   const memoryDates = $derived(item ? dateInfo(item) : null);
-  const memorySim = $derived(item ? similarityLabel(item, false) : null);
+  const memorySim = $derived(item ? similarityLabel(item) : null);
 </script>
 
 {#snippet tagsRow(tags: string[] | undefined, memoryId?: string)}
@@ -87,7 +87,7 @@
     {#if dates.updatedDate}
       <span>{i18n.t("date-updated")} {dates.updatedDate}</span>
     {/if}
-    <span>ID: {id}</span>
+    <span class="[overflow-wrap:anywhere]">ID: {id}</span>
   </div>
 {/snippet}
 
@@ -124,10 +124,10 @@
       checked={opts.selected}
       onCheckedChange={(v) => onSelect?.(id, v === true)}
       class="shrink-0"
-      aria-label={`Select ${title}`}
+      aria-label={i18n.t("select-item", { name: title })}
     />
     <h3 class={cn(CARD_TITLE, "min-w-0 flex-1")}>
-      <span class="truncate">{title}</span>
+      <span class="truncate" {title}>{title}</span>
       {#if projectLabel}
         <span class="font-normal text-muted-foreground">·</span>
         <span class="truncate font-normal text-muted-foreground" title={projectLabel}>

@@ -55,17 +55,16 @@
 >
   <form id="add-memory-form" class={STACK_FORM} onsubmit={submit}>
     <div class="grid sm:grid-cols-2 {GAP_LOOSE}">
-      <FormField id="add-tag" label={i18n.t("label-tag")} value={tag}>
+      <FormField id="add-tag" label={i18n.t("label-tag")} floating={false} value={tag}>
         <NativeSelect id="add-tag" required bind:value={tag}>
-          <option value=""></option>
+          <option value="" disabled>{i18n.t("opt-select-tag")}</option>
           {#each tags as item (item.tag)}
             <option value={item.tag}>{item.displayName || item.tag}</option>
           {/each}
         </NativeSelect>
       </FormField>
-      <FormField id="add-type" label={i18n.t("label-type")} value={type}>
+      <FormField id="add-type" label={i18n.t("label-type")} floating={false} value={type}>
         <NativeSelect id="add-type" bind:value={type}>
-          <option value=""></option>
           {#each MEMORY_TYPES as memoryType (memoryType || "other")}
             <option value={memoryType}>
               {i18n.t(memoryType ? `opt-${memoryType}` : "opt-other")}
@@ -96,6 +95,7 @@
     <DialogActions
       onCancel={() => handleOpenChange(false)}
       primaryLabel={i18n.t("btn-add-memory")}
+      primaryDisabled={!tag || !content.trim()}
       onPrimary={() => submit()}
     />
   {/snippet}

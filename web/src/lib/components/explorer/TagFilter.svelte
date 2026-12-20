@@ -35,6 +35,7 @@
     onChange,
   }: Props = $props();
 
+  let renameInput: HTMLInputElement | undefined = $state();
   let open = $state(false);
   let query = $state("");
   let renamingTag = $state<string | null>(null);
@@ -67,6 +68,7 @@
   function startRename(tag: TagOption) {
     renamingTag = tag.tag;
     draftLabel = tag.displayName || tag.tag;
+    queueMicrotask(() => renameInput?.select());
   }
 
   async function commitRename() {
@@ -82,6 +84,7 @@
   $effect(() => {
     if (!open) {
       query = "";
+      renamingTag = null;
       return;
     }
     const onPointer = (event: PointerEvent) => {
@@ -105,7 +108,7 @@
     variant="outline"
     class={cn(active && "border-primary/50 text-primary")}
     aria-expanded={open}
-    aria-haspopup="dialog"
+    aria-haspopup="menu"
     aria-label={title}
     {title}
     onclick={() => (open = !open)}
@@ -139,6 +142,7 @@
     >
       <div class="p-2">
         <input
+          name="filter-tags"
           bind:value={query}
           class={cn(FIELD_INPUT, "mb-2")}
           placeholder={searchPlaceholder}
@@ -183,13 +187,17 @@
                 }}
               >
                 <input
+                  name="tag-label"
                   bind:value={draftLabel}
-                  class={FIELD_INPUT}
+                  class={cn(FIELD_INPUT, "min-w-0")}
                   aria-label={renameLabel}
                   maxlength={120}
-                  autofocus
+                  bind:this={renameInput}
                   onkeydown={(event) => {
-                    if (event.key === "Escape") renamingTag = null;
+                    if (event.key === "Escape") {
+                      event.stopPropagation();
+                      renamingTag = null;
+                    }
                   }}
                 />
                 <Button type="submit" variant="outline" size="sm">{saveLabel}</Button>

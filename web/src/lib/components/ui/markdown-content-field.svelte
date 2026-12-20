@@ -39,7 +39,9 @@
 
 <div class="space-y-2">
   <div class={cn("flex items-center justify-between", GAP_TIGHT)}>
-    <label for={id} class="text-xs font-medium text-foreground">{label}</label>
+    {#if mode === "edit"}<label for={id} class="text-xs font-medium text-foreground">
+        {label}
+      </label>{:else}<span class="text-xs font-medium text-foreground">{label}</span>{/if}
     <div class={cn("flex items-center", GAP_TIGHT)}>
       <Button
         type="button"

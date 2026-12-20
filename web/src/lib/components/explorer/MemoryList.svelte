@@ -116,7 +116,7 @@
 {/snippet}
 
 <div class={STACK}>
-  <div class={cn("flex items-center", GAP)}>
+  <div class={cn("flex flex-wrap items-center", GAP)}>
     <Checkbox
       checked={allPageSelected}
       indeterminate={somePageSelected && !allPageSelected}
@@ -156,7 +156,7 @@
     {#if loading && memories.length === 0}
       <EmptyState>{i18n.t("loading-init")}</EmptyState>
     {:else if error}
-      <EmptyState class="text-destructive">Error: {error}</EmptyState>
+      <EmptyState class="text-destructive">{error}</EmptyState>
     {:else if groups.length === 0}
       <EmptyState>{i18n.t("empty-memories")}</EmptyState>
     {:else if partitioned.pinned.length > 0}
