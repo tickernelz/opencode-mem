@@ -15,14 +15,13 @@ on:
     paths:
       - "package.json"
       - "bun.lock"
-      - "src/embedding/embedding.ts"
-      - "src/embedding/onnxruntime-resolve.ts"
+      - "src/embedding/**"
       - "src/shared/runtime-require.ts"
       - "scripts/verify-embedding-backend.mjs"
       - "scripts/verify-nested-onnxruntime-fixture.mjs"
       - "scripts/fixtures/compiled-host-entry.mjs"
       - "tests/shared/runtime-require.test.ts"
-      - "tests/embedding/onnxruntime-resolve.test.ts"
+      - "tests/embedding/**"
       - ".github/workflows/embedding-backend.yml"
   schedule:
     # Weekly full-matrix embedding verify (Monday 07:00 UTC)

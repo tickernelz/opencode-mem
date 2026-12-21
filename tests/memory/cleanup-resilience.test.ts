@@ -79,6 +79,7 @@ mock.module(${JSON.stringify(shardManagerUrl)}, () => ({
         : [],
     ensureShardSchema: async () => {},
     decrementVectorCount: async () => {},
+    decrementVectorCountBy: async (id, count) => logs.push({msg: "batch decrement", id, count}),
   },
 }));
 
@@ -163,6 +164,7 @@ console.log(JSON.stringify({ result1, result2, vacuumCalls, logs }));
 describe("cleanup resilience", () => {
   it("counts deleted prompt rows and includes purged trash in the shard scope", () => {
     const result = runCleanupScenario({});
+    expect(result.parsed.logs).toContainEqual({ msg: "batch decrement", id: "proj-1", count: 1 });
     expect(result.parsed.result1).toMatchObject({
       promptsDeleted: 2,
       deletedCount: 2,

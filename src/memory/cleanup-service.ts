@@ -1,3 +1,4 @@
+import { retirePurgedMarkdown } from "../storage/markdown/purge.js";
 import { tursoShardManager } from "../storage/turso/shard-manager.js";
 import { tursoVectorSearch } from "../storage/turso/vector-search.js";
 import { tursoConnectionManager } from "../storage/turso/connection-manager.js";
@@ -105,7 +106,7 @@ export class CleanupService {
         try {
           oldMemories = await db.all(
             `
-          SELECT id, is_pinned FROM memories
+          SELECT id, is_pinned, metadata FROM memories
           WHERE updated_at < ? AND deleted_at IS NULL
         `,
             [cutoffTime]
@@ -138,6 +139,7 @@ export class CleanupService {
               // IdxDelete quarantine (soft-delete) — do not count as hard-deleted.
               continue;
             }
+            retirePurgedMarkdown(String(memory.id), memory.metadata);
             deletedByScope[shard.scope]++;
             await tursoShardManager.decrementVectorCount(shard.id);
           } catch (error) {
@@ -148,12 +150,19 @@ export class CleanupService {
         // Hard-purge soft-deleted trash past retention.
         const trashCutoff = Date.now() - CONFIG.dreaming.trashRetentionDays * 24 * 60 * 60 * 1000;
         try {
+          const metadata = new Map<string, unknown>();
+          if (CONFIG.memoryBackend === "markdown" && CONFIG.markdownPath) {
+            const candidates = await db.all(
+              "SELECT id, metadata FROM memories WHERE deleted_at < ?",
+              [trashCutoff]
+            );
+            for (const row of candidates) metadata.set(String(row.id), row.metadata);
+          }
           const purged = await tursoVectorSearch.purgeDeletedBefore(db, trashCutoff);
           deletedByScope[shard.scope] += purged.length;
-          for (const _id of purged) {
-            await tursoShardManager.decrementVectorCount(shard.id);
-          }
+          for (const id of purged) retirePurgedMarkdown(id, metadata.get(id));
           if (purged.length > 0) {
+            await tursoShardManager.decrementVectorCountBy(shard.id, purged.length);
             log("Cleanup: purged trash", { count: purged.length, shardId: shard.id });
           }
         } catch (error) {

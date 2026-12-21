@@ -24,7 +24,6 @@
     "@types/node": "^26.6.12",
     "bits-ui": "^2.24.0",
     "clsx": "^2.1.1",
-    "prettier-plugin-svelte": "^4.2.0",
     "svelte": "^5.60.2",
     "svelte-check": "^4.7.9",
     "tailwind-merge": "^3.7.3",

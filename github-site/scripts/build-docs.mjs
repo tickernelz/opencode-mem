@@ -12,7 +12,7 @@ const searchOut = resolve(site, "src/data/docs-search.json");
 const failures = [];
 const searchEntries = [];
 
-function parse(markdown) {
+function parse(markdown, file) {
   const lines = markdown.split("\n");
   const headings = [];
   let fence = null;
@@ -25,13 +25,51 @@ function parse(markdown) {
     }
     if (fence) return;
     const heading = line.match(/^(#{1,6})\s+(.+?)\s*#*\s*$/);
-    if (heading) headings.push({ level: heading[1].length, text: heading[2], line: index });
+    if (!heading) return;
+    const link = heading[2].match(/^\[(.+)\]\(([^\s#]+\.md)#([^\s]+)\)$/);
+    headings.push({
+      file,
+      level: heading[1].length,
+      text: link ? link[1] : heading[2],
+      link,
+      line: index,
+    });
   });
   const slugger = new GithubSlugger();
   for (const [i, heading] of headings.entries()) {
     heading.anchor = slugger.slug(heading.text);
     const end = i + 1 < headings.length ? headings[i + 1].line : lines.length;
     heading.body = lines.slice(heading.line + 1, end);
+  }
+  return headings;
+}
+
+// Linked README headings keep the original outline and anchors in every locale.
+async function loadSections(file) {
+  const headings = parse(await readFile(resolve(repo, file), "utf8"), file);
+  const guides = new Map();
+  for (const heading of headings) {
+    if (!heading.link) continue;
+    const [, , path, anchor] = heading.link;
+    const guide = posix.join(posix.dirname(file), path);
+    if (!guide.startsWith("docs/")) throw new Error(`${file}: invalid guide path ${path}`);
+    if (!guides.has(guide)) {
+      guides.set(guide, parse(await readFile(resolve(repo, guide), "utf8"), guide));
+    }
+    const section = guides.get(guide).find((h) => h.anchor === anchor);
+    if (!section || section.text !== heading.text || heading.body.some((line) => line.trim())) {
+      throw new Error(
+        `${file}:${heading.line + 1}: expected a standalone link matching ${guide}#${anchor}`
+      );
+    }
+    heading.file = guide;
+    heading.body = section.body;
+    section.used = true;
+  }
+  for (const [guide, sections] of guides) {
+    for (const section of sections) {
+      if (!section.used) failures.push(`${guide}:${section.line + 1}: missing link in ${file}`);
+    }
   }
   return headings;
 }
@@ -47,7 +85,7 @@ function lastChange(file) {
   }
 }
 
-const english = parse(await readFile(resolve(repo, map.source), "utf8"));
+const english = await loadSections(map.source);
 const claimed = new Map();
 for (const page of map.pages) {
   for (const section of page.sections) {
@@ -85,12 +123,10 @@ function alignTranslation(lang, translated) {
   return byEnglish;
 }
 
-const languages = [
-  { lang: "", file: map.source, sections: new Map(english.map((h) => [h.text, h])) },
-];
+const languages = [{ lang: "", sections: new Map(english.map((h) => [h.text, h])) }];
 for (const [lang, file] of Object.entries(map.translations)) {
-  const aligned = alignTranslation(lang, parse(await readFile(resolve(repo, file), "utf8")));
-  if (aligned) languages.push({ lang, file, sections: aligned });
+  const aligned = alignTranslation(lang, await loadSections(file));
+  if (aligned) languages.push({ lang, sections: aligned });
 }
 
 function route(lang, slug) {
@@ -117,6 +153,10 @@ const dropLines = map.dropLines.map((pattern) => new RegExp(pattern));
 function rewriteLinks(text, file, targets, lang, slug) {
   return text.replace(/(!?)\[([^\]]*)\]\(([^)\s]+)\)/g, (whole, bang, label, href) => {
     if (/^[a-z]+:/i.test(href) || href.startsWith("//")) return whole;
+    const path = posix.normalize(posix.join(posix.dirname(file), href.split("#")[0]));
+    if (path === (map.translations[lang] ?? map.source) && href.includes("#")) {
+      href = href.slice(href.indexOf("#"));
+    }
     if (href.startsWith("#")) {
       const target =
         targets.get(href.slice(1)) ?? (lang ? englishTargets.get(href.slice(1)) : undefined);
@@ -128,7 +168,6 @@ function rewriteLinks(text, file, targets, lang, slug) {
       }
       return `${bang}[${label}](${target})`;
     }
-    const path = posix.normalize(posix.join(posix.dirname(file), href.split("#")[0]));
     const kind = bang ? "raw" : "blob";
     const hash = href.includes("#") ? href.slice(href.indexOf("#")) : "";
     return `${bang}[${label}](${map.repository}/${kind}/main/${path}${hash})`;
@@ -173,14 +212,17 @@ const configSource = (
 
 await rm(outRoot, { recursive: true, force: true });
 let written = 0;
-for (const { lang, file, sections } of languages) {
+const dates = new Map();
+for (const { lang, sections } of languages) {
   const targets = anchorTargets(sections, lang);
-  const updated = lastChange(file);
   for (const page of map.pages) {
     const present = page.sections.map((name) => sections.get(name)).filter(Boolean);
     if (present.length === 0) continue;
     if (lang && present.length !== page.sections.length) continue;
     const [first, ...rest] = present;
+    const { file } = first;
+    if (!dates.has(file)) dates.set(file, lastChange(file));
+    const updated = dates.get(file);
     const title = lang || !page.title ? first.text.replace(/`/g, "") : page.title;
     const firstBody = first.body.filter((line) => !dropLines.some((re) => re.test(line)));
     const parts = [firstBody.join("\n")];

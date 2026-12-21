@@ -8,7 +8,7 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, sep } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { formatMissingOptionalEmbeddingStackError } from "./optional-embedding-stack.js";
 
 export const TRANSFORMERS_PACKAGE = ["@huggingface", "transformers"].join("/");
@@ -158,9 +158,4 @@ export function resolveTransformersCjsEntry(options: {
     ),
     { cause: errors[0] }
   );
-}
-
-/** Test helper: expose path→fileURL conversion for Bun resolve roots. */
-export function toFileUrlIfNeeded(path: string): string {
-  return path.startsWith("file:") ? path : pathToFileURL(path).href;
 }

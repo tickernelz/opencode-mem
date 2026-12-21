@@ -9,13 +9,7 @@ import {
   type ReconcileResult,
   type VaultIndexEntry,
 } from "./reconcile.js";
-import {
-  deleteVaultFile,
-  ensureVaultDir,
-  listMarkdownFiles,
-  pluginMemoryRelPath,
-  writeVaultFile,
-} from "./vault.js";
+import { ensureVaultDir, listMarkdownFiles, pluginMemoryRelPath, writeVaultFile } from "./vault.js";
 import { markdownVaultWatcher } from "./watcher.js";
 
 export interface MarkdownMemoryWriteInput extends MemoryCaptureMetadata {
@@ -70,21 +64,6 @@ export function writeMemoryMarkdownFile(input: MarkdownMemoryWriteInput): string
   markdownVaultWatcher.noteSelfWrite(relPath);
   writeVaultFile(root, relPath, markdown);
   return relPath;
-}
-
-/**
- * Delete the vault file for a memory. Prefers `metadata.markdownRelPath` when
- * provided (imported wiki pages); otherwise falls back to `{id}.md`.
- */
-export function deleteMemoryMarkdownFile(id: string, markdownRelPath?: string | null): boolean {
-  const root = getMarkdownPath();
-  if (!root) return false;
-  const relPath =
-    typeof markdownRelPath === "string" && markdownRelPath.trim()
-      ? markdownRelPath.trim().replace(/\\/g, "/")
-      : pluginMemoryRelPath(id);
-  markdownVaultWatcher.noteSelfWrite(relPath);
-  return deleteVaultFile(root, relPath);
 }
 
 export async function startMarkdownBackend(): Promise<ReconcileResult | null> {

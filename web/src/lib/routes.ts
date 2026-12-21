@@ -35,19 +35,6 @@ export function pathForView(view: AppView): string {
   return ROUTES.project;
 }
 
-export function isAppPath(pathname: string): boolean {
-  const path = normalizePath(pathname);
-  return (
-    path === ROUTES.home ||
-    path === ROUTES.project ||
-    path === ROUTES.profile ||
-    path === ROUTES.skills ||
-    path === ROUTES.markdown ||
-    path === ROUTES.stats ||
-    path === ROUTES.model
-  );
-}
-
 /** Canonical app path — `/` redirects to project memories. */
 export function resolveAppPath(pathname: string): string {
   const path = normalizePath(pathname);

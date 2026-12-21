@@ -233,10 +233,11 @@ export class EmbeddingSubprocessClient {
     if (this.child && !this.child.killed) return;
     if (this.startPromise) return this.startPromise;
 
-    this.startPromise = this.spawnChild().finally(() => {
-      this.startPromise = null;
+    const start = this.spawnChild().finally(() => {
+      if (this.startPromise === start) this.startPromise = null;
     });
-    return this.startPromise;
+    this.startPromise = start;
+    return start;
   }
 
   private async spawnChild(): Promise<void> {
@@ -291,7 +292,7 @@ export class EmbeddingSubprocessClient {
       const onError = (error: Error) => {
         if (settled) return;
         settled = true;
-        this.child = null;
+        if (this.child === child) this.child = null;
         reject(error);
       };
       child.once("spawn", onSpawn);
@@ -332,6 +333,7 @@ export class EmbeddingSubprocessClient {
     });
 
     child.on("exit", (code, signal) => {
+      if (this.child !== child) return;
       const err = new Error(
         `embedding-worker exited (code=${code ?? "null"} signal=${signal ?? "null"})`
       );

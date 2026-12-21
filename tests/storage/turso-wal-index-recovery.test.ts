@@ -14,47 +14,13 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { ConnectFactory } from "../../src/storage/turso/connection-manager.js";
 import { cleanupTursoTestDirectory } from "./turso-test-utils.js";
-
-const SHORT_READ = "I/O error: short read on WAL frame at offset 4096: expected 4096 bytes, got 0";
-const INVALID_PAGE = "Corrupt database: Invalid page type: 0";
-
-function stubDatabase(integrityRows: Array<Record<string, unknown>>) {
-  return {
-    async exec() {},
-    async run() {
-      return { changes: 0, lastInsertRowid: 0 };
-    },
-    async get(sql: string) {
-      if (sql === "PRAGMA integrity_check") return integrityRows[0];
-      if (sql === "PRAGMA foreign_keys") return { foreign_keys: 1 };
-      return undefined;
-    },
-    async all(sql: string) {
-      if (sql === "PRAGMA integrity_check") return integrityRows;
-      if (sql === "PRAGMA foreign_keys") return [{ foreign_keys: 1 }];
-      return [];
-    },
-    async batch() {
-      return [];
-    },
-    transactionAsync() {
-      return {
-        immediate: async () => undefined,
-        deferred: async () => undefined,
-      };
-    },
-    async close() {},
-  } as any;
-}
-
-function recoveryEntries(baseDir: string): string[] {
-  const root = join(baseDir, "recovery");
-  return existsSync(root) ? readdirSync(root).sort() : [];
-}
-
-function quarantineDirs(baseDir: string): string[] {
-  return recoveryEntries(baseDir).filter((entry) => !entry.endsWith(".lock"));
-}
+import {
+  SHORT_READ,
+  INVALID_PAGE,
+  stubDatabase,
+  recoveryEntries,
+  quarantineDirs,
+} from "./turso-wal-fixtures.js";
 
 describe("turso WAL index recovery", () => {
   let baseDir: string;
@@ -512,30 +478,5 @@ describe("turso WAL index recovery", () => {
     expect(calls).toHaveLength(1);
     expect(recoveryEntries(baseDir)).toEqual([]);
     expect(existsSync(`${dbPath}-tshm`)).toBe(true);
-  });
-
-  it("drops multiprocess_wal when tursoMultiprocessWal is false", async () => {
-    const { CONFIG } = await import("../../src/config.js");
-    const { buildConnectOptions, tursoExperimentalFeatures } =
-      await import("../../src/storage/turso/connection-manager.js");
-    try {
-      CONFIG.tursoMultiprocessWal = false;
-      expect(tursoExperimentalFeatures("linux")).toEqual(["encryption", "vacuum"]);
-      expect(buildConnectOptions()).toEqual({ experimental: ["encryption", "vacuum"] });
-    } finally {
-      CONFIG.tursoMultiprocessWal = true;
-    }
-
-    expect(tursoExperimentalFeatures("linux")).toEqual([
-      "encryption",
-      "vacuum",
-      "multiprocess_wal",
-    ]);
-    expect(tursoExperimentalFeatures("linux", false)).toEqual(["encryption", "vacuum"]);
-    expect(tursoExperimentalFeatures("linux", true)).toEqual([
-      "encryption",
-      "vacuum",
-      "multiprocess_wal",
-    ]);
   });
 });

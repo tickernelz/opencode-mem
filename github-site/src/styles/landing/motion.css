@@ -1,0 +1,101 @@
+@keyframes reveal-text {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0.001;
+    transform: translateY(28px);
+  }
+}
+
+@keyframes draw {
+  from {
+    stroke-dashoffset: 600;
+  }
+}
+
+@keyframes settle {
+  from {
+    transform: perspective(1600px) rotateX(10deg) translateY(36px) scale(0.95);
+  }
+}
+
+@keyframes halo {
+  from {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+}
+
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .section-head,
+    .features__head,
+    .install__head,
+    .step,
+    .feature,
+    .proof__row li,
+    .privacy__list li {
+      animation: rise linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 70%;
+    }
+
+    .contrast__log li {
+      animation: rise linear both;
+      animation-timeline: view();
+      animation-range: entry calc(10% + var(--i) * 12%) cover 35%;
+    }
+
+    .nested__branch {
+      stroke-dasharray: 600;
+      animation: draw linear both;
+      animation-timeline: view();
+      animation-range: entry calc(20% + var(--i) * 10%) cover 50%;
+    }
+
+    .nested__halo {
+      transform-origin: 444px 180px;
+      animation: halo linear both;
+      animation-timeline: view();
+      animation-range: cover 30% cover 50%;
+    }
+
+    .showcase__frame {
+      transform-origin: 50% 100%;
+      animation: settle linear both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 40%;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat[data-state] .chat__answer,
+  .chat[data-state] .chat__memory {
+    animation: none;
+    opacity: 1;
+  }
+
+  .button,
+  .memcard,
+  .field canvas,
+  .field .graph-svg,
+  .terminal__idle,
+  .dream__key {
+    transition: none;
+  }
+}

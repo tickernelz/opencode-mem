@@ -250,297 +250,25 @@ Options de premier niveau couramment ajustées :
 
 Les limites de contexte du profil sont définies par `userProfileInjectPreferences` (défaut `5`), `userProfileInjectPatterns` (`5`) et `userProfileInjectWorkflows` (`3`). Elles contrôlent le nombre d'éléments injectés dans la conversation LLM, pas le nombre affiché dans l'interface web. Les clés `maxProfileItems` / `userProfileDisplay*` ont été retirées en 3.0 ; utilisez `userProfileInjectPreferences`, `userProfileInjectPatterns` et `userProfileInjectWorkflows`.
 
-### Backend coffre Markdown (`memoryBackend`)
+### [Backend coffre Markdown (`memoryBackend`)](../../docs/fr/configuration.md#backend-coffre-markdown-memorybackend)
 
-Par défaut, les mémoires vivent uniquement dans Turso sous `storagePath`. Vous pouvez optionnellement définir un **dossier Markdown générique** comme source de vérité (fichiers `.md` simples compatibles Obsidian/Raneto — pas une intégration spécifique à Obsidian) :
+### [Capture et injection des messages de chat (`chatMessage`)](../../docs/fr/configuration.md#capture-et-injection-des-messages-de-chat-chatmessage)
 
-```jsonc
-{
-  "memoryBackend": "markdown",
-  "markdownPath": "~/Documents/LLM-Wiki",
-}
-```
+### [Mise à jour à la capture (optionnel)](../../docs/fr/configuration.md#mise-à-jour-à-la-capture-optionnel)
 
-Les fichiers de coffre créés par le plugin préservent la provenance de capture (`promptId`, `sessionID` et `captureTimestamp`) pour que la réindexation puisse restaurer ces champs. Les fichiers legacy sans ces champs conservent les métadonnées correspondantes déjà dans l'index. Une provenance déjà absente du fichier et de l'index ne peut pas être récupérée automatiquement.
+### [Dreaming (consolidation optionnelle des mémoires)](../../docs/fr/configuration.md#dreaming-consolidation-optionnelle-des-mémoires)
 
-| Clé | Défaut | Rôle |
-| --- | --- | --- |
-| `memoryBackend` | `"database"` | `"database"` garde le contenu dans Turso. `"markdown"` utilise tous les fichiers `.md` sous `markdownPath` comme source de vérité. |
-| `markdownPath` | — | Requis quand `memoryBackend` vaut `"markdown"`. Chemin absolu ou `~/…` vers le dossier du coffre. Pas de sous-dossier de mémoires séparé — le chemin _est_ le store. |
+### [Choisir / configurer les embeddings](../../docs/fr/configuration.md#choisir--configurer-les-embeddings)
 
-Quand le mode Markdown est actif :
+### [Portée des mémoires](../../docs/fr/configuration.md#portée-des-mémoires)
 
-- Les mémoires créées par le plugin sont écrites en `{id}.md` avec frontmatter YAML + corps.
-- Les notes existantes du dossier (tout style de page Markdown) sont importées/indexées ; Turso n'est qu'un index de recherche sémantique reconstructible.
-- Les ajouts/modifications/suppressions de fichiers sont surveillés et réindexés ; l'interface web n'affiche une page latérale **Markdown** (statut, liste des fichiers, réindexation) que dans ce mode.
-- Passer à Markdown reconstruit l'index depuis le dossier. Les lignes uniquement en base sans fichier correspondant ne sont abandonnées qu'après un scan lisible et complet d'un coffre non vide. Exportez d'abord avec `memory export` si vous devez garder les anciennes mémoires en base.
-- La réconciliation ignore la suppression et avertit quand le coffre est absent, illisible, seulement partiellement scanné ou traité, ou ne contient aucun fichier Markdown ; les mémoires indexées existantes sont conservées. Restaurez ou réparez le coffre, puis réindexez. Pour retirer intentionnellement la mémoire indexée du dernier fichier, supprimez explicitement cette mémoire via l'outil ou l'interface web.
-- Un coffre sain et non vide permet toujours la suppression définitive de mémoires indexées dont les fichiers sont absents. Exportez ou sauvegardez d'abord : ces garde-fous ne sont pas une sauvegarde et ne peuvent pas détecter une synchronisation incomplète qui ressemble à un coffre sain et non vide.
+### [Authentification Basic HTTP de l'interface web](../../docs/fr/configuration.md#authentification-basic-http-de-linterface-web)
 
-### Capture et injection des messages de chat (`chatMessage`)
+### [Partager une mémoire de projet entre des dépôts imbriqués](../../docs/fr/projects.md#partager-une-mémoire-de-projet-entre-des-dépôts-imbriqués)
 
-Ces réglages vivent sous la clé `chatMessage` dans `~/.config/opencode/opencode-mem.jsonc` :
+### [Déplacer ou récupérer des mémoires de projet](../../docs/fr/projects.md#déplacer-ou-récupérer-des-mémoires-de-projet)
 
-| Option | Défaut | Rôle |
-| --- | --- | --- |
-| `enabled` | `true` | Capture les prompts utilisateur rédigés et injecte le contexte mémoire. |
-| `recall` | `"relevant"` | Comment les mémoires injectées sont choisies : `"relevant"` embedde et cherche à chaque tour ; `"both"` complète avec Newest-N. L'ancien `"recent"` est mappé vers `"relevant"`. Le contexte se rafraîchit toujours à chaque tour rédigé (issue #460). |
-| `recallScope` | `"default"` | Portée du rappel automatique : `"default"` suit `memory.defaultScope`, ou force `"project"` / `"all-projects"`. Lors d'une recherche sur tous les projets, les résultats du projet actuel reçoivent un petit bonus de similarité. |
-| `similarityThreshold` | (premier niveau) | Plancher optionnel par injection ; sinon utilise le `similarityThreshold` de premier niveau. |
-| `maxMemories` / `excludeCurrentSession` / `maxAgeDays` | `3` / `true` / — | Combien de mémoires le contexte injecté contient, si les mémoires capturées dans la session actuelle sont exclues, et une coupure d'âge optionnelle en jours. |
-| `filterInjectedPrompts` | `true` | Ignore le texte de prompt injecté par l'hôte ou par d'autres plugins OpenCode (rappels système, directives d'orchestration, notifications de tâches en arrière-plan) pour qu'il ne soit jamais stocké comme si l'utilisateur l'avait tapé. |
-| `injectionMarkers` | intégrés | Marqueurs supplémentaires identifiant les blocs injectés ; ajoutés à la liste intégrée, jamais en remplacement. |
-| `captureChildSessions` | `false` | Capture les prompts des sessions enfants d'orchestrateur (sessions avec un `parentID`, p. ex. les enfants task/subagent d'OpenCode). Leurs messages « utilisateur » sont écrits par l'agent parent, pas par vous, donc par défaut ils ne sont ni stockés, ni auto-capturés, ni utilisés pour l'apprentissage du profil, ni dotés d'un contexte mémoire injecté. |
-
-Les exclusions de session et d'âge s'appliquent avant la limite de mémoires injectées, si bien que les mémoires exclues ne consomment pas d'emplacements qui pourraient contenir des mémoires éligibles. Mettre `chatMessage.maxMemories` à `0` désactive l'injection des mémoires de projet tout en permettant l'injection du profil utilisateur quand elle est activée.
-
-Les tags de mémoires injectées identifient `selection="recent"` ou `selection="semantic"`. Les sélections récentes (y compris le repli et le remplissage récent dans `both`) n'ont pas de score numérique. Les sélections sémantiques portent un `retrieval_score` fini quand il est disponible ; c'est un signal de classement qui peut inclure le bonus de projet actuel, pas une probabilité de pertinence ou d'exactitude factuelle. Les scores absents ou invalides sont omis. Cela remplace l'ancien attribut de prompt `relevance="...%"` sans changer la sélection, l'ordre, le contenu ou la provenance des mémoires. La compaction conserve son format existant.
-
-Quand le rappel sémantique échoue (par exemple, embedding indisponible), `relevant` et `both` se replient sur la liste récente existante avec les mêmes restrictions de portée, nombre, session et âge. Une recherche réussie sans correspondance éligible reste vide en `relevant` ; `both` se remplit toujours depuis les récentes comme d'habitude. Les avertissements de shard partiel ne déclenchent pas le repli d'échec. Si le repli récent échoue aussi, le rappel reste vide et non fatal. Le repli de requête absente et le comportement de rafraîchissement par tour sont inchangés.
-
-### Mise à jour à la capture (optionnel)
-
-Chemin opt-in qui garde les mémoires à jour quand les faits changent. Quand `updateOnCaptureEnabled` vaut `true`, l'auto-capture embedde le nouveau résumé, cherche des mémoires similaires au-dessus d'`updateOnCaptureSimilarityThreshold` (défaut `0.75`), et demande au modèle de capture de choisir `add`, `update` (réécriture sur place) ou `supersede` (sauvegarde de la nouvelle + suppression douce de l'ancienne en corbeille). Les mémoires épinglées sont ignorées. Désactivé par défaut pour que les installations existantes gardent le comportement ajout-seul.
-
-```jsonc
-"updateOnCaptureEnabled": true,
-"updateOnCaptureSimilarityThreshold": 0.75,
-"updateOnCaptureMaxCandidates": 5,
-```
-
-Astuce : avec `Xenova/nomic-embed-text-v1`, activer `embeddingUseTaskPrefixes: true` (et optionnellement abaisser le `similarityThreshold` du rappel) améliore souvent la qualité des correspondances pour les mémoires longues. En 3.0 la valeur par défaut est `true` ; après mise à niveau, ré-embeddez ou définissez `embeddingUseTaskPrefixes: false`.
-
-### Dreaming (consolidation optionnelle des mémoires)
-
-Passe d'arrière-plan opt-in qui trouve les mémoires **liées** (via `dreaming.relatedThreshold`, défaut `0.75`, indépendant d'`deduplicationSimilarityThreshold`), demande à l'`opencodeProvider` / `opencodeModel` configuré (avec `memoryModel` / `memoryApiUrl` en repli, même ordre de canaux que l'auto-capture) de `merge`, `update`, `supersede`, `keep` ou `flag` les contradictions, et supprime doucement les lignes remplacées vers une corbeille récupérable. Les mémoires épinglées ne sont jamais touchées. Mettez `dreaming.crossProject: true` (ou `memory.defaultScope: "all-projects"`) pour grouper au-delà des tags de projet ; la portée utilisateur reste séparée. Configurez sous `dreaming` dans `opencode-mem.jsonc`. `dreaming.enabled` (défaut `false`) ne contrôle que l'exécution planifiée en arrière-plan — le bouton **Dream** de l'interface web et `POST /api/v2/dreaming/run` fonctionnent toujours quand il est false (mode manuel seul). Les lignes supprimées doucement sont purgées définitivement après `dreaming.trashRetentionDays` lors du nettoyage normal. L'interface web expose aussi la **Corbeille** (restauration).
-
-### Choisir / configurer les embeddings
-
-Les embeddings alimentent la recherche de similarité des mémoires et du profil utilisateur. Configurez-les dans le même fichier (`~/.config/opencode/opencode-mem.jsonc`). Il n'y a **pas de backend MLX** — les embeddings locaux utilisent `@huggingface/transformers` avec ONNX, pas Apple MLX.
-
-**Local (défaut) :** ne définissez qu'`embeddingModel`. Au premier usage, le modèle est téléchargé depuis Hugging Face et mis en cache sous `{storagePath}/.cache` (défaut `~/.opencode-mem/data/.cache`). Les poids restent résidents jusqu'à `embeddingIdleTimeoutMs` d'inactivité (défaut 10 minutes) ; la prochaine opération de mémoire les réchauffe depuis le cache local (environ une seconde, pas un re-téléchargement). `embeddingIdleTimeoutMs: 0` les garde chargés pendant toute la vie du processus.
-
-**Distant (compatible OpenAI) :** définissez à la fois `embeddingApiUrl` et `embeddingApiKey`. Le plugin appelle alors `{embeddingApiUrl}/embeddings` avec un jeton Bearer. `embeddingApiKey` accepte les mêmes formats de secret que `memoryApiKey` (`literal`, `env://…`, `file://…`).
-
-**Docker / distant uniquement (#525) :** `@huggingface/transformers` et `onnxruntime-node` sont des `optionalDependencies` (installées par défaut). La seule config ne réduit pas `node_modules` — après install, supprimer `node_modules/@huggingface/transformers`, `onnxruntime-node` et `onnxruntime-web` (~740 Mo). N’utilisez pas `install --omit=optional` seul (supprime aussi les bindings Turso par plateforme).
-
-| Clé | Rôle |
-| --- | --- |
-| `embeddingModel` | Identifiant Hugging Face (local) ou nom de modèle API (distant). Défaut : `Xenova/nomic-embed-text-v1` |
-| `embeddingDimensions` | Remplacement optionnel ; omettez-le en général — les dimensions sont lues depuis une carte intégrée |
-| `embeddingPooling` | Pooling local : `"mean"` (défaut), `"cls"` ou `"last_token"`. Non défini → petit préréglage de modèle connu ou `"mean"` |
-| `embeddingQueryPrefix` | Préfixe pour les embeddings de tâche de requête. Non défini → préréglage du modèle ou Nomic quand `embeddingUseTaskPrefixes` est true. Un `""` explicite désactive |
-| `embeddingDocumentPrefix` | Préfixe pour les embeddings de tâche de document (mêmes règles de résolution qu'`embeddingQueryPrefix`) |
-| `embeddingUseTaskPrefixes` | Préfixes Nomic `search_query:` / `search_document:` opt-in quand les préfixes personnalisés/préréglés ne sont pas définis. Défaut `true` |
-| `embeddingDtype` | Remplacement optionnel du dtype ONNX local (p. ex. `"q8"`, `"fp32"`). Une fois défini, passé à `pipeline({ dtype })` de transformers.js |
-| `embeddingIdleTimeoutMs` | Libère le modèle local après ce nombre de millisecondes d'inactivité. Défaut `600000` (10 minutes). `0` le garde chargé pendant toute la vie du processus |
-| `embeddingApiUrl` | URL de base d'une API d'embeddings compatible OpenAI (pas de chemin au-delà de `/v1`) |
-| `embeddingApiKey` | Clé API pour cet endpoint (requise avec `embeddingApiUrl`) |
-
-Modèles locaux recommandés :
-
-| Modèle | Dims | Notes |
-| --- | --- | --- |
-| `Xenova/nomic-embed-text-v1` | 768 | Défaut ; multilingue, contexte 8192 ; pooling mean |
-| `Xenova/jina-embeddings-v2-base-en` | 768 | Anglais uniquement, contexte 8192 |
-| `Xenova/jina-embeddings-v2-small-en` | 512 | Plus rapide, contexte 8192 |
-| `Xenova/all-MiniLM-L6-v2` | 384 | Très rapide, contexte 512 |
-| `Xenova/all-mpnet-base-v2` | 768 | Bonne qualité, contexte 512 |
-| `Xenova/bge-m3` | 1024 | Multilingue ; pooling CLS automatique |
-| `intfloat/multilingual-e5-large` | 1024 | Préfixes `query:` / `passage:` automatiques |
-
-Exemple — embeddings OpenAI distants :
-
-```jsonc
-{
-  "embeddingApiUrl": "https://api.openai.com/v1",
-  "embeddingApiKey": "env://OPENAI_API_KEY",
-  "embeddingModel": "text-embedding-3-small",
-}
-```
-
-Exemple — bge-m3 local (le pooling vaut CLS par défaut via le préréglage ; remplacez si besoin) :
-
-```jsonc
-{
-  "embeddingModel": "Xenova/bge-m3",
-  // "embeddingPooling": "cls",
-  // "embeddingDtype": "q8",
-}
-```
-
-Changer `embeddingModel`, les dimensions, le pooling ou les préfixes de tâche peut exiger de ré-embedder les mémoires stockées pour que les vecteurs de stockage et de requête restent alignés. Choisissez de préférence un modèle (et des réglages de pooling/préfixes) une fois pour toutes et gardez-les pour un répertoire de données donné. Les miroirs Hugging Face connus des mêmes poids (par ex. métadonnées héritées `baai/bge-m3` vs config `Xenova/bge-m3`) sont traités comme le même espace vectoriel et n’imposent pas de ré-embedding.
-
-**Non pris en charge — Mac Intel (`darwin/x64`) :** la persistance locale exige `@tursodatabase/database`, qui ne publie pas de binding natif Mac Intel. Les releases figées d'`onnxruntime-node` (`1.24.1+`, y compris la `1.31.1` épinglée) manquent aussi de darwin/x64. Utilisez un Mac Apple Silicon, Linux ou Windows, ou un endpoint distant via `embeddingApiUrl` + `embeddingApiKey` (exemple ci-dessus). Sur les plateformes prises en charge, `opencode-mem` épingle `onnxruntime-node@1.31.1` (correctif de démontage Ort::Env depuis `1.24.1` / #225) et charge transformers via un shim de résolution CJS pour que les installations imbriquées d'OpenCode gardent ce binding. Transformers est résolu en chemin absolu avant l'installation de ce shim pour que l'hôte Bun `--compile` d'OpenCode n'échoue pas avec `Cannot find module '@huggingface/transformers' from ''`. Après une mise à niveau, videz le cache de plugins imbriqué d'OpenCode (`~/.cache/opencode/packages/opencode-mem@*`) et réinstallez.
-
-### Portée des mémoires
-
-- `scope: "project"` : n'interroge que le projet actuel. C'est le défaut.
-- `scope: "all-projects"` : interroge `search` / `list` sur tous les shards de projet.
-- `memory.defaultScope` définit la portée de requête par défaut quand aucune portée explicite n'est fournie.
-
-### Authentification Basic HTTP de l'interface web
-
-Quand `webServerHost` vaut autre chose que loopback (par exemple `0.0.0.0`), l'interface web est joignable par n'importe qui sur le réseau. Pour garder vos mémoires hors du LAN, protégez le serveur web avec une authentification HTTP Basic via le même fichier de config que pour tout le reste :
-
-```jsonc
-{
-  "webServerHost": "0.0.0.0", // optionnel : joindre l'interface depuis le LAN
-  "webServerAuthPassword": "pick-a-strong-one",
-  "webServerAuthUsername": "admin", // optionnel, par défaut l'utilisateur OS actuel
-}
-```
-
-| Champ | Défaut | Effet |
-| --- | --- | --- |
-| `webServerAuthPassword` | _(vide)_ | Une fois défini, le serveur exige des identifiants HTTP Basic à chaque requête. Laissez vide pour garder le comportement ouvert par défaut. |
-| `webServerAuthUsername` | utilisateur OS (`$USER`) | Nom d'utilisateur exigé par le défi Basic Auth. |
-
-`webServerAuthPassword` accepte les mêmes formats de secret que `memoryApiKey` :
-
-- une chaîne littérale (simple, convient aux machines personnelles),
-- `env://SOME_ENV_VAR` pour tirer la valeur de l'environnement au démarrage,
-- `file:///path/to/secret` pour la lire depuis un fichier (`chmod 600` recommandé — le plugin avertit si le fichier est lisible par tous).
-
-Le navigateur affiche sa boîte de dialogue Basic Auth native et mémorise les identifiants pour la session en cours ; fermer toutes les fenêtres du navigateur les oublie, si bien que rouvrir le navigateur exige de se reconnecter. Les identifiants sont comparés avec une vérification à temps constant, et la réponse 401 non authentifiée porte `Cache-Control: no-store` pour qu'aucun cache intermédiaire ne la rejoue. CORS est aussi assoupli une fois l'authentification active, pour que d'autres outils du même LAN puissent parler à l'API après authentification.
-
-### Partager une mémoire de projet entre des dépôts imbriqués
-
-Par défaut, un projet est identifié par son dépôt git englobant, si bien que chaque dépôt git physique obtient son propre store de mémoires isolé. C'est incorrect pour les espaces de travail multi-dépôts — arborescences gérées par [`repo`](https://gerrit.googlesource.com/git-repo/+/HEAD/Docs/manual-repo.md) de Google, monorepos, ou toute disposition où plusieurs dépôts git imbriqués appartiennent à un seul projet logique — car chaque sous-dépôt serait cloisonné.
-
-Déposez un fichier marqueur **`.opencode-mem-project`** vide à la racine de l'espace de travail :
-
-```
-my-workspace/
-├── .opencode-mem-project   ← racine de l'espace de travail
-├── kernel/                 (dépôt git propre)
-├── userspace/              (dépôt git propre)
-└── tools/                  (dépôt git propre)
-```
-
-Toute session démarrée n'importe où sous le marqueur se résout alors sur cette racine et partage un seul store de mémoires, quel que soit le sous-dépôt où vit le répertoire de travail :
-
-```sh
-touch ~/my-workspace/.opencode-mem-project
-```
-
-Le marqueur est recherché en remontant depuis le répertoire de travail que chaque chemin de code passe déjà (le répertoire de travail du plugin, le `process.cwd()` de l'API web), si bien que l'identité est **pilotée par le répertoire et indépendante du processus**. Elle ne repose pas sur des variables d'environnement ni une valeur de config globale, qui seraient peu fiables ici : opencode-mem tourne sur plusieurs processus opencode qui partagent un seul serveur web, et seuls certains de ces processus portent une variable d'environnement donnée. Avec le marqueur, la racine du projet est toujours dérivée de l'endroit où la session tourne réellement.
-
-Le marqueur a priorité sur la détection git. Quand il est présent, le remote git propre du sous-dépôt est intentionnellement ignoré (il ne décrirait qu'un seul dépôt imbriqué). Sans marqueur, le comportement est inchangé (identité basée sur git).
-
-### Déplacer ou récupérer des mémoires de projet
-
-opencode-mem indexe les shards de projet par un hachage de l'identité du projet. Déplacer un dépôt (migration d'OS, réorganisation de chemins, passage d'un montage Windows à un chemin natif) peut donc orpheliner l'ancien shard sous `~/.opencode-mem/data/projects/` tandis qu'un nouveau shard vide est créé pour le nouveau chemin.
-
-Ce sont des appels de l'outil `memory` d'OpenCode avec des arguments JSON, pas des commandes à lancer dans un terminal. La notation style issue `memory migrate --from ...` correspond à `memory({ mode: "migrate", fromPath: "..." })`.
-
-**1. Déplacement local quand vous connaissez encore l'ancien chemin**
-
-Ouvrez OpenCode dans le **nouveau** répertoire du projet. Le projet cible ne doit pas déjà contenir de mémoires (la migration s'interrompt sans changement en cas de conflit). Prévisualisez la source, la destination et les actions sur les fichiers détectées avant de changer quoi que ce soit :
-
-```typescript
-memory({ mode: "migrate", fromPath: "/old/path/to/project", dryRun: true });
-memory({ mode: "migrate", fromPath: "/old/path/to/project" });
-```
-
-Par sécurité, la migration refuse une source dont le répertoire de projet stocké existe encore. Si vous voulez intentionnellement déplacer une source active, inspectez d'abord la sortie du dry-run puis passez `allowLinkedSource: true`. Les fichiers du shard source original sont conservés comme sauvegardes horodatées `*.pre-path-migrate-*.bak`.
-
-**2. L'ancien chemin a disparu — découvrez d'abord le shard orphelin**
-
-```typescript
-memory({ mode: "list-shards" });
-memory({ mode: "migrate", fromHash: "fa645294d88bbae2" });
-```
-
-`list-shards` rapporte chaque hachage de projet, le `projectPath` stocké, le nombre de mémoires et le statut (`current`, `linked`, `orphaned`, `missing-file`, `empty` ou `ambiguous`). `fromHash` est le `scopeHash` hexadécimal minuscule de 16 caractères renvoyé par cet appel. Préférez-le quand l'ancien répertoire n'existe plus ou que plusieurs shards contiennent le même chemin stocké, car les identités basées sur git ne peuvent pas toujours être recalculées depuis un chemin absent.
-
-**3. Sauvegarde / restauration entre machines**
-
-```typescript
-// sur la machine source / l'ancien checkout
-memory({ mode: "export", outputPath: "./memories.json" });
-
-// sur la machine de destination / le nouveau checkout
-memory({ mode: "import", inputPath: "./memories.json", dryRun: true });
-memory({ mode: "import", inputPath: "./memories.json" });
-```
-
-L'export écrit un document JSON versionné sans vecteurs. L'import remappe les mémoires sur le projet actuel et recalcule les embeddings avec le modèle actuellement configuré. L'import ajoute des mémoires à un projet existant, mais des identifiants de mémoire en double interrompent tout l'import avant écriture ; cela diffère de `migrate`, qui exige une cible vide.
-
-Les fichiers d'export sont en clair et peuvent contenir du contenu de mémoires, des noms/adresses e-mail d'utilisateurs, des URL de dépôts et des chemins de projet absolus. Stockez-les comme d'autres sauvegardes sensibles et supprimez-les quand ils ne sont plus nécessaires. Les entrées entièrement privées sont omises, et les profils utilisateur et l'historique de prompts ne sont pas inclus. Le document contient `schemaVersion: 1` ; les imports rejettent les versions de schéma plus récentes non prises en charge plutôt que de deviner.
-
-### Fournisseur IA de l'auto-capture
-
-L'auto-capture exécute une requête IA en arrière-plan pour résumer le travail technique et le sauvegarder comme mémoire. Elle a besoin de l'une des configurations de fournisseur ci-dessous.
-
-**Recommandé :** utilisez un fournisseur déjà authentifié dans opencode et qui supporte la sortie structurée :
-
-```jsonc
-"opencodeProvider": "anthropic",
-"opencodeModel": "claude-haiku-4-5-20251001",
-```
-
-Le plugin émet des requêtes à sortie structurée vers l'API de session d'opencode au lieu d'appeler directement les endpoints du fournisseur, si bien qu'opencode possède l'authentification, le rafraîchissement des jetons et le routage des fournisseurs. Le nom du fournisseur doit correspondre à une entrée d'`opencode providers list`, et le modèle choisi doit supporter la sortie JSON structurée via opencode.
-
-Optionnellement, épinglez une variante de raisonnement du modèle avec `"opencodeVariant": "xhigh"` (p. ex. pour grok-4.7). Elle s'applique aux appels LLM internes du plugin (résumés d'auto-capture, apprentissage du profil, nettoyage du profil), y compris quand `opencodeModel` vaut `"inherit"`, pour que le travail d'arrière-plan puisse utiliser un niveau de raisonnement différent de la session interactive.
-
-Les modèles de raisonnement lents (ou les très gros prompts de profil) peuvent dépasser le budget de sortie structurée par défaut de 90 s. Définissez `"opencodeTimeoutMs"` (millisecondes) pour l'étendre pour les appels internes à sortie structurée (résumés d'auto-capture, apprentissage du profil) — p. ex. `"opencodeTimeoutMs": 180000` pour 3 minutes. Les valeurs sont bornées à 10000..600000 ; le défaut reste 90000. Les chaînes numériques sont converties.
-
-Les timeouts de nettoyage du profil sont séparés : le nettoyage API externe/manuel vaut 60 s par défaut via `"userProfileCleanupTimeoutMs"` (même borne 10000..600000 ; p. ex. `"userProfileCleanupTimeoutMs": 180000`). Le nettoyage via session OpenCode garde un budget fixe de 300 s. Le timeout d'inactivité HTTP Node est dérivé comme `max(userProfileCleanupTimeoutMs, 300000) + 30000`, et le fetch Web UI de `/ai-cleanup` autorise jusqu'à 630 s pour qu'aucune couche ne sous-coupe une échéance externe relevée.
-
-Fournisseurs pris en charge : tout fournisseur listé par `opencode providers list` (p. ex. `anthropic`, `openai`, `github-copilot`, `openrouter`, ...).
-
-Les **modèles gratuits / Zen intégrés** sous l'identifiant de fournisseur `opencode` (p. ex. `big-pickle`) ne peuvent souvent pas exécuter les sessions internes à sortie structurée du plugin — OpenCode peut les rejeter hors du chat interactif. Préférez un fournisseur authentifié d'`opencode providers list`, ou utilisez `"opencodeModel": "inherit"` pour que la capture suive le modèle que vous utilisez déjà dans la session.
-
-Si `autoCaptureEnabled` vaut `true` (défaut) mais que ni `opencodeProvider`/`opencodeModel` ni un repli manuel complet n'est configuré, le plugin journalise un avertissement et affiche un toast au démarrage (quand `showErrorToasts` est activé) pour que la config manquante soit visible sans fouiller les journaux.
-
-Si `opencodeProvider` et `opencodeModel` sont définis, ils ont priorité par défaut sur les réglages manuels `memoryProvider` ci-dessous (`"autoCaptureProviderOrder": "opencode-first"`). Mettez `"autoCaptureProviderOrder": "external-first"` pour préférer l'API manuelle quand les deux sont configurés (utile quand l'API de session de l'hôte est occupée/lente) ; l'autre canal sert de repli. Abaissez `"opencodeTimeoutMs"` pour basculer plus tôt hors du canal opencode.
-
-**Suivre le modèle de la session :** mettez `"opencodeModel": "inherit"` pour utiliser un modèle OpenCode concret au moment de l'appel plutôt qu'un identifiant épinglé. Pour l'**auto-capture**, chaque prompt est enregistré via le hook `chat.params` et la requête de capture réutilise le fournisseur/modèle de ce prompt. Pour l'**apprentissage du profil** et les autres chemins à sortie structurée (qui ne sont pas liés à un seul message utilisateur), `inherit` réutilise d'abord le dernier modèle rapporté par l'hôte sur `chat.params` / le hook de contexte V2, puis se replie sur la liste récente `model.json` d'OpenCode quand elle est présente (en préférant l'`opencodeProvider` configuré). OpenCode v2 n'écrit plus `model.json`, si bien que le modèle de session en processus y est le repli principal. Envoyer l'identifiant de modèle littéral `inherit` n'est jamais valide et causait auparavant `ProviderModelNotFoundError: Model not found: <provider>/inherit` sur ces chemins. `opencodeProvider` reste requis comme porte de config normale.
-
-**Repli :** configuration API manuelle (si vous n'utilisez pas opencodeProvider) :
-
-```jsonc
-"memoryProvider": "openai-chat",
-"memoryModel": "vendor/fast-model",
-"memoryApiUrl": "https://llm.example.com/v1",
-"memoryApiKey": "env://MY_GATEWAY_API_KEY",
-```
-
-**Formats de clé API :**
-
-```jsonc
-"memoryApiKey": "sk-..."
-"memoryApiKey": "file://~/.config/opencode/api-key.txt"
-"memoryApiKey": "env://OPENAI_API_KEY"
-```
-
-Modes manuels de `memoryProvider` :
-
-- `openai-chat` : API compatible OpenAI Chat Completions avec appel d'outils/de fonctions. Cela peut fonctionner avec des proxys compatibles comme LiteLLM uniquement quand le modèle amont choisi et le proxy préservent les appels d'outils.
-- `openai-responses` : API OpenAI Responses avec sortie par appel de fonction.
-- `anthropic` : API Anthropic Messages avec utilisation d'outils.
-- `minimax` : endpoint MiniMax compatible Anthropic Messages. Mettez `memoryApiUrl` sur l'endpoint global (`https://api.minimax.io`) ou l'[endpoint Chine](https://platform.minimaxi.com/docs/api-reference/text-anthropic-api.md) (`https://api.minimax.cn`) ; le chemin `/anthropic/v1/messages` et l'en-tête `x-api-key` sont appliqués automatiquement. Utilisez `MiniMax-M3.1-Flash` (recommandé) ou `MiniMax-M3`, tous deux avec un contexte de 1 000 000 de jetons. Flash réfléchit toujours ; mettez optionnellement `memoryExtraParams` à `{ "output_config": { "effort": "max" } }` avec `low`, `medium`, `high`, `xhigh` ou `max` (défaut). Flash rejette la réflexion désactivée et l'effort `none`, et ne supporte pas `service_tier`. La réflexion de M3 est désactivée par défaut sur cet endpoint ; activez-la avec `{ "thinking": { "type": "adaptive" } }`. Les identifiants de modèle restent explicitement configurés ; les identifiants personnalisés ou legacy existants sont transmis inchangés. Voir la [référence de compatibilité MiniMax](https://platform.minimax.io/docs/api-reference/text-anthropic-api.md).
-
-Les anciens identifiants de fournisseurs intégrés compatibles OpenAI restent utilisables comme alias de `openai-chat`. Ils conservent leurs points de terminaison et modèles par défaut ainsi que leurs variables d’environnement pour la clé API, lorsqu’elles sont définies. Aucune modification de configuration n’est nécessaire.
-
-Les requêtes API manuelles transmettent les prompts de capture automatique et de profil, ainsi que le contexte de conversation pertinent, au point de terminaison configuré.
-
-Dépannage :
-
-- Les échecs d'auto-capture ne bloquent pas l'usage manuel de l'outil `memory`.
-- L'auto-capture préserve le texte final borné de l'assistant et les résultats d'outils terminaux des événements V1/V2 livrés avant que le résumé différé ne s'exécute. La capture normale au repos préfère toujours la transcription live de l'hôte ; les preuves en attente prêtes sont le repli quand la session a déjà disparu (suppression ou rejeu au démarrage). La récupération est limitée au même projet et utilise le fournisseur de capture normal et la file de claims. Elle ne déduit pas un travail terminé de la seule requête. Supprimer une session OpenCode ne supprime **pas** ces preuves de mémoire en attente ni les mémoires déjà capturées.
-- Les preuves en attente sont masquées des balises privées avant persistance (y compris les balises s'étendant sur plusieurs parties de texte final au sein d'un même message assistant) ; le raisonnement, les pièces jointes, les métadonnées brutes du fournisseur, les deltas de streaming et les arguments d'outils sont exclus. Les limites sont 16 Kio par partie, 16 parties par prompt, 256 parties globalement (au plus 4 Mio de texte) et 64 Kio par capture. La troncature est marquée ; les parties les plus anciennes sont évincées quand le budget est dépassé. Les preuves expirent après 24 heures et sont élaguées lors des accès suivants au store. Elles sont effacées quand la capture se termine/est ignorée ou que son prompt est retiré par les chemins existants de suppression/rétention. Ce sont des limites de rétention logiques, pas un effacement sécurisé des sauvegardes SQLite/WAL.
-- Les événements V2 sont un flux volatil : les événements déconnectés/manqués, les associations de prompts non résolvables et les preuves perdues par expiration/éviction ne peuvent pas être récupérés. La garantie est la capture à partir de preuves reçues, sauvegardées et checkpointées prêtes par un événement idle/deleted, pas la reconstruction de transcriptions non vues ou précédemment supprimées. Après ce checkpoint, la session est scellée contre les réassociations tardives jusqu'à la prochaine entrée utilisateur rédigée (`session.inbox.delivered`), si bien que les parties en tampon ne peuvent pas rebasculer des preuves prêtes en non-prêtes. Une déconnexion avant le checkpoint terminal laisse les preuves partielles différées jusqu'à un checkpoint ultérieur ; le redémarrage ne suppose pas qu'un travail inachevé est terminé. La capture fige l'entrée livrée au début de l'étape (`session.step.started`) plutôt que de deviner le dernier prompt en file.
-- Si l'hôte live rapporte `Session.NotFoundError` (ou que la suppression/le rejeu au démarrage n'a pas de preuves prêtes), la capture journalise `skipped` / `session_not_found`, libère son claim sans backoff ni consommation de réessais, et ignore les recherches dépendant de l'hôte dans ce lot. Les prompts ultérieurs avec des preuves sauvegardées prêtes avancent toujours. Un idle indépendant ultérieur peut réessayer. Les prompts déjà épuisés ne sont pas ressuscités. Les autres échecs conservent leur comportement de réessai existant.
-- Les ajouts d'auto-capture utilisent un identifiant stable par projet/prompt pour que le rejeu séquentiel crash/redémarrage réutilise la mémoire antérieure, y compris les enregistrements supprimés doucement, au lieu de l'insérer ou de la ressusciter. Cela ne revendique pas une sémantique distribuée exactement-une-fois pour les opérations optionnelles de mise à jour/remplacement sémantiques ni pour chaque entrelacement de crash multi-processus.
-- Si l'auto-capture rapporte qu'un fournisseur n'est pas connecté, confirmez le nom du fournisseur avec `opencode providers list` et configurez d'abord ce fournisseur dans opencode.
-- Si un proxy ou un fournisseur personnalisé renvoie du texte brut au lieu d'une sortie structurée/par outil, choisissez un autre modèle/fournisseur ou utilisez l'un des modes de fournisseur manuels ci-dessus.
-- `openai-chat`: Pour les modèles qui rejettent `temperature`, ajoutez `"memoryTemperature": false` avec la configuration API manuelle.
-- Pour les modèles qui rejettent les appels d'outils forcés (`tool_choice: "required"`, p. ex. certains modes de réflexion), ajoutez `"forceToolChoice": false` avec `openai-chat`.
-- Pour `opencodeProvider` / `opencodeModel` (p. ex. DeepSeek V4 thinking), OpenCode envoie toujours un `tool_choice` forcé pour la sortie structurée. opencode-mem désactive la réflexion sur l'agent interne `opencode-mem-structured` (et la ré-applique dans `chat.params` après fusion de variante) pour que l'auto-capture et l'apprentissage du profil puissent aboutir. Votre agent de chat interactif est inchangé. Si la capture échoue encore avec une erreur de réflexion/`tool_choice`, choisissez un modèle sans réflexion pour `opencodeModel` ou configurez un repli manuel complet (`memoryModel` + `memoryApiUrl`).
-- **`opencode-claude-auth` / Claude Code :** l'auto-capture utilise OpenCode avec votre fournisseur `anthropic` authentifié. Le `format: json_schema` forcé boucle souvent avec Claude-auth, si bien qu'opencode-mem utilise un chemin **texte-JSON** préservant l'authentification pour `opencodeProvider: "anthropic"` (pas d'outils `StructuredOutput` forcés ; la réponse est analysée avec Zod). Un watchdog d'étape interrompt toujours les sessions internes emballées après 2 étapes. Si la capture échoue encore, configurez un repli manuel complet à clé API Anthropic (`memoryProvider: "anthropic"` + `memoryModel` + `memoryApiUrl` + `memoryApiKey`) — l'OAuth Claude Pro/Max ne peut pas être réutilisé hors d'OpenCode.
-- **Plateformes non prises en charge :** les Mac Intel (`darwin/x64`) ne sont pas pris en charge — `@tursodatabase/database` et les releases figées d'`onnxruntime-node` (`1.31.1` épinglée) ne livrent pas de binding natif x64. Utilisez Apple Silicon, Linux ou Windows, ou un endpoint d'embedding distant via `embeddingApiUrl` + `embeddingApiKey`. MLX n'est pas pris en charge.
+### [Fournisseur IA de l'auto-capture](../../docs/fr/providers.md#fournisseur-ia-de-lauto-capture)
 
 ## Exports publics de sous-chemins
 
@@ -580,7 +308,7 @@ bun run check
 
 `bun run check` exécute `format:check`, `lint` et `typecheck` ; `bun run format` réécrit le formatage.
 
-Les [docs](https://opencode-mem.zhafron.my.id/docs/) sont générées depuis ce README et les traductions sous `.github/i18n/` ; la [page d'accueil](https://opencode-mem.zhafron.my.id) vit dans `github-site/src/`. Chaque titre du README doit être mappé à une page de docs dans `github-site/docs-map.json`, sinon le build du site échoue. Buildez le site localement avec `cd github-site && bun install && bun run build`.
+Les [docs](https://opencode-mem.zhafron.my.id/docs/) sont générées depuis ce README, les guides sous `docs/` et les traductions sous `.github/i18n/` ; la [page d'accueil](https://opencode-mem.zhafron.my.id) vit dans `github-site/src/`. Chaque titre du README doit être mappé à une page de docs dans `github-site/docs-map.json`, sinon le build du site échoue. Buildez le site localement avec `cd github-site && bun install && bun run build`.
 
 Ce projet cherche activement des contributions pour devenir le plugin de mémoire de référence pour les agents de codage IA. Que vous corrigiez des bugs, ajoutiez des fonctionnalités, amélioriez la documentation ou élargissiez le support des modèles d'embedding, vos contributions sont essentielles. La base de code est bien structurée et prête à être enrichie. Ouvrez des issues avec les gabarits Issue ou Feature request, et remplissez le gabarit de pull request quand vous soumettez une PR — nous examinons et fusionnons les contributions rapidement.
 

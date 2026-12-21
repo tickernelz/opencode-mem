@@ -1,13 +1,29 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
-import type { SearchResult } from "../src/storage/turso/types.js";
+import { basename, dirname, join, resolve } from "node:path";
+import type { TursoDb } from "../src/storage/turso/turso-db.js";
+import type { SearchResult, ShardInfo } from "../src/storage/turso/types.js";
+
+// bun run bench:recall [--size N] adds N synthetic rows after the original comparison.
+const worker = process.argv[2] === "--worker";
+const args = process.argv.slice(worker ? 4 : 2);
+const size = args.length ? Number(args[1]) : 0;
+if (
+  args.length &&
+  (args.length !== 2 ||
+    args[0] !== "--size" ||
+    !/^[1-9]\d*$/.test(args[1]!) ||
+    !Number.isSafeInteger(size))
+) {
+  console.error("Usage: bun run bench:recall [--size <positive integer>]");
+  process.exit(2);
+}
 
 // Bun can cache homedir before the script starts. Set HOME before launching it.
-if (process.argv[2] !== "--worker") {
+if (!worker) {
   const dir = mkdtempSync(join(tmpdir(), "mem-recall-bench-"));
   try {
-    const child = Bun.spawnSync([process.execPath, import.meta.path, "--worker", dir], {
+    const child = Bun.spawnSync([process.execPath, import.meta.path, "--worker", dir, ...args], {
       env: {
         ...process.env,
         HOME: dir,
@@ -24,13 +40,25 @@ if (process.argv[2] !== "--worker") {
   process.exit(process.exitCode ?? 0);
 }
 const home = process.argv[3];
-if (!home || homedir() !== home) throw new Error("Benchmark home is not isolated");
+if (
+  !home ||
+  homedir() !== home ||
+  process.env.HOME !== home ||
+  process.env.USERPROFILE !== home ||
+  dirname(home) !== resolve(tmpdir()) ||
+  !basename(home).startsWith("mem-recall-bench-")
+) {
+  throw new Error("Benchmark home is not isolated");
+}
+const { CONFIG } = await import("../src/config.js");
+if (CONFIG.storagePath !== join(home, ".opencode-mem", "data")) {
+  throw new Error("Benchmark storage is not isolated");
+}
+CONFIG.storagePath = mkdtempSync(join(home, "shards-"));
 const { tursoConnectionManager: connections } =
   await import("../src/storage/turso/connection-manager.js");
 const { tursoShardManager: shards } = await import("../src/storage/turso/shard-manager.js");
 const { tursoVectorSearch: search } = await import("../src/storage/turso/vector-search.js");
-const { CONFIG } = await import("../src/config.js");
-CONFIG.storagePath = mkdtempSync(join(home, "shards-"));
 const { applyProjectBoost, filterRecallResults, selectRecallHits } =
   await import("../src/memory/memory-recall.js");
 const { formatContextForPrompt } = await import("../src/memory/context.js");
@@ -79,6 +107,49 @@ const rows: [number, string, string, number, number, number?, string?][] = [
 ];
 for (let i = 0; i < 12; i++)
   rows.push([3, "excluded", "Ineligible", 0.99, 14, i % 2 ? 200 : 0, "filtered"]);
+// Keep the same corpus prefix across sizes. Reserve axis 100 for the unresolved follow-up.
+const seed = 42;
+async function addLoad(db: TursoDb, count: number) {
+  let state = seed;
+  function random() {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state / 2 ** 32;
+  }
+  for (let offset = 0; offset < count; offset += 500) {
+    await db.transaction("write", async (tx) => {
+      for (let i = offset; i < Math.min(offset + 500, count); i++) {
+        const topic = i % topics.length;
+        const kind = Math.floor(i / topics.length) % 20;
+        const expired = kind === 2;
+        const current = kind === 3;
+        // Mix unrelated background, plausible near misses, and high-ranking filtered rows.
+        const score =
+          topic === 3 && (expired || current)
+            ? 0.93 + random() * 0.06
+            : kind < 8
+              ? 0.6 + random() * 0.19
+              : random() * 0.55;
+        const axis = 101 + Math.floor(random() * (CONFIG.embeddingDimensions - 101));
+        const v = vector(topic, score, axis - topics.length);
+        const timestamp = now - (expired ? 181 : 0) * day - Math.floor(random() * 180 * day);
+        await search.insertVectorInTransaction(tx, {
+          id: `load-${i}`,
+          content:
+            kind < 8
+              ? `Investigation ${i}: ${topics[topic]!.query} (unresolved)`
+              : `Archived deployment log ${i}`,
+          vector: v,
+          tagsVector: kind % 4 === 1 ? undefined : v,
+          containerTag: kind % 5 === 0 ? "other" : project,
+          createdAt: timestamp,
+          updatedAt: timestamp,
+          sessionId: current ? "current" : `prior-${i % 100}`,
+        });
+      }
+    });
+  }
+}
+
 const labels = new Map<string, string>();
 const mean = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
 try {
@@ -99,6 +170,17 @@ try {
       sessionId: kind === "filtered" && !age ? "current" : "prior",
     });
   }
+  await compare(shard);
+  if (size) {
+    await addLoad(db, size);
+    console.log(`Synthetic load: ${size} added, ${rows.length + size} total rows, seed=${seed}`);
+    await compare(shard);
+  }
+} finally {
+  await connections.closeAll();
+}
+
+async function compare(shard: ShardInfo) {
   const cases = [...topics, { query: "dann mach das so", facts: topics[3]!.facts }];
   for (const modern of [false, true]) {
     const times: number[] = [];
@@ -123,7 +205,7 @@ try {
         hits = modern ? selectRecallHits(eligible, 3, now) : eligible.slice(0, 3);
         if (run) times.push(performance.now() - start);
       }
-      const found = hits.map((h) => labels.get(h.id)!);
+      const found = hits.map((h) => labels.get(h.id) ?? h.id);
       const distinct = new Set(found);
       const correct = [...distinct].filter((label) => facts.includes(label)).length;
       const rank = found.findIndex((label) => facts.includes(label));
@@ -159,6 +241,4 @@ try {
       }
     );
   }
-} finally {
-  await connections.closeAll();
 }

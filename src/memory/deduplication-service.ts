@@ -1,3 +1,4 @@
+import { retirePurgedMarkdown } from "../storage/markdown/purge.js";
 import { tursoShardManager } from "../storage/turso/shard-manager.js";
 import { tursoVectorSearch } from "../storage/turso/vector-search.js";
 import { tursoConnectionManager } from "../storage/turso/connection-manager.js";
@@ -170,11 +171,16 @@ export class DeduplicationService {
             for (const dup of duplicates.slice(1)) {
               if (Number(dup.is_pinned)) continue;
               try {
+                const row =
+                  CONFIG.memoryBackend === "markdown" && CONFIG.markdownPath
+                    ? await tursoVectorSearch.getMemoryById(db, String(dup.id))
+                    : null;
                 const hardDeleted = await tursoVectorSearch.deleteVector(db, String(dup.id), {
                   preservePinned: true,
                   duplicateOf: String(duplicates[0]!.id),
                 });
                 if (!hardDeleted) continue;
+                retirePurgedMarkdown(String(dup.id), row?.metadata);
                 await tursoShardManager.decrementVectorCount(shard.id);
                 exactDeleted++;
               } catch (error) {

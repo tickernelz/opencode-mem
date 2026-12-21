@@ -99,6 +99,7 @@ describe("auto-capture missing session context", () => {
   for (const phase of ["summary", "persist"]) {
     it(`does not suppress missing-session-shaped errors from ${phase}`, () => {
       const result = run({ phase });
+      expect(result.counters.fetch).toBe(3);
       expect(result.counters.failed).toBe(3);
       expect(result.counters.delays).toEqual([2000, 4000]);
       expect(result.logs.some((log: any) => log.reason === "session_not_found")).toBe(false);

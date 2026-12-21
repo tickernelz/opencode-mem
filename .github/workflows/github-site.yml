@@ -7,9 +7,11 @@ on:
     paths:
       - "github-site/**"
       - "README.md"
+      - "docs/**"
       - ".github/i18n/**"
       - "web/src/app.css"
       - "src/config.ts"
+      - "src/config/**"
       - "opencode-mem.example.jsonc"
       - "web/public/favicon.*"
       - ".github/workflows/github-site.yml"
@@ -17,9 +19,11 @@ on:
     paths:
       - "github-site/**"
       - "README.md"
+      - "docs/**"
       - ".github/i18n/**"
       - "web/src/app.css"
       - "src/config.ts"
+      - "src/config/**"
       - "opencode-mem.example.jsonc"
       - "web/public/favicon.*"
       - ".github/workflows/github-site.yml"

@@ -72,6 +72,7 @@ describe("OpenCode v2 plugin adapter", () => {
     let tool: any;
     let modelInput: any;
     let eventInput: any;
+    const lookups: string[] = [];
     let disposed = false;
     let resolveEvent!: () => void;
     const eventHandled = new Promise<void>((resolve) => {
@@ -92,14 +93,19 @@ describe("OpenCode v2 plugin adapter", () => {
         hook: async (name: string, callback: (event: any) => Promise<void>) => {
           hooks.set(name, callback);
         },
-        get: async () => ({ location: { directory: "/workspace/project" } }),
+        get: async ({ sessionID }: { sessionID: string }) => {
+          lookups.push(sessionID);
+          return { location: { directory: "/workspace/project" } };
+        },
       },
       event: {
         async *subscribe({ signal }: { signal: AbortSignal }) {
+          yield { type: "session.text.delta.1", data: { sessionID: "ignored" } };
           yield {
-            type: "session.execution.succeeded",
-            location: { directory: "/workspace/project" },
-            data: { sessionID: "ses-1" },
+            payload: {
+              type: "sync",
+              syncEvent: { type: "session.execution.succeeded.1", data: { sessionID: "ses-1" } },
+            },
           };
           await new Promise<void>((resolve) =>
             signal.addEventListener("abort", () => resolve(), { once: true })
@@ -170,6 +176,7 @@ describe("OpenCode v2 plugin adapter", () => {
     expect(contextEvent.options).toEqual({ temperature: 0.2 });
 
     await eventHandled;
+    expect(lookups).toEqual(["ses-1"]);
     expect(eventInput).toEqual({
       event: { type: "session.execution.succeeded", properties: { sessionID: "ses-1" } },
     });

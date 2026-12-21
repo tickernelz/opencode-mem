@@ -32,7 +32,7 @@
     "test": "bun test",
     "bench:recall": "bun scripts/bench-recall.ts",
     "typecheck": "tsc --noEmit && tsc -p tests --noEmit",
-    "lint": "eslint . --max-warnings=0 && bun run lint:tailwind",
+    "lint": "eslint . --max-warnings=0 && bun run lint:tailwind && bun scripts/check-file-size.mjs",
     "lint:tailwind": "bun web/scripts/check-tailwind.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

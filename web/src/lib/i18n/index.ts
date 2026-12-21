@@ -1,7 +1,17 @@
-import { translations, type Lang, type TranslationKey } from "./translations";
+import type { Lang, TranslationKey } from "./translations";
+import { en } from "./en";
 
-const LANGS = Object.keys(translations) as Lang[];
-
+const loaders = {
+  en: async () => en,
+  de: async () => (await import("./de")).de,
+  zh: async () => (await import("./zh")).zh,
+  ar: async () => (await import("./ar")).ar,
+  tr: async () => (await import("./tr")).tr,
+  nl: async () => (await import("./nl")).nl,
+  fr: async () => (await import("./fr")).fr,
+} satisfies Record<Lang, () => Promise<Record<TranslationKey, string>>>;
+const LANGS = Object.keys(loaders) as Lang[];
+const translations: Partial<Record<Lang, Record<string, string>>> = { en };
 export type TranslateFn = (
   key: TranslationKey | string,
   params?: Record<string, string | number>
@@ -9,12 +19,18 @@ export type TranslateFn = (
 
 function readLang(): Lang {
   if (typeof window === "undefined") return "en";
-  const stored = localStorage.getItem("opencode-mem-lang");
-  if (stored && stored in translations) return stored as Lang;
+  let stored;
+  try {
+    stored = localStorage.getItem("opencode-mem-lang");
+  } catch {
+    return "en";
+  }
+  if (stored && Object.hasOwn(loaders, stored)) return stored as Lang;
   return "en";
 }
 
-let currentLang: Lang = readLang();
+let currentLang: Lang = "en";
+let requested: Lang = currentLang;
 const listeners = new Set<() => void>();
 
 function emit() {
@@ -24,7 +40,11 @@ function emit() {
 function applyLang(lang: Lang) {
   currentLang = lang;
   if (typeof document !== "undefined") {
-    localStorage.setItem("opencode-mem-lang", lang);
+    try {
+      localStorage.setItem("opencode-mem-lang", lang);
+    } catch {
+      /* Storage may be disabled. */
+    }
     document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
     document.documentElement.lang = lang;
   }
@@ -42,14 +62,25 @@ export function getLanguage(): Lang {
   return currentLang;
 }
 
-export function setLanguage(lang: Lang) {
-  applyLang(lang);
+export async function setLanguage(lang: Lang): Promise<Lang> {
+  requested = lang;
+  try {
+    translations[lang] ??= await loaders[lang]();
+  } catch (error) {
+    console.warn("Could not load language", lang, error);
+    if (requested === lang) requested = currentLang;
+    return currentLang;
+  }
+  if (requested === lang) applyLang(lang);
+  return currentLang;
 }
 
-export function cycleLanguage(): Lang {
-  const next = LANGS[(LANGS.indexOf(getLanguage()) + 1) % LANGS.length] ?? "en";
-  setLanguage(next);
-  return next;
+export function initLanguage() {
+  return setLanguage(readLang());
+}
+
+export function cycleLanguage() {
+  return setLanguage(LANGS[(LANGS.indexOf(requested) + 1) % LANGS.length] ?? "en");
 }
 
 export function t(
@@ -57,18 +88,10 @@ export function t(
   params: Record<string, string | number> = {},
   lang: Lang = getLanguage()
 ): string {
-  let text =
-    (translations[lang] as Record<string, string>)[key] ||
-    (translations.en as Record<string, string>)[key] ||
-    key;
+  let text = translations[lang]?.[key] || (en as Record<string, string>)[key] || key;
 
   for (const [k, v] of Object.entries(params)) {
     text = text.replace(new RegExp(`\\{${k}\\}`, "g"), String(v));
   }
   return text;
-}
-
-if (typeof document !== "undefined") {
-  document.documentElement.dir = currentLang === "ar" ? "rtl" : "ltr";
-  document.documentElement.lang = currentLang;
 }
