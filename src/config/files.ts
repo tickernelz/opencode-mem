@@ -88,6 +88,9 @@ const CONFIG_TEMPLATE = `{
   },
   "compaction": { "enabled": true, "memoryLimit": 10 },
 
+  // Global only. Git sync disables automatic dreaming, not manual runs.
+  "backup": { "enabled": false, "provider": "local", "git": { "autoApprove": false } },
+
   // Background consolidation is opt-in. Manual runs remain available.
   "dreaming": { "enabled": false, "intervalHours": 24 },
 
@@ -109,7 +112,7 @@ export function ensureConfigExists(): void {
 
   const configPath = join(CONFIG_DIR, "opencode-mem.jsonc");
 
-  if (!existsSync(configPath)) {
+  if (!CONFIG_FILES.some((path) => existsSync(path))) {
     try {
       writeFileSync(configPath, CONFIG_TEMPLATE, "utf-8");
       console.log(`\n✓ Created config template: ${configPath}`);

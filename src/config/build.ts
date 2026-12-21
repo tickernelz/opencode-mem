@@ -7,6 +7,7 @@ import {
   resolveMemoryProviderPresetDefaults,
   setMemoryProviderUserRegistry,
 } from "../ai/memory-provider-presets.js";
+import { normalizeBackup } from "./backup.js";
 import { DEFAULTS } from "./defaults.js";
 import { expandPath } from "./paths.js";
 import { resolveTuning, type FileConfig } from "./schema.js";
@@ -112,8 +113,11 @@ export function buildConfig(fileConfig: FileConfig) {
     throw new Error('memoryBackend "markdown" requires markdownPath to be set');
   }
 
+  const backup = normalizeBackup(fileConfig.backup);
+  const syncing = backup.enabled && backup.provider === "git" && backup.git.mode === "sync";
   return {
     ...resolveTuning(fileConfig),
+    backup,
     storagePath: expandPath(fileConfig.storagePath ?? DEFAULTS.storagePath),
     memoryBackend,
     markdownPath,
@@ -251,7 +255,7 @@ export function buildConfig(fileConfig: FileConfig) {
         fileConfig.chatMessage?.captureChildSessions ?? DEFAULTS.chatMessage.captureChildSessions,
     },
     dreaming: {
-      enabled: fileConfig.dreaming?.enabled ?? DEFAULTS.dreaming.enabled,
+      enabled: !syncing && (fileConfig.dreaming?.enabled ?? DEFAULTS.dreaming.enabled),
       intervalHours: normalizeDreamingIntervalHours(fileConfig.dreaming?.intervalHours),
       maxGroupsPerRun: normalizeDreamingMaxGroupsPerRun(fileConfig.dreaming?.maxGroupsPerRun),
       trashRetentionDays: normalizeDreamingTrashRetentionDays(

@@ -6,13 +6,21 @@ import type { MemoryType } from "../types/index.js";
 import { getLanguageName } from "../shared/language-detector.js";
 import type { MemoryScope } from "../memory/client.js";
 
+import {
+  executeBackupTool,
+  isBackupMode,
+  type BackupMode,
+  type BackupFields,
+  type BackupContext,
+} from "./backup-tool.js";
+
 export function createMemoryTool(
   directory: string,
   tags: ReturnType<typeof getTags>,
   canUseStorage: () => Promise<boolean>
 ) {
   return async (
-    args: {
+    args: BackupFields & {
       mode?:
         | "add"
         | "search"
@@ -23,13 +31,14 @@ export function createMemoryTool(
         | "migrate"
         | "list-shards"
         | "export"
-        | "import";
+        | "import"
+        | BackupMode;
       content?: string;
       query?: string;
       tags?: string;
       type?: MemoryType;
       memoryId?: string;
-      limit?: number;
+
       scope?: MemoryScope;
       fromPath?: string;
       fromHash?: string;
@@ -38,7 +47,7 @@ export function createMemoryTool(
       dryRun?: boolean;
       allowLinkedSource?: boolean;
     },
-    _toolContext: any
+    toolContext?: BackupContext
   ) => {
     if (!isConfigured()) {
       return JSON.stringify({
@@ -48,6 +57,7 @@ export function createMemoryTool(
     }
 
     const mode = args.mode || "help";
+    if (isBackupMode(mode)) return executeBackupTool(mode, args, toolContext, canUseStorage);
     const needsEmbedding = !["help", "list-shards", "migrate", "export"].includes(mode);
 
     if (needsEmbedding) {
@@ -81,6 +91,37 @@ export function createMemoryTool(
             success: true,
             message: "Memory System Usage Guide",
             commands: [
+              {
+                command: "backup-status",
+                description: "Show destination and conflict keys/tokens",
+                args: [],
+              },
+              {
+                command: "backup-history",
+                description: "List revisions (default 20, max 50)",
+                args: ["limit?"],
+              },
+              {
+                command: "backup",
+                description: "Back up locally or preview Git sync; local=true forces a snapshot",
+                args: ["local?", "token?"],
+              },
+              {
+                command: "sync",
+                description: "Preview sync; repeat with token only after user confirmation",
+                args: ["token?"],
+              },
+              {
+                command: "restore",
+                description: "Preview restore; repeat with token only after user confirmation",
+                args: ["revision", "keys?", "replace?", "token?"],
+              },
+              {
+                command: "backup-resolve",
+                description:
+                  "After user confirmation, resolve a status conflict (local, remote or both)",
+                args: ["key", "choice", "token"],
+              },
               {
                 command: "add",
                 description: `Store new memory (MATCH USER LANGUAGE: ${langName})`,

@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import type { AIProviderType } from "../ai/ai-provider-type.js";
 import { getDefaultInjectionMarkers } from "../capture/injected-prompt-filter.js";
+import { normalizeBackup } from "./backup.js";
 import { DATA_DIR } from "./paths.js";
 import type { OpenCodeMemConfig } from "./schema.js";
 
@@ -62,6 +63,7 @@ export const DEFAULTS: Required<
     defaultScope?: "project" | "all-projects";
   };
 } = {
+  backup: normalizeBackup(undefined),
   storagePath: join(DATA_DIR, "data"),
   memoryBackend: "database",
   embeddingModel: "Xenova/nomic-embed-text-v1",

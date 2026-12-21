@@ -10,6 +10,34 @@
   // Storage location for vector database (and search index when using markdown backend)
   "storagePath": "~/.opencode-mem/data",
 
+  // Global only: project backup settings are ignored, as is project storagePath
+  // while backups are enabled. Keep the destination outside the live data folder.
+  // Use an absolute or ~/ path. Git sync disables automatic (not manual) dreaming.
+  "backup": {
+    "enabled": false,
+    "provider": "local", // local | git
+    "intervalMinutes": 15,
+    "local": { "path": "~/.opencode-mem/backups", "retentionDays": 30 },
+    "git": {
+      "mode": "backup", // backup | sync
+      "remote": "",
+      "branch": "main",
+      "syncOnStartup": true,
+      // Skip initial manual preview only for an empty remote or clean bootstrap of an empty sync device.
+      "autoApprove": false,
+      "deviceName": "",
+      "commitDebounceSeconds": 60,
+    },
+    "include": {
+      "projectMemories": true,
+      "userMemories": true,
+      "profile": false,
+      "skills": false,
+      "prompts": false,
+    },
+    "exclude": { "projects": [], "tags": [] },
+  },
+
   // Memory persistence: "database" (default) or "markdown".
   // When "markdown", all .md files under markdownPath are the source of truth;
   // Turso under storagePath is only a rebuildable semantic-search index.

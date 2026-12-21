@@ -1,6 +1,7 @@
 import { isAbsolute, resolve } from "node:path";
 import type { Context } from "@opencode/plugin/promise/plugin";
 import { memoryToolDescription, type MemoryRuntime } from "../index.js";
+import { backupModes } from "../runtime/backup-tool.js";
 import { log } from "../shared/logger.js";
 import { onSkillsChanged, skillsManager } from "../skills/skills-manager.js";
 import { isCaptureEvidenceEvent } from "../capture/capture-evidence-events.js";
@@ -23,7 +24,21 @@ const memoryInput = {
         "list-shards",
         "export",
         "import",
+        ...backupModes,
       ],
+    },
+    local: { type: "boolean", description: "backup: force a local snapshot without syncing" },
+    revision: { type: "string" },
+    keys: { type: "array", items: { type: "string" } },
+    replace: {
+      type: "boolean",
+      description: "Replace included data, deleting entries absent from the revision",
+    },
+    key: { type: "string" },
+    choice: { type: "string", enum: ["local", "remote", "both"] },
+    token: {
+      type: "string",
+      description: "Preview or conflict token; supply only after explicit user confirmation",
     },
     content: { type: "string" },
     query: { type: "string" },
@@ -132,7 +147,21 @@ export async function registerMemoryPlugin(ctx: Context, runtime: MemoryRuntime)
             worktree: ctx.location.project.directory,
             abort: new AbortController().signal,
             metadata() {},
-            async ask() {},
+            assertBackup:
+              typeof ctx.permission?.assert === "function"
+                ? (operation: string) =>
+                    ctx.permission.assert({
+                      sessionID: toolContext.sessionID,
+                      agent: toolContext.agent,
+                      action: "memory.backup",
+                      resources: [operation],
+                      source: {
+                        type: "tool",
+                        messageID: toolContext.messageID,
+                        id: toolContext.id,
+                      },
+                    })
+                : undefined,
           })
         ) as any,
     } as any)

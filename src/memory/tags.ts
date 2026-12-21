@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { CONFIG } from "../config.js";
+import { portableProjectId } from "../backup/memory-identity.js";
 import {
   normalize,
   resolve,
@@ -282,8 +283,16 @@ export function getProjectTagInfo(directory: string): TagInfo {
   const gitRepoUrl = markerRoot ? null : getGitRepoUrl(directory);
   const projectIdentity = markerRoot ? `path:${markerRoot}` : getGitProjectIdentity(projectRoot);
 
+  // A restore can precede the first checkout on this machine. Prefer the
+  // historical local shard whenever it exists; never retag an existing user.
+  const local = sha256(projectIdentity);
+  const portable = portableProjectId(gitRepoUrl ?? undefined);
+  const hasShard = (hash: string) =>
+    !!CONFIG.storagePath &&
+    existsSync(join(CONFIG.storagePath, "projects", `project_${hash}_shard_0.db`));
+  const hash = portable && hasShard(portable) && !hasShard(local) ? portable : local;
   return {
-    tag: `${CONFIG.containerTagPrefix}_project_${sha256(projectIdentity)}`,
+    tag: `${CONFIG.containerTagPrefix}_project_${hash}`,
     displayName: projectRoot,
     projectPath: projectRoot,
     projectName,
