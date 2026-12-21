@@ -4,8 +4,8 @@ import pkg from "../../package.json";
 describe("published dependency constraints", () => {
   it("uses @tursodatabase/database for local persistence", () => {
     expect(pkg.dependencies["@tursodatabase/database"]).toBeTruthy();
-    // @libsql/client remains for legacy DiskANN / engine-migrator probes only.
-    expect(pkg.dependencies["@libsql/client"]).toBeTruthy();
+    expect(pkg.dependencies).not.toHaveProperty("@libsql/client");
+    expect(pkg.optionalDependencies).not.toHaveProperty("@libsql/client");
     expect(pkg.dependencies).not.toHaveProperty("usearch");
   });
 

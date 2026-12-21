@@ -165,6 +165,11 @@ describe("bounded outcome evidence", () => {
     ])
       expect(instructions).toContain(phrase);
   });
+  it("allows blank summaries only for explicit skips", () => {
+    const blank = { summary: " \n ", type: "skip", tags: ["tests"] };
+    expect(validateCaptureSummary(blank)).toEqual(blank);
+    expect(() => validateCaptureSummary({ ...blank, type: "analysis" })).toThrow();
+  });
   it("rejects oversized outputs instead of cutting away outcome caveats", () => {
     const valid = { summary: "Observed narrow success", type: "analysis", tags: ["tests"] };
     expect(validateCaptureSummary(valid)).toEqual(valid);

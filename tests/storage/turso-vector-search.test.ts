@@ -115,6 +115,148 @@ describe("turso vector search", () => {
     }
   });
 
+  it("filters before each candidate limit and opts into adaptive chat scores only", async () => {
+    baseDir = mkdtempSync(join(tmpdir(), "turso-chat-search-"));
+    const { CONFIG } = await import("../../src/config.js");
+    const previousStoragePath = CONFIG.storagePath;
+    CONFIG.storagePath = baseDir;
+    try {
+      const { tursoConnectionManager } =
+        await import("../../src/storage/turso/connection-manager.js");
+      const { tursoShardManager } = await import("../../src/storage/turso/shard-manager.js");
+      const { tursoVectorSearch: search } =
+        await import("../../src/storage/turso/vector-search.js");
+      const shard = await tursoShardManager.createShard("project", "a1b2c3d4e5f67890", 0);
+      const db = await tursoConnectionManager.getConnection(shard.dbPath);
+      const vector = (cosine: number) => {
+        const v = new Float32Array(CONFIG.embeddingDimensions);
+        v[0] = cosine;
+        v[1] = Math.sqrt(1 - cosine ** 2);
+        return v;
+      };
+      const now = Date.now();
+      const base = {
+        containerTag: "project",
+        createdAt: now,
+        updatedAt: now,
+        content: "unrelated",
+        vector: vector(0),
+      };
+      // Each excluded group alone fills k=32. Eligible fillers keep the keyword-only
+      // hit outside both cosine scans, and the tag-only hit outside the content scan.
+      for (let i = 0; i < 33; i++) {
+        const excluded = {
+          ...base,
+          content: "load_cache",
+          vector: vector(1),
+          tagsVector: vector(1),
+        };
+        await search.insertVector(db, { ...excluded, id: `current-${i}`, sessionId: "current" });
+        await search.insertVector(db, { ...excluded, id: `old-${i}`, createdAt: now - 1 });
+        await search.insertVector(db, {
+          ...base,
+          id: `filler-${i}`,
+          vector: vector(0.1),
+          tagsVector: vector(0.1),
+        });
+      }
+      await search.insertVector(db, { ...base, id: "semantic", vector: vector(0.8) });
+      await search.insertVector(db, {
+        ...base,
+        id: "tag",
+        tagsVector: vector(1),
+        sessionId: "other",
+      });
+      await search.insertVector(db, { ...base, id: "keyword", content: "load_cache" });
+      const filters = { excludeSessionId: "current", createdAfter: now - 1 };
+      for (const tag of ["project", ""]) {
+        const run = (threshold: number, chatRecall?: boolean) =>
+          search.searchAcrossShards([shard], vector(1), tag, 3, threshold, "loadCache", {
+            ...filters,
+            chatRecall,
+          });
+        const legacy = await run(0.15);
+        expect(legacy.results.map((r) => r.id)).toEqual(["semantic", "tag"]);
+        expect(legacy.results[0]!.similarity).toBeCloseTo(0.48);
+        expect(await run(0.15, false)).toEqual(legacy);
+        const chat = await run(0.12, true);
+        expect(chat.results.map((r) => r.id)).toEqual(["semantic", "tag", "keyword"]);
+        expect(chat.results[0]!.similarity).toBeCloseTo(0.8);
+        expect(chat.results[0]!.recallVector?.[0]).toBeCloseTo(0.8);
+        expect(legacy.results[0]!.recallVector).toBeUndefined();
+        expect(chat.results[2]!.similarity).toBeCloseTo((0.2 * 2) / 3);
+        expect((await run(0.81, true)).results).toEqual([]);
+      }
+    } finally {
+      CONFIG.storagePath = previousStoragePath;
+    }
+  });
+
+  it("rechecks maintenance eligibility and scopes compaction reads before limiting", async () => {
+    baseDir = mkdtempSync(join(tmpdir(), "mem-maintenance-"));
+    const { CONFIG } = await import("../../src/config.js");
+    const previous = CONFIG.storagePath;
+    CONFIG.storagePath = baseDir;
+    try {
+      const { tursoConnectionManager } =
+        await import("../../src/storage/turso/connection-manager.js");
+      const { tursoShardManager } = await import("../../src/storage/turso/shard-manager.js");
+      const { tursoVectorSearch: search } =
+        await import("../../src/storage/turso/vector-search.js");
+      const shard = await tursoShardManager.createShard("project", "a1b2c3d4e5f67890", 0);
+      const db = await tursoConnectionManager.getConnection(shard.dbPath);
+      const vector = new Float32Array(CONFIG.embeddingDimensions);
+      vector[0] = 1;
+      for (const id of ["a", "b", "c"])
+        await search.insertVector(db, {
+          id,
+          content: id,
+          vector,
+          containerTag: "project",
+          sessionId: "s",
+          createdAt: 1,
+          updatedAt: 10,
+        });
+      const first = await search.getMemoriesBySessionID(db, "s", 1);
+      expect(first.map((r) => r.id)).toEqual(["a"]);
+      expect(first[0]).not.toHaveProperty("vector");
+      await db.run("UPDATE memories SET is_pinned=1 WHERE id='a'");
+      const hits = await search.searchInShard(shard, vector, "project", 3, "a", {
+        excludePinned: true,
+      });
+      expect(hits.map((r) => r.id).sort()).toEqual(["b", "c"]);
+      expect(await search.deleteVector(db, "a", { preservePinned: true, updatedBefore: 20 })).toBe(
+        false
+      );
+      expect(await search.deleteVector(db, "b", { preservePinned: true, updatedBefore: 10 })).toBe(
+        false
+      );
+      expect(await search.deleteVector(db, "b", { preservePinned: true, duplicateOf: "a" })).toBe(
+        false
+      );
+      expect(await search.softDeleteVector(db, "c", {}, { deletedAt: 15 })).toBe(true);
+      const originalAll = db.all.bind(db);
+      const racingDb = new Proxy(db, {
+        get(target, key) {
+          if (key !== "all") return Reflect.get(target, key);
+          return async (sql: string, args: number[]) => {
+            const rows = await originalAll(sql, args);
+            if (sql.includes("SELECT id FROM memories WHERE deleted_at"))
+              await search.restoreVector(db, "c");
+            return rows;
+          };
+        },
+      });
+      expect(await search.purgeDeletedBefore(racingDb, 20)).toEqual([]);
+      expect(await search.getMemoryById(db, "c")).not.toBeNull();
+      expect(await search.deleteVector(db, "b", { preservePinned: true, updatedBefore: 20 })).toBe(
+        true
+      );
+    } finally {
+      CONFIG.storagePath = previous;
+    }
+  });
+
   it("uses exact cosine scans for filtered and unfiltered queries", async () => {
     const observedSql: string[] = [];
     const db = {

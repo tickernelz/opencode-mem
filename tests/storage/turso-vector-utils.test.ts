@@ -4,6 +4,7 @@ import {
   escapeLikePattern,
   formatTagsForEmbedding,
   parseSessionIdFromMetadata,
+  tokenizeChatQuery,
   tokenizeQueryText,
 } from "../../src/storage/turso/vector-utils.js";
 
@@ -18,6 +19,42 @@ describe("turso vector utils", () => {
 
   it("formats tag embedding text consistently", () => {
     expect(formatTagsForEmbedding(["auth", "jwt"])).toBe("Topics: auth, jwt");
+  });
+
+  it("keeps literal identifiers and deduplicates technical parts before limiting chat tokens", () => {
+    const tokens = tokenizeChatQuery(
+      "`HTTPServerId()` http_server_id http-server-id src/client.ts C++ C# ERR_42"
+    );
+    expect(tokens).toEqual(
+      expect.arrayContaining([
+        "httpserverid",
+        "http_server_id",
+        "http-server-id",
+        "http",
+        "server",
+        "id",
+        "src/client.ts",
+        "client",
+        "ts",
+        "c++",
+        "c#",
+        "err_42",
+      ])
+    );
+    expect(new Set(tokens).size).toBe(tokens.length);
+    expect(tokenizeChatQuery("same ".repeat(32) + "readFile")).toEqual([
+      "readfile",
+      "same",
+      "read",
+      "file",
+    ]);
+    expect(tokenizeChatQuery("x".repeat(500))).toEqual([]);
+    expect(tokenizeChatQuery("why does the local build fail with ECONNREFUSED?")[0]).toBe(
+      "econnrefused"
+    );
+    expect(
+      tokenizeChatQuery(Array.from({ length: 50 }, (_, i) => `arg${i}`).join(" "))
+    ).toHaveLength(16);
   });
 
   it("tokenizes query text and escapes LIKE wildcards", () => {

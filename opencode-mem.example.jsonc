@@ -2,7 +2,7 @@
   // ============================================
   // OpenCode Memory Plugin Configuration
   // ============================================
-  // Reference template for all settings. Copy values into:
+  // Extended configuration examples. Copy values into:
   //   ~/.config/opencode/opencode-mem.jsonc
   // Project overrides: <project>/.opencode/opencode-mem.jsonc
   // On first startup the plugin also writes a starter config at the global path.
@@ -25,16 +25,19 @@
   // Local = Hugging Face / ONNX via @huggingface/transformers (not Apple MLX).
   // Remote = set BOTH embeddingApiUrl and embeddingApiKey (OpenAI-compatible /embeddings).
   // Docker / remote-only size (#525): transformers + onnxruntime-node are optionalDependencies
-  // (installed by default). Config alone does not shrink node_modules — after install prune
-  // node_modules/@huggingface/transformers, onnxruntime-node, and onnxruntime-web (~740MB).
+  // (installed by default). Config alone does not shrink node_modules. For a remote-only
+  // runtime, build the private tarball with bun run pack:remote (see README).
   // Do not use install --omit=optional alone (also drops Turso platform bindings).
 
   // Default: Nomic Embed v1 (768 dimensions, 8192 context, multilingual)
   "embeddingModel": "Xenova/nomic-embed-text-v1",
 
-  // Nomic task prefixes (search_document: / search_query:). Default true in 3.0.
-  // Changing this requires re-embedding stored memories.
-  "embeddingUseTaskPrefixes": true,
+  // Model presets choose task prefixes automatically. For Nomic and unknown models,
+  // disable the v3 Nomic fallback below. Changing prefixes requires re-embedding.
+  // "embeddingUseTaskPrefixes": false,
+
+  // Release the idle local model after 10 minutes. Set 0 to keep it loaded.
+  // "embeddingIdleTimeoutMs": 600000,
 
   // Local pooling: "mean" (default) | "cls" | "last_token".
   // Unset → model preset (bge-m3=cls, Qwen3-Embedding=last_token) or "mean".
@@ -88,16 +91,13 @@
   // Database Settings
   // ============================================
 
-  // Maximum vectors per database shard (auto-creates new shard when limit reached)
-  "maxVectorsPerShard": 50000,
-
   // Automatically delete old memories based on retention period
   "autoCleanupEnabled": true,
 
   // Days to keep memories before auto-cleanup (only if autoCleanupEnabled is true)
   "autoCleanupRetentionDays": 30,
 
-  // Automatically detect and remove duplicate memories
+  // Allow manual duplicate removal in the Web UI or via POST /api/v2/deduplicate.
   "deduplicationEnabled": true,
 
   // Similarity threshold (0-1) for detecting duplicates (higher = stricter)
@@ -163,7 +163,7 @@
     "intervalHours": 24,
     "maxGroupsPerRun": 5,
     "trashRetentionDays": 30,
-    "relatedThreshold": 0.75,
+
     // Also effective when memory.defaultScope is "all-projects".
     "crossProject": false,
   },
@@ -288,15 +288,6 @@
   //   "memoryExtraParams": { "output_config": { "effort": "max" } }
   //   // For MiniMax-M3, optionally use { "thinking": { "type": "adaptive" } } instead.
 
-  // Maximum iterations for multi-turn AI analysis (for openai-responses, anthropic, and minimax)
-  "autoCaptureMaxIterations": 5,
-
-  // Timeout per iteration in milliseconds (30 seconds default)
-  "autoCaptureIterationTimeout": 30000,
-
-  // Maximum number of times to retry capturing a prompt if it fails (due to network, API errors, etc.)
-  "autoCaptureMaxRetries": 3,
-
   // Maximum UTF-8 bytes for the auto-capture markdown context sent to the summary model.
   // Prevents HTTP 400 context overflows on models with ~131K token windows (e.g. Groq Llama).
   // Rough guide: tokens ≈ bytes / 4 for mixed code/prose.
@@ -305,9 +296,8 @@
   // Days to keep AI session history before cleanup
   "aiSessionRetentionDays": 7,
 
-  // Temperature for AI API requests (set to false to omit parameter for models that don't support it)
-  // Some reasoning models (like o1, o3, gpt-5) don't support temperature parameter
-  // Set to false and add "memoryTemperature": false in config when using such models
+  // Only for OpenAI Chat Completions and compatible providers.
+  // Set false to omit temperature for models that reject it.
   "memoryTemperature": 0.3,
 
   // Force tool calls for the openai-chat protocol (tool_choice: "required"). Default true.
@@ -342,7 +332,6 @@
   // ~/.config/opencode/opencode-mem-db.key (chmod 600) once.
   "databaseEncryptionEnabled": false,
   // Optional override: "databaseEncryptionKey": "env://OPENCODE_MEM_DB_KEY",
-  "databaseEncryptionCipher": "aes256gcm",
 
   // Clear OpenCode's cached install for a newer same-major npm release when the
   // plugin lives under an @latest / range wrapper. Does not stop OpenCode from
@@ -375,7 +364,7 @@
   // - Skill level (overall and per-domain assessment)
   "userProfileAnalysisInterval": 10,
 
-  // Maximum UTF-8 bytes of recent prompts sent to profile analysis
+  // UTF-8 byte limit for the profile analysis context, including instructions and truncation marker.
   "userProfileMaxContextBytes": 32768,
 
   // Days before inactive items (all types) are eligible for removal
@@ -390,26 +379,6 @@
 
   // Number of workflows injected into LLM conversation context
   "userProfileInjectWorkflows": 3,
-
-  // Days before preference confidence starts to decay (if not reinforced)
-  // Preferences that aren't seen again will gradually lose confidence and be removed
-  "userProfileConfidenceDecayDays": 30,
-
-  // Number of profile versions to keep in changelog (for rollback/debugging)
-  // Older versions are automatically cleaned up
-  "userProfileChangelogRetentionCount": 5,
-
-  // Embedding similarity thresholds for profile item deduplication
-  "userProfileEmbeddingThresholdSameCat": 0.8,
-  "userProfileEmbeddingThresholdSameCatWeak": 0.5,
-  "userProfileEmbeddingThresholdCrossCat": 0.9,
-  "userProfileEmbeddingThresholdCrossCatWeak": 0.8,
-  "userProfileCentroidDriftThreshold": 0.65,
-  "userProfileEmbeddingMinDescriptionLength": 5,
-
-  // Minimum evidence count for a preference/pattern to survive confidence decay
-  // Items confirmed fewer times are more likely to be pruned when confidence decays
-  "userProfileMinEvidenceForRetention": 3,
 
   // Periodically merge duplicate or irrelevant profile items with the configured AI provider
   "userProfileAutoCleanupEnabled": true,

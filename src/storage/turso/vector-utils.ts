@@ -89,6 +89,32 @@ export function tokenizeQueryText(text: string | undefined | null): string[] {
     .slice(0, 16);
 }
 
+/** Keep technical identifiers intact for literal LIKE, plus their searchable parts. */
+export function tokenizeChatQuery(text: string | undefined): string[] {
+  if (!text) return [];
+  const identifiers = new Set<string>();
+  const words = new Set<string>();
+  const input = text
+    .slice(0, 4096)
+    .replace(CJK_BOUNDARY_RE, "$1 $2")
+    .replace(NON_CJK_BOUNDARY_RE, "$1 $2");
+  for (const [raw] of input.matchAll(/[\p{L}\p{N}]+(?:[._/:-]+[\p{L}\p{N}]+)*(?:\+\+|#)?/gu)) {
+    const split = raw
+      .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+      .replace(/([A-Z])([A-Z][a-z])/g, "$1 $2");
+    if (
+      raw.length <= 96 &&
+      (split !== raw || /[._/:+#-]|[a-z]\d/i.test(raw) || /^[A-Z]{4,}$/.test(raw))
+    ) {
+      identifiers.add(raw.toLowerCase());
+    }
+    for (const part of split.toLowerCase().split(/[ ._/:-]+/)) {
+      if (part.length > 1 && part.length <= 96) words.add(part);
+    }
+  }
+  return [...new Set([...identifiers, ...words])].slice(0, 16);
+}
+
 /**
  * Escape LIKE wildcards so user tokens are matched literally.
  * Pair with `ESCAPE '\\'` in SQL.

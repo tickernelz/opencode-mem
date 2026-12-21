@@ -78,6 +78,7 @@ describe("Node web request lifecycle", () => {
 });
 
 describe("nodeIncomingHasBody", () => {
+  const distinctHeaders: IncomingMessage["headersDistinct"] = { "content-length": ["8"] };
   const cases: Array<{
     name: string;
     method: string;
@@ -118,7 +119,7 @@ describe("nodeIncomingHasBody", () => {
     {
       name: "PUT with array content-length > 0",
       method: "PUT",
-      headers: { "content-length": ["8"] },
+      headers: distinctHeaders,
       expected: true,
     },
     {

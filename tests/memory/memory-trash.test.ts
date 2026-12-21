@@ -76,6 +76,37 @@ describe("memory soft-delete trash", () => {
     restoreEmbedding = () => Object.assign(service, original);
   }
 
+  it("never resurrects a memory deleted while embedding an edit", async () => {
+    baseDir = mkdtempSync(join(tmpdir(), "mem-edit-race-"));
+    const { CONFIG } = await import("../../src/config.js");
+    previousBackend = CONFIG.memoryBackend;
+    previousStorage = CONFIG.storagePath;
+    previousDims = CONFIG.embeddingDimensions;
+    Object.assign(CONFIG, {
+      storagePath: join(baseDir, "storage"),
+      embeddingDimensions: 2,
+      memoryBackend: "database",
+    });
+    await stubEmbedding();
+    const { memoryClient } = await import("../../src/memory/client.js");
+    const { embeddingService } = await import("../../src/embedding/embedding.js");
+    const { getProjectTagInfo } = await import("../../src/memory/tags.js");
+    memoryClient.reset();
+    const added = await memoryClient.addMemory("before", getProjectTagInfo(baseDir).tag);
+    if (!added.success) throw new Error(added.error);
+    expect(
+      (await memoryClient.updateMemory(added.id, { content: "first edit", tags: ["test"] })).success
+    ).toBe(true);
+    embeddingService.embedWithTimeout = async () => {
+      await memoryClient.deleteMemory(added.id);
+      return Float32Array.of(0, 1);
+    };
+    expect(
+      (await memoryClient.updateMemory(added.id, { content: "stale edit", tags: [] })).success
+    ).toBe(false);
+    expect((await memoryClient.getMemoryById(added.id)).success).toBe(false);
+  });
+
   it("hides soft-deleted rows from list and restores them from trash", async () => {
     baseDir = mkdtempSync(join(tmpdir(), "mem-trash-"));
     const storage = join(baseDir, "storage");

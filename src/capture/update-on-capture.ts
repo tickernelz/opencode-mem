@@ -23,8 +23,9 @@ export type UpdateOnCaptureMemoryClient = {
   addMemory: (
     content: string,
     containerTag: string,
-    metadata?: Record<string, unknown>
-  ) => Promise<{ success: boolean; id?: string; error?: string }>;
+    metadata?: Record<string, unknown>,
+    options?: { reportReplay?: boolean }
+  ) => Promise<{ success: boolean; id?: string; replayed?: boolean; error?: string }>;
   updateMemory: (
     id: string,
     data: {
@@ -175,19 +176,31 @@ export async function applyUpdateOnCaptureDecision(
   }
 
   // supersede
-  const added = await client.addMemory(input.summary, input.containerTag, input.metadata as any);
+  const added = await client.addMemory(input.summary, input.containerTag, input.metadata, {
+    reportReplay: true,
+  });
   if (!added.success || !added.id) {
     return { success: false, action: "supersede", error: added.error || "add failed" };
   }
+  // Idempotent adds can return the target itself or a soft-deleted rollback.
+  if (added.id === targetId) return { success: true, id: targetId, action: "add" };
+  const replacement = await client.getMemoryById(added.id);
+  if (!replacement.success || !replacement.memory) {
+    return {
+      success: false,
+      action: "supersede",
+      error: replacement.error || "replacement memory is not active",
+    };
+  }
   const deleted = await client.deleteMemory(targetId, { supersededBy: added.id });
   if (!deleted.success) {
-    log("update-on-capture: supersede soft-delete failed; rolling back new memory", {
+    log("update-on-capture: supersede soft-delete failed", {
       targetId,
       newId: added.id,
       error: deleted.error,
     });
-    // Keep store consistent: don't leave both old (active) and new (active).
-    await client.deleteMemory(added.id, { supersededRollback: true });
+    // A replay didn't create the replacement and must not undo an earlier successful capture.
+    if (!added.replayed) await client.deleteMemory(added.id, { supersededRollback: true });
     return {
       success: false,
       action: "supersede",

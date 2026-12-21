@@ -1,3 +1,5 @@
+import type { DatabaseOpts } from "@tursodatabase/database-common";
+import type { ConnectFactory } from "../../src/storage/turso/connection-manager.js";
 import { describe, expect, it, afterEach } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
@@ -138,31 +140,11 @@ describe("turso connection manager", () => {
     CONFIG.databaseEncryptionEnabled = false;
     const dbPath = join(baseDir, "opts.db");
 
-    const opens: Array<{ path: string; opts?: Record<string, unknown> }> = [];
-    const connectFactory = async (path: string, opts?: Record<string, unknown>) => {
+    const { connect } = await import("@tursodatabase/database");
+    const opens: Array<{ path: string; opts?: DatabaseOpts }> = [];
+    const connectFactory: ConnectFactory = async (path, opts) => {
       opens.push({ path, opts });
-      return {
-        async exec() {},
-        async run() {
-          return { changes: 0, lastInsertRowid: 0 };
-        },
-        async get() {
-          return undefined;
-        },
-        async all() {
-          return [];
-        },
-        async batch() {
-          return [];
-        },
-        transactionAsync() {
-          return {
-            immediate: async () => undefined,
-            deferred: async () => undefined,
-          };
-        },
-        async close() {},
-      } as any;
+      return connect(path, opts);
     };
 
     const { TursoConnectionManager } =

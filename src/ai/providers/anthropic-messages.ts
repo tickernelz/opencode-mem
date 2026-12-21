@@ -1,3 +1,4 @@
+import { CAPTURE_DEFAULTS } from "../../capture/constants.js";
 import { applySafeExtraParams, BaseAIProvider, type ToolCallResult } from "./base-provider.js";
 import { AISessionManager } from "../session/ai-session-manager.js";
 import { ToolSchemaConverter, type ChatCompletionTool } from "../tools/tool-schema.js";
@@ -124,8 +125,9 @@ export class AnthropicMessagesProvider extends BaseAIProvider {
     messages.push({ role: "user", content: userPrompt });
 
     let iterations = 0;
-    const maxIterations = this.config.maxIterations ?? 5;
-    const iterationTimeout = this.config.iterationTimeout ?? 30000;
+    const maxIterations = this.config.maxIterations ?? CAPTURE_DEFAULTS.autoCaptureMaxIterations;
+    const iterationTimeout =
+      this.config.iterationTimeout ?? CAPTURE_DEFAULTS.autoCaptureIterationTimeout;
 
     while (iterations < maxIterations) {
       iterations++;

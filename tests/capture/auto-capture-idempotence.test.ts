@@ -95,6 +95,16 @@ console.log(JSON.stringify({first, second, insertions, increments, markdownWrite
     expect(result.selections).toBe(1);
   });
 
+  it("reports existing rows only when supersede requests replay information", () => {
+    const result = scenario(`
+const first = await client.addMemory("content", tag, capture("prompt-a"), { reportReplay: true });
+const second = await client.addMemory("again", tag, capture("prompt-a"), { reportReplay: true });
+console.log(JSON.stringify({first, second}));
+`);
+    expect(result.first.replayed).toBeUndefined();
+    expect(result.second).toEqual({ ...result.first, replayed: true });
+  });
+
   it("keeps different prompts and projects distinct with exact scoped lookups", () => {
     const result = scenario(`
 const a = await client.addMemory("same", tag, capture("a"));

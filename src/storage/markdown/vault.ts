@@ -7,7 +7,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 
 const IGNORED_DIR_NAMES = new Set([
   ".obsidian",
@@ -167,8 +167,4 @@ export function isMarkdownPath(path: string): boolean {
 /** True if path segment list would be skipped during listing. */
 export function isIgnoredVaultSegment(name: string): boolean {
   return shouldSkipDir(name);
-}
-
-export function pathSep(): string {
-  return sep;
 }

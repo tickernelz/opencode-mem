@@ -59,7 +59,8 @@ describe("opencode-mem TUI companion", () => {
       },
     ]);
 
-    cleanup?.();
+    if (typeof cleanup !== "function") throw new Error("Expected synchronous cleanup");
+    cleanup();
     expect(handler).toBeUndefined();
   });
 });

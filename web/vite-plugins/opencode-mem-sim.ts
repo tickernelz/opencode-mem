@@ -3,23 +3,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import type { Plugin } from "vite";
 
-type MemoryItem = {
-  id: string;
-  type: "memory" | "prompt";
-  content: string;
-  tags?: string[];
-  displayName?: string;
-  projectName?: string;
-  isPinned?: boolean;
-  createdAt?: string;
-  updatedAt?: string;
-  linkedMemoryId?: string;
-  linkedPromptId?: string;
-  memoryType?: string;
-  [key: string]: unknown;
-};
-
-type MemoriesFile = { items: MemoryItem[] };
+import { filterItems, paginate, type MemoryItem, type MemoriesFile } from "./sim-memories.ts";
 
 type SkillItem = {
   id: string;
@@ -92,63 +76,6 @@ function stubOk(message = "Simulated success") {
   return { success: true, data: { message } };
 }
 
-function memoryTime(value: unknown): number {
-  if (typeof value === "string" || typeof value === "number") {
-    const time = new Date(value).getTime();
-    return Number.isFinite(time) ? time : 0;
-  }
-  return 0;
-}
-
-function sortMemories(items: MemoryItem[]) {
-  return [...items].sort((a, b) => {
-    const pinA = a.type === "memory" && a.isPinned ? 1 : 0;
-    const pinB = b.type === "memory" && b.isPinned ? 1 : 0;
-    if (pinA !== pinB) return pinB - pinA;
-    return memoryTime(b.createdAt) - memoryTime(a.createdAt);
-  });
-}
-
-function paginate(items: MemoryItem[], page: number, pageSize: number) {
-  const sorted = sortMemories(items);
-  const total = sorted.length;
-  const totalPages = Math.max(1, Math.ceil(total / pageSize));
-  const safePage = Math.min(Math.max(page, 1), totalPages);
-  const start = (safePage - 1) * pageSize;
-  return {
-    items: sorted.slice(start, start + pageSize),
-    total,
-    page: safePage,
-    pageSize,
-    totalPages,
-  };
-}
-
-function filterItems(items: MemoryItem[], opts: { tags?: string[]; q?: string }) {
-  let next = items;
-  if (opts.tags?.length) {
-    const needles = opts.tags.map((tag) => tag.toLowerCase());
-    next = next.filter((item) =>
-      needles.some(
-        (tag) =>
-          item.displayName?.toLowerCase() === tag ||
-          item.projectName?.toLowerCase() === tag ||
-          item.tags?.some((t) => t.toLowerCase() === tag)
-      )
-    );
-  }
-  if (opts.q) {
-    const needle = opts.q.toLowerCase();
-    next = next.filter(
-      (item) =>
-        item.content.toLowerCase().includes(needle) ||
-        item.tags?.some((t) => t.toLowerCase().includes(needle)) ||
-        item.displayName?.toLowerCase().includes(needle)
-    );
-  }
-  return next;
-}
-
 /** Serves `/api/v2/*` from `web/sim` fixtures when OPENCODE_MEM_SIM=1. */
 export function opencodeMemSimPlugin(simRoot: string): Plugin {
   return {
@@ -207,7 +134,16 @@ export function opencodeMemSimPlugin(simRoot: string): Plugin {
           }
 
           if (pathname === "/api/v2/stats" && method === "GET") {
-            sendJson(res, 200, readJson(path.join(simRoot, "stats.json")));
+            const stats = readJson<{ success: boolean; data: { total: number } }>(
+              path.join(simRoot, "stats.json")
+            );
+            sendJson(
+              res,
+              200,
+              url.searchParams.get("summaryOnly") === "true"
+                ? { success: stats.success, data: { total: stats.data.total } }
+                : stats
+            );
             return;
           }
 

@@ -1,4 +1,3 @@
-import mdx from "@astrojs/mdx";
 import sitemap from "@astrojs/sitemap";
 import svelte from "@astrojs/svelte";
 import tailwindcss from "@tailwindcss/vite";
@@ -8,7 +7,7 @@ export default defineConfig({
   site: "https://opencode-mem.zhafron.my.id",
   base: "/",
   trailingSlash: "always",
-  integrations: [svelte(), mdx(), sitemap()],
+  integrations: [svelte(), sitemap()],
   vite: {
     plugins: [tailwindcss()],
   },

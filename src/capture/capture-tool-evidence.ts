@@ -116,6 +116,7 @@ export function validateCaptureSummary<T extends { summary: string; type: string
 ): T {
   if (
     typeof result.summary !== "string" ||
+    (result.type !== "skip" && !result.summary.trim()) ||
     typeof result.type !== "string" ||
     !Array.isArray(result.tags) ||
     utf8ByteLength(result.summary) > MAX_CAPTURE_SUMMARY_BYTES ||

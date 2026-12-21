@@ -1,12 +1,15 @@
 import { CONFIG } from "../../config.js";
 import { embeddingService } from "../../embedding/embedding.js";
 import { log } from "../../shared/logger.js";
-import { extractScopeFromContainerTag } from "../../memory/memory-scope.js";
-import { tursoConnectionManager } from "../turso/connection-manager.js";
+import {
+  collectMarkdownIndex,
+  removeMissingMemory,
+  storeMarkdownRecord,
+  type MarkdownIndex,
+} from "./index-store.js";
+import { isPurgedVersion } from "./purge.js";
 import { ensureTursoReady } from "../turso/ready.js";
-import { tursoShardManager } from "../turso/shard-manager.js";
 import type { MemoryRecord } from "../turso/types.js";
-import { tursoVectorSearch } from "../turso/vector-search.js";
 import { formatTagsForEmbedding } from "../turso/vector-utils.js";
 import {
   contentHash,
@@ -60,31 +63,6 @@ function parseMetadata(value: unknown): Record<string, unknown> {
   }
 }
 
-async function findMemoryAcrossShards(
-  id: string
-): Promise<{ shardId: number; dbPath: string; row: Record<string, unknown> } | null> {
-  const projectShards = await tursoShardManager.getAllShards("project", "");
-  const userShards = await tursoShardManager.getAllShards("user", "");
-  for (const shard of [...projectShards, ...userShards]) {
-    const db = await tursoConnectionManager.getConnection(shard.dbPath);
-    const row = await tursoVectorSearch.getMemoryById(db, id);
-    if (row) {
-      return { shardId: shard.id, dbPath: shard.dbPath, row };
-    }
-  }
-  return null;
-}
-
-async function deleteMemoryById(id: string): Promise<boolean> {
-  const found = await findMemoryAcrossShards(id);
-  if (!found) return false;
-  const db = await tursoConnectionManager.getConnection(found.dbPath);
-  const hardDeleted = await tursoVectorSearch.deleteVector(db, id);
-  if (!hardDeleted) return false;
-  await tursoShardManager.decrementVectorCount(found.shardId);
-  return true;
-}
-
 async function resolveContainerTag(fmContainerTag: string | undefined): Promise<string> {
   if (fmContainerTag && typeof fmContainerTag === "string" && fmContainerTag.trim()) {
     return fmContainerTag.trim();
@@ -95,22 +73,27 @@ async function resolveContainerTag(fmContainerTag: string | undefined): Promise<
 }
 
 async function upsertFromFile(
+  root: string,
   file: VaultFileInfo,
   raw: string,
-  parsed = parseMemoryMarkdown(raw)
+  parsed = parseMemoryMarkdown(raw),
+  indexed?: MarkdownIndex
 ): Promise<"upserted" | "unchanged"> {
   const fm = parsed.frontmatter;
 
   const id =
     typeof fm.id === "string" && fm.id.trim() ? fm.id.trim() : markdownIdFromRelPath(file.relPath);
+  const index = indexed ?? (await collectMarkdownIndex(id));
+  const existing = index.get(id);
+  const hash = contentHash(raw);
+  if (existing?.row.deleted_at != null || (!existing && isPurgedVersion(root, id, hash)))
+    return "unchanged";
   const body = parsed.body.trim() ? parsed.body : raw;
   const content = body.trim();
   if (!content) {
     throw new Error("empty markdown body");
   }
 
-  const hash = contentHash(raw);
-  const existing = await findMemoryAcrossShards(id);
   const existingMetadata = parseMetadata(existing?.row.metadata);
   if (existing) {
     if (
@@ -163,6 +146,10 @@ async function upsertFromFile(
     ...existingMetadata,
     ...capture,
     source,
+    markdownPluginOwned:
+      existingMetadata.markdownRelPath === file.relPath
+        ? existingMetadata.markdownPluginOwned
+        : false,
     markdownRelPath: file.relPath,
     markdownContentHash: hash,
     markdownMtimeMs: file.mtimeMs,
@@ -194,52 +181,8 @@ async function upsertFromFile(
       typeof existing?.row.git_repo_url === "string" ? existing.row.git_repo_url : undefined,
   };
 
-  const { scope, hash: scopeHash } = extractScopeFromContainerTag(containerTag);
-
-  await tursoShardManager.withScopeWriteLock(scope, scopeHash, async () => {
-    if (existing) {
-      const db = await tursoConnectionManager.getConnection(existing.dbPath);
-      // Same id may live on a different shard if containerTag changed — delete old first.
-      await tursoVectorSearch.deleteVector(db, id);
-      await tursoShardManager.decrementVectorCount(existing.shardId);
-    }
-
-    const shard = await tursoShardManager.getWriteShard(scope, scopeHash);
-    const db = await tursoConnectionManager.getConnection(shard.dbPath);
-    // If somehow still present on write shard (same shard path), remove before insert.
-    const stillThere = await tursoVectorSearch.getMemoryById(db, id);
-    if (stillThere) {
-      await tursoVectorSearch.deleteVector(db, id);
-      await tursoShardManager.decrementVectorCount(shard.id);
-    }
-    await tursoVectorSearch.insertVector(db, record);
-    if (Number(existing?.row.is_pinned) === 1) {
-      await tursoVectorSearch.pinMemory(db, id);
-    }
-    await tursoShardManager.incrementVectorCount(shard.id);
-  });
-
+  await storeMarkdownRecord(index, record);
   return "upserted";
-}
-
-async function collectIndexedMarkdownIds(): Promise<
-  Map<string, { shardId: number; dbPath: string; relPath?: string }>
-> {
-  const map = new Map<string, { shardId: number; dbPath: string; relPath?: string }>();
-  const projectShards = await tursoShardManager.getAllShards("project", "");
-  const userShards = await tursoShardManager.getAllShards("user", "");
-  for (const shard of [...projectShards, ...userShards]) {
-    const db = await tursoConnectionManager.getConnection(shard.dbPath);
-    const rows = await tursoVectorSearch.getAllMemories(db);
-    for (const row of rows) {
-      const id = String(row.id);
-      const meta = parseMetadata(row.metadata);
-      const relPath = typeof meta.markdownRelPath === "string" ? meta.markdownRelPath : undefined;
-      // In markdown mode the vault is SoT: every indexed memory is treated as vault-backed.
-      map.set(id, { shardId: shard.id, dbPath: shard.dbPath, relPath });
-    }
-  }
-  return map;
 }
 
 export async function reconcileMarkdownVault(): Promise<ReconcileResult> {
@@ -257,6 +200,7 @@ async function reconcileVault(deletedRelPath?: string): Promise<ReconcileResult>
   await embeddingService.warmup();
 
   const { files, errors } = scanMarkdownVault(vaultRoot);
+  const indexed = await collectMarkdownIndex();
   const seenIds = new Set<string>();
   const result: ReconcileResult = {
     scanned: files.length,
@@ -278,7 +222,7 @@ async function reconcileVault(deletedRelPath?: string): Promise<ReconcileResult>
       seenIds.add(id);
       // Use the same snapshot for identity and content. A second read could see
       // a different id after an editor/sync write and delete the new row below.
-      const outcome = await upsertFromFile(file, raw, parsed);
+      const outcome = await upsertFromFile(vaultRoot, file, raw, parsed, indexed);
       if (outcome === "upserted") result.upserted++;
       else result.unchanged++;
     } catch (error) {
@@ -293,7 +237,6 @@ async function reconcileVault(deletedRelPath?: string): Promise<ReconcileResult>
     }
   }
 
-  const indexed = await collectIndexedMarkdownIds();
   if (result.errors.length > 0) {
     result.deletionSkipped = "incomplete-scan";
   } else if (files.length === 0 && indexed.size > 0) {
@@ -311,17 +254,17 @@ async function reconcileVault(deletedRelPath?: string): Promise<ReconcileResult>
     });
   } else {
     for (const [id, info] of indexed) {
-      if (seenIds.has(id)) continue;
+      if (seenIds.has(id) || info.row.deleted_at != null) continue;
       if (
         deletedRelPath !== undefined &&
-        info.relPath !== deletedRelPath &&
+        parseMetadata(info.row.metadata).markdownRelPath !== deletedRelPath &&
         id !== markdownIdFromRelPath(deletedRelPath)
       ) {
         continue;
       }
       try {
-        const deleted = await deleteMemoryById(id);
-        if (deleted) result.deleted++;
+        await removeMissingMemory(info);
+        result.deleted++;
       } catch (error) {
         result.errors.push({
           path: id,
@@ -404,5 +347,5 @@ export async function reindexVaultFile(relPath: string): Promise<void> {
     await reconcileVault(relPath);
     return;
   }
-  await upsertFromFile(file, readVaultFile(vaultRoot, file.relPath));
+  await upsertFromFile(vaultRoot, file, readVaultFile(vaultRoot, file.relPath));
 }

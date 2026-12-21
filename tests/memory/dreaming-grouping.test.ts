@@ -68,6 +68,40 @@ describe("groupRelatedMemoryEntries", () => {
     expect(groups[0]!.duplicates[0]!.containerTag).toBe("p2");
   });
 
+  it("selects the newest representative and breaks capped ties by id across shards", () => {
+    const entries = [
+      entry("b", "p", vec(1, 0.1)),
+      entry("a", "p", vec(1, 0.2)),
+      entry("new", "p", vec(1, 0), 2),
+    ];
+    const options = {
+      threshold: 0.8,
+      allowCrossTag: false,
+      scope: "project" as const,
+      maxGroupSize: 2,
+    };
+    const groups = groupRelatedMemoryEntries(entries, options);
+    expect(groups[0]?.representative.id).toBe("new");
+    expect(groups[0]?.duplicates.map((d) => d.id)).toEqual(["a"]);
+    expect(groupRelatedMemoryEntries([...entries].reverse(), options)).toEqual(groups);
+    expect(groupRelatedMemoryEntries(entries, { ...options, maxGroupSize: 1 })).toEqual([]);
+  });
+
+  it("does not scan every other tag for each singleton", () => {
+    let reads = 0;
+    const entries = Array.from({ length: 64 }, (_, i) => ({
+      ...entry(String(i), String(i), vec(1, i)),
+      get containerTag() {
+        reads++;
+        return String(i);
+      },
+    }));
+    expect(
+      groupRelatedMemoryEntries(entries, { threshold: 0.8, allowCrossTag: false, scope: "project" })
+    ).toEqual([]);
+    expect(reads).toBeLessThan(entries.length * 5);
+  });
+
   it("caps group size", () => {
     const base = entry("r", "p1", vec(1, 0, 0));
     const others = [0.1, 0.15, 0.2, 0.25, 0.3].map((y, i) =>

@@ -42,14 +42,14 @@ const PROMPTS = [
   "Review the changes on this branch",
 ];
 
-function runPromptModeScenario(mode: "opencode" | "external") {
+function runPromptModeScenario(mode: "opencode" | "external", prompts = PROMPTS) {
   const dir = mkdtempSync(join(tmpdir(), "opencode-mem-profile-promptmode-"));
   tempDirs.push(dir);
   const scriptPath = join(dir, "scenario.mjs");
   const script = `
 import { mock } from "bun:test";
 
-const prompts = ${JSON.stringify(PROMPTS)}.map((content, i) => ({
+const prompts = ${JSON.stringify(prompts)}.map((content, i) => ({
   id: \`prompt-\${i}\`,
   sessionId: "session-1",
   messageId: \`msg-\${i}\`,
@@ -65,6 +65,7 @@ mock.module(${JSON.stringify(configUrl)}, () => ({
   CONFIG: {
     autoCaptureProviderStatus: { ready: true, mode: "opencode", issues: [] },
     userProfileAnalysisInterval: prompts.length,
+    userProfileMaxContextBytes: 4096,
     showUserProfileToasts: false,
     storagePath: ${JSON.stringify(dir)},
     opencodeTimeoutMs: 90000,
@@ -113,12 +114,14 @@ mock.module(${JSON.stringify(profileManagerUrl)}, () => ({
 
 mock.module(${JSON.stringify(loggerUrl)}, () => ({ log: () => {}, safeLog: () => {}, serializeError: (error) => ({ error: error instanceof Error ? error.message : String(error) }) }));
 
+let analysisContext = null;
 let structuredSystemPrompt = null;
 let externalSystemPrompt = null;
 
 mock.module(${JSON.stringify(opencodeProviderLoaderUrl)}, () => ({
   loadOpencodeProvider: async () => ({
-    generateStructuredOutput: async ({ systemPrompt }) => {
+    generateStructuredOutput: async ({ systemPrompt, userPrompt }) => {
+          analysisContext = userPrompt;
       structuredSystemPrompt = systemPrompt;
       return { preferences: [], patterns: [], workflows: [] };
     },
@@ -147,7 +150,7 @@ mock.module(${JSON.stringify(aiProviderFactoryUrl)}, () => ({
 try {
   const { performUserProfileLearning } = await import(${JSON.stringify(learningUrl)});
   await performUserProfileLearning({}, "/workspace");
-  console.log(JSON.stringify({ error: null, structuredSystemPrompt, externalSystemPrompt }));
+  console.log(JSON.stringify({ error: null, structuredSystemPrompt, externalSystemPrompt, analysisContext }));
 } catch (e) {
   console.log(JSON.stringify({ error: e?.message ?? String(e), structuredSystemPrompt, externalSystemPrompt }));
 }
@@ -172,6 +175,7 @@ process.exit(0);
     stderr,
     parsed: jsonLine
       ? (JSON.parse(jsonLine) as {
+          analysisContext: string | null;
           error: string | null;
           structuredSystemPrompt: string | null;
           externalSystemPrompt: string | null;
@@ -188,6 +192,17 @@ afterEach(() => {
 });
 
 describe("user profile learning system prompt mode", () => {
+  it("bounds multibyte profile context including the truncation marker", () => {
+    const result = runPromptModeScenario("opencode", ["你好🌍".repeat(2000), ...PROMPTS]);
+    expect(result.parsed?.error).toBeNull();
+    const text = result.parsed?.analysisContext ?? "";
+    expect(text).toContain("你好🌍");
+    for (const prompt of PROMPTS) expect(text).toContain(prompt);
+    expect(text).toContain("context truncated");
+    expect(text).not.toContain("\uFFFD");
+    expect(Buffer.byteLength(text)).toBeLessThanOrEqual(4096);
+  });
+
   it("opencode structured-output path: no tool instruction, JSON-object instruction instead", () => {
     const result = runPromptModeScenario("opencode");
 

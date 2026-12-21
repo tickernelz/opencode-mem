@@ -10,6 +10,13 @@ import {
 } from "../../src/embedding/transformers-resolve.js";
 
 const requireFromHere = createRequire(import.meta.url);
+const fakeRequire = createRequire(import.meta.url);
+fakeRequire.resolve = Object.assign(
+  (id: string): never => {
+    throw new Error(`Cannot find module '${id}'`);
+  },
+  { paths: fakeRequire.resolve.paths }
+);
 
 describe("transformers-resolve (#463)", () => {
   it("resolves the real installed CJS entry via require", () => {
@@ -59,13 +66,6 @@ describe("transformers-resolve (#463)", () => {
     );
     writeFileSync(join(pkgDir, "dist", "transformers.node.cjs"), "module.exports = {}");
 
-    const fakeRequire = ((id: string) => {
-      throw new Error(`Cannot find module '${id}'`);
-    }) as NodeRequire;
-    fakeRequire.resolve = ((_id: string) => {
-      throw new Error(`Cannot find module '${_id}'`);
-    }) as NodeRequire["resolve"];
-
     const start = join(pluginDir, "embedding.js");
     writeFileSync(start, "");
     const entry = resolveTransformersCjsEntry({
@@ -78,13 +78,6 @@ describe("transformers-resolve (#463)", () => {
   });
 
   it("mentions cache clear / remote embeddings when unresolved", () => {
-    const fakeRequire = ((id: string) => {
-      throw new Error(`Cannot find module '${id}'`);
-    }) as NodeRequire;
-    fakeRequire.resolve = ((_id: string) => {
-      throw new Error(`Cannot find module '${_id}'`);
-    }) as NodeRequire["resolve"];
-
     expect(() =>
       resolveTransformersCjsEntry({
         requireFn: fakeRequire,

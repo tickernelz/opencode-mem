@@ -85,7 +85,7 @@ describe("plugin Turso refcount (#443, module-local lease)", () => {
     const { embeddingService } = await import("../../src/embedding/embedding.js");
     const released: string[] = [];
     const previous = {
-      pipe: embeddingService.pipe,
+      pipe: embeddingService["pipe"],
       isWarmedUp: embeddingService.isWarmedUp,
       dispose: embeddingService.dispose,
     };
@@ -98,9 +98,9 @@ describe("plugin Turso refcount (#443, module-local lease)", () => {
       if (typeof embeddingService.dispose !== "function") {
         Object.assign(embeddingService, {
           async dispose() {
-            const pipe = this.pipe as { dispose?: () => Promise<void> } | null;
-            this.pipe = null;
-            this.isWarmedUp = false;
+            const pipe = embeddingService["pipe"];
+            embeddingService["pipe"] = null;
+            embeddingService.isWarmedUp = false;
             await pipe?.dispose?.();
           },
         });
@@ -116,7 +116,7 @@ describe("plugin Turso refcount (#443, module-local lease)", () => {
       expect(pluginTursoRefCount()).toBe(0);
       expect(released).toEqual(["dispose"]);
     } finally {
-      embeddingService.pipe = previous.pipe;
+      embeddingService["pipe"] = previous.pipe;
       embeddingService.isWarmedUp = previous.isWarmedUp;
       embeddingService.dispose = previous.dispose;
     }

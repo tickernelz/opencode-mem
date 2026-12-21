@@ -27,21 +27,18 @@ describe("turso auxiliary database upgrades", () => {
           user_learning_captured BOOLEAN DEFAULT 0,
           linked_memory_id TEXT
         )`);
-    await legacy
-      .prepare(
-        `INSERT INTO user_prompts (
+    await legacy.run(
+      `INSERT INTO user_prompts (
             id, session_id, message_id, project_path, content, created_at, captured
-          ) VALUES (?, ?, ?, ?, ?, ?, ?)`
-      )
-      .run(
-        "prompt_legacy",
-        "session_legacy",
-        "message_legacy",
-        "/legacy/project",
-        "preserve this prompt",
-        123,
-        1
-      );
+          ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      "prompt_legacy",
+      "session_legacy",
+      "message_legacy",
+      "/legacy/project",
+      "preserve this prompt",
+      123,
+      1
+    );
     await legacy.close();
 
     const { CONFIG } = await import("../../src/config.js");
@@ -57,7 +54,7 @@ describe("turso auxiliary database upgrades", () => {
     expect(prompt?.modelId).toBeNull();
 
     const verify = await connect(dbPath);
-    const columns = await verify.prepare(`PRAGMA table_info(user_prompts)`).all();
+    const columns = await verify.all(`PRAGMA table_info(user_prompts)`);
     const names = columns.map((row) => String(row.name));
     expect(names).toContain("capture_attempts");
     expect(names).toContain("provider_id");

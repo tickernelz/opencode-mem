@@ -13,6 +13,21 @@ describe("i18n translations", () => {
   const langs = Object.keys(translations) as Lang[];
   const enKeys = keysOf("en");
 
+  test("loads each dictionary on demand and keeps the latest selection", async () => {
+    const { setLanguage, getLanguage, t } = await import("../../web/src/lib/i18n/index.ts");
+    try {
+      await Promise.all([setLanguage("ar"), setLanguage("de")]);
+      expect(getLanguage()).toBe("de");
+      for (const lang of langs) {
+        expect(await setLanguage(lang)).toBe(lang);
+        for (const key of enKeys)
+          expect(t(key)).toBe(translations[lang][key as keyof typeof translations.en]);
+      }
+    } finally {
+      await setLanguage("en");
+    }
+  });
+
   test("includes Turkish in the language catalog", () => {
     expect(langs).toContain("tr");
   });
@@ -43,7 +58,7 @@ describe("i18n translations", () => {
       for (const key of enKeys) {
         const text = (translations[lang] as Record<string, string>)[key];
         expect(typeof text).toBe("string");
-        expect(text.trim().length).toBeGreaterThan(0);
+        expect(text?.trim().length).toBeGreaterThan(0);
       }
     }
   });

@@ -2,6 +2,10 @@ import { describe, expect, it } from "bun:test";
 import { createServer } from "node:http";
 import { WebServer, nextFallbackPort } from "../../src/server/web-server.js";
 
+function mockFetch(impl: (...args: Parameters<typeof fetch>) => Promise<Response>): typeof fetch {
+  return Object.assign(impl, { preconnect: fetch.preconnect });
+}
+
 describe("web server health check", () => {
   it("returns a JSON envelope for unknown /api/ routes", async () => {
     const { AUTH_HEADER, getOrCreateAuthToken } = await import("../../src/server/auth-token.js");
@@ -24,11 +28,11 @@ describe("web server health check", () => {
     const originalFetch = globalThis.fetch;
     let requestUrl: string | undefined;
     let requestHeaders: Headers | undefined;
-    globalThis.fetch = async (input, init) => {
+    globalThis.fetch = mockFetch(async (input, init) => {
       requestUrl = String(input);
       requestHeaders = new Headers(init?.headers);
       return new Response(JSON.stringify({ success: true }), { status: 200 });
-    };
+    });
 
     try {
       const server = new WebServer({
@@ -48,15 +52,18 @@ describe("web server health check", () => {
 
   it("does not treat a 2xx from an unrelated service as an opencode-mem owner", async () => {
     const originalFetch = globalThis.fetch;
-    globalThis.fetch = async () =>
-      new Response(JSON.stringify({ success: false, status: "degraded" }), { status: 200 });
+    globalThis.fetch = mockFetch(
+      async () =>
+        new Response(JSON.stringify({ success: false, status: "degraded" }), { status: 200 })
+    );
 
     try {
       const server = new WebServer({ enabled: true, host: "127.0.0.1", port: 4747 });
       expect(await server.checkServerAvailable()).toBe(false);
 
-      globalThis.fetch = async () =>
-        new Response("<!doctype html><h1>elsewhere</h1>", { status: 200 });
+      globalThis.fetch = mockFetch(
+        async () => new Response("<!doctype html><h1>elsewhere</h1>", { status: 200 })
+      );
       expect(await server.checkServerAvailable()).toBe(false);
     } finally {
       globalThis.fetch = originalFetch;

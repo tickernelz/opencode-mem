@@ -4,6 +4,7 @@ import {
   filterRecallResults,
   mergeBoth,
   resolveRecallScope,
+  selectRecallHits,
   type RecallMemory,
 } from "../../src/memory/memory-recall.js";
 import { normalizeChatMessageRecall, normalizeChatMessageRecallScope } from "../../src/config.js";
@@ -57,6 +58,64 @@ describe("memory-recall helpers", () => {
       { excludeSessionId: "sess-1", createdAfter: now - 5 * 86400000 }
     );
     expect(filtered.map((m) => m.id)).toEqual(["b"]);
+  });
+
+  it("selects complementary evidence ahead of paraphrases, without modifying scores", () => {
+    const hits = [
+      {
+        id: "bun",
+        memory: "Run tests with Bun",
+        similarity: 0.9,
+        recallVector: Float32Array.of(1, 0),
+      },
+      { id: "same", memory: " Run tests with Bun ", similarity: 0.89 },
+      {
+        id: "again",
+        memory: "Bun runs the tests",
+        similarity: 0.88,
+        recallVector: Float32Array.of(1, 0.01),
+      },
+      {
+        id: "check",
+        memory: "Check types before opening a PR",
+        similarity: 0.81,
+        recallVector: Float32Array.of(0, 1),
+      },
+    ];
+    expect(selectRecallHits(hits, 2).map((h) => h.id)).toEqual(["bun", "check"]);
+    expect(selectRecallHits(hits, 4).map((h) => h.id)).toEqual(["bun", "check", "again"]);
+    expect(hits[2]!.similarity).toBe(0.88);
+    expect(mergeBoth([hits[0]!], [hits[1]!, hits[3]!], 2).map((h) => h.id)).toEqual([
+      "bun",
+      "check",
+    ]);
+  });
+
+  it("uses updated time and pinning only for close matches; invalid dates get no bonus", () => {
+    const now = Date.UTC(2026, 10, 1);
+    const older = { id: "old", memory: "Old", similarity: 0.85, createdAt: now - 365 * 86400000 };
+    const newer = {
+      id: "new",
+      memory: "New",
+      similarity: 0.82,
+      createdAt: older.createdAt,
+      updatedAt: now,
+    };
+    expect(selectRecallHits([older, newer], 1, now)[0]).toBe(newer);
+    expect(selectRecallHits([{ ...older, isPinned: 1 }, newer], 1, now)[0]?.id).toBe("old");
+    for (const updatedAt of [NaN, now + 1, now - 30 * 86400000]) {
+      expect(selectRecallHits([older, { ...newer, updatedAt }], 1, now)[0]).toBe(older);
+    }
+    expect(selectRecallHits([older, { ...newer, similarity: 0.78 }], 1, now)[0]).toBe(older);
+  });
+
+  it("keeps user limits beyond the bounded diversity pool", () => {
+    const hits = Array.from({ length: 80 }, (_, i) => ({
+      id: String(i),
+      memory: `fact ${i}`,
+      similarity: 0.8,
+    }));
+    expect(selectRecallHits(hits, 60)).toEqual(hits.slice(0, 60));
   });
 
   it("merges both: relevant first then recent with id dedupe", () => {

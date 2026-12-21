@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { afterEach, describe, expect, it } from "bun:test";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -119,6 +120,7 @@ describe("memory export/import portability", () => {
     const row = await tursoVectorSearch.getMemoryById(db, "mem_portable");
     expect(row).toBeTruthy();
     expect(String(row!.container_tag)).toBe(otherTag.tag);
+    assert.ok(otherTag.projectPath);
     expect(String(row!.project_path)).toBe(otherTag.projectPath);
     expect(String(row!.tags)).toBe("alpha,beta");
     expect(Number(row!.created_at)).toBe(111);
@@ -227,6 +229,7 @@ describe("memory export/import portability", () => {
       const lockPath = join(CONFIG.storagePath, ".turso-operation.lock");
       const insert = tursoVectorSearch.insertVectorInTransaction;
       const scopeLock = tursoShardManager.withScopeWriteLock;
+      const runWithLock = scopeLock.bind(tursoShardManager);
       const setCount = tursoShardManager.setVectorCount;
       const document = JSON.parse(readFileSync(inputPath, "utf-8"));
       document.memories[0].isPinned = false;
@@ -260,9 +263,9 @@ describe("memory export/import portability", () => {
         }
         return setCount.apply(this, args);
       };
-      tursoShardManager.withScopeWriteLock = async function (...args) {
+      tursoShardManager.withScopeWriteLock = async function (scope, hash, fn) {
         try {
-          return await scopeLock.apply(this, args);
+          return await runWithLock(scope, hash, fn);
         } catch (error) {
           tursoShardManager.withScopeWriteLock = scopeLock;
           tursoVectorSearch.insertVectorInTransaction = insert;

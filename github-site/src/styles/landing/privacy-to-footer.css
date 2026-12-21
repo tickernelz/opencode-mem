@@ -1,0 +1,223 @@
+.privacy {
+  padding-block: var(--space-4xl);
+  background: var(--tint);
+}
+
+.privacy__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-xl);
+}
+
+@media (min-width: 60rem) {
+  .privacy__grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+    column-gap: var(--space-3xl);
+  }
+
+  .privacy__note {
+    grid-column: 2;
+  }
+}
+
+.privacy h2 {
+  color: var(--bright);
+}
+
+.privacy__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-l);
+}
+
+.privacy__list li {
+  font-size: var(--step-0);
+  color: var(--fg);
+  max-width: 60ch;
+}
+
+.privacy__list strong {
+  color: var(--on-tint);
+}
+
+.privacy__note {
+  font-size: var(--step--1);
+  color: var(--muted);
+  max-width: 60ch;
+  padding-top: var(--space-m);
+  border-top: 1px solid color-mix(in srgb, var(--primary) 30%, transparent);
+}
+
+.proof {
+  padding-block: var(--space-4xl) var(--space-3xl);
+}
+
+.proof h2 {
+  max-width: 18ch;
+}
+
+.proof__row {
+  list-style: none;
+  margin: var(--space-2xl) 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: var(--space-xl) var(--space-l);
+}
+
+.proof__row li {
+  display: grid;
+  gap: var(--space-2xs);
+  padding-top: var(--space-m);
+  border-top: 2px solid var(--primary);
+}
+
+.proof__value {
+  font-family: var(--font-sans);
+  font-size: clamp(2.2rem, 1.6rem + 2.4vw, 3.4rem);
+  font-weight: 720;
+  letter-spacing: -0.03em;
+  line-height: 1;
+  color: var(--bright);
+  font-variant-numeric: tabular-nums;
+}
+
+.proof__label {
+  color: var(--muted);
+  font-size: var(--step--1);
+}
+
+.faq {
+  padding-block: var(--space-3xl) var(--space-4xl);
+}
+
+.faq__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-xl);
+}
+
+@media (min-width: 60rem) {
+  .faq__grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+  }
+}
+
+.faq__list details {
+  border-top: 1px solid var(--line);
+}
+
+.faq__list details:last-child {
+  border-bottom: 1px solid var(--line);
+}
+
+.faq__list summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-m);
+  padding-block: var(--space-l);
+  font-family: var(--font-sans);
+  font-size: var(--step-1);
+  font-weight: 650;
+  color: var(--bright);
+  cursor: pointer;
+  list-style: none;
+}
+
+.faq__list summary::-webkit-details-marker {
+  display: none;
+}
+
+.faq__list summary::after {
+  content: "+";
+  font-family: var(--font-mono);
+  color: var(--primary);
+  font-size: 1.25rem;
+  line-height: 1;
+}
+
+.faq__list details[open] summary::after {
+  content: "−";
+}
+
+.faq__list summary:hover {
+  color: var(--primary);
+}
+
+.faq__list details p {
+  padding-bottom: var(--space-l);
+  max-width: 62ch;
+  color: var(--fg);
+}
+
+.closing {
+  padding-block: var(--space-4xl);
+  border-top: 1px solid var(--line);
+  background: radial-gradient(60% 80% at 15% 100%, var(--tint), transparent 70%);
+}
+
+.closing__inner {
+  display: grid;
+  gap: var(--space-2xl);
+}
+
+.closing h2 {
+  font-size: var(--step-6);
+  max-width: 16ch;
+}
+
+.closing__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-s);
+}
+
+.footer {
+  padding-block: var(--space-2xl);
+  border-top: 1px solid var(--line);
+  font-size: var(--step--1);
+}
+
+.footer__inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-m) var(--space-l);
+}
+
+.footer__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-l);
+  justify-content: flex-start;
+  margin-inline-end: auto;
+}
+
+.footer__links a {
+  white-space: nowrap;
+  text-decoration: none;
+  line-height: 1;
+}
+
+.footer__links a:hover {
+  color: var(--primary);
+}
+
+.footer__fine {
+  margin: 0;
+  margin-inline-start: auto;
+  text-align: end;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+@media (max-width: 40rem) {
+  .footer__fine {
+    flex-basis: 100%;
+    white-space: normal;
+  }
+}

@@ -9,7 +9,7 @@ function sampleProfile() {
     preferences: [{ description: "a", centroid: [1, 2], anchor: [3, 4], confidence: 0.5 }],
     patterns: [{ description: "b", centroid: [1], anchor: [2], frequency: 3 }],
     workflows: [{ description: "c", centroid: [1], anchor: [2], steps: ["x"] }],
-  };
+  } as const;
 }
 
 describe("stripProfileEmbeddings", () => {

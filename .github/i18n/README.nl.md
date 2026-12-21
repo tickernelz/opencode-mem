@@ -15,7 +15,7 @@ Een persistent geheugensysteem voor AI-codingagents dat langetermijncontextbehou
 
 ## Kernfuncties
 
-- **Lokale database:** ingebedde Turso/libSQL met native vectorzoekopdrachten, opgeslagen onder `storagePath`. Geen aparte vectordatabase.
+- **Lokale database:** ingebedde Turso met native vectorzoekopdrachten, opgeslagen onder `storagePath`. Geen aparte vectordatabase.
 - **Intelligente promptgebaseerde geheugenextractie (auto-capture):** wanneer een sessie inactief wordt, zet een AI-verzoek op de achtergrond het technische werk om in persistente projectherinneringen.
 - **Automatisch ophalen:** relevante herinneringen en het gebruikersprofiel worden in de context van het model geïnjecteerd (`chatMessage`).
 - **Automatisch leren van gebruikersprofielen:** een projectoverstijgende samenvatting van je voorkeuren, patronen en workflows.
@@ -54,13 +54,13 @@ opencode-mem vereist **geen** GPU. Lokale embeddings draaien op de CPU via `@hug
 | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | **Lokale embeddings** (standaard `Xenova/nomic-embed-text-v1`) | Ongeveer **0,5–2 GB RAM** terwijl het model geladen is, afhankelijk van de Hugging Face-id die je kiest. Bij eerste gebruik wordt het model gedownload; de schijfcache staat onder `{storagePath}/.cache` (standaard `~/.opencode-mem/data/.cache`) en is vaak **honderden MB tot ~1–2 GB** per model. |
 | **Remote embeddings** (`embeddingApiUrl` + `embeddingApiKey`)  | Verwaarloosbare lokale ML-RAM — alleen plugin- + Turso-overhead.                                                                                                                                                                                                                                       |
-| **Database / plugin**                                          | Turso/libSQL op schijf onder `storagePath`. De grootte groeit met het aantal opgeslagen herinneringen, niet met GPU-geheugen.                                                                                                                                                                          |
+| **Database / plugin**                                          | Turso op schijf onder `storagePath`. De grootte groeit met het aantal opgeslagen herinneringen, niet met GPU-geheugen.                                                                                                                                                                          |
 
 Bovenstaande platformbeperkingen blijven gelden (geen Intel Mac `darwin/x64`; gebruik Apple Silicon, Linux, Windows of een remote embedding-endpoint). Zie [Embeddings kiezen / configureren](#embeddings-kiezen--configureren).
 
 ### Upgraden vanaf legacy SQLite-shards
 
-**opencode-mem 3.0 migreert of detecteert geen legacy libSQL/DiskANN-stores.** Start vóór een upgrade naar 3.x één keer de **nieuwste 2.x**-release tegen je bestaande `storagePath`, zodat engineconversie en shard-migratie daar afronden. Verse 3.x-stores en al gemigreerde Turso-stores hebben geen upgradestap nodig; bij opstarten herstelt de plugin alleen onderbroken re-embed-swaps, encryption-migratie en shard-pad-swaps.
+Oude libSQL/DiskANN-indexen worden niet meer automatisch geconverteerd. Sluit alle OpenCode-sessies, maak een back-up van `storagePath` en start `opencode-mem@3.1.1` één keer met hetzelfde pad. Controleer je herinneringen vóór de upgrade. Nieuwe of al gemigreerde Turso-databases hebben deze stap niet nodig.
 
 Volledige 2.x→3.0-checklist: [docs/MIGRATION-3.0.md](https://github.com/tickernelz/opencode-mem/blob/40ba2ff/docs/MIGRATION-3.0.md).
 
@@ -101,8 +101,7 @@ Blijf op 2.x met `opencode-mem@2` of `opencode-mem@latest-2`. Een exacte versie
 Apart wist de plugin bij `autoUpdate: true` (standaard) onder een OpenCode-
 `@latest`-/range-wrapper de cache bij een nieuwere **same-major**-release en
 vraagt om herstart. Die schakelaar houdt `@latest` niet op een oudere major.
-Exacte wrappers zoals `opencode-mem@3.0.4` wist de plugin ook niet. Legacy-
-stores migreren bij de eerste 3.0.1+-boot — zie
+Exacte wrappers zoals `opencode-mem@3.0.4` wist de plugin ook niet. Gebruik voor DiskANN eerst `opencode-mem@3.1.1` — zie
 [docs/MIGRATION-3.0.md](https://github.com/tickernelz/opencode-mem/blob/40ba2ff/docs/MIGRATION-3.0.md).
 
 ### Automatische geheugencontext op OpenCode v2
@@ -238,7 +237,7 @@ Configureer op `~/.config/opencode/opencode-mem.jsonc`:
 
 **Windows:** `%USERPROFILE%\.config\opencode\opencode-mem.jsonc` (zelfde `.config\opencode`-directory als hierboven — niet AppData). Standaardopslag lost op naar `%USERPROFILE%\.opencode-mem\data` (de `~`-vorm expandt ook op Windows naar je gebruikershome).
 
-De plugin maakt bij de eerste start een volledig becommentarieerd template op dit pad. Voor elke instelling en commentaar, zie [`opencode-mem.example.jsonc`](../../opencode-mem.example.jsonc).
+Bij de eerste start maakt de plugin een korte configuratie aan. Zie voor meer opties [`opencode-mem.example.jsonc`](../../opencode-mem.example.jsonc).
 
 Vaak aangepaste opties op het hoogste niveau:
 
@@ -255,401 +254,25 @@ Vaak aangepaste opties op het hoogste niveau:
 | `showAutoCaptureToasts` / `showUserProfileToasts` / `showErrorToasts` | `true`                          | Toasts voor auto-capture, profielupdates en fouten.                                                                                   |
 | `autoUpdate`                                                          | `true`                          | Wist de OpenCode-cache bij een nieuwere same-major-release (stopt de host niet bij `@latest` over majors).                               |
 
-### Markdown-vault-backend (`memoryBackend`)
+### [Markdown-vault-backend (`memoryBackend`)](../../docs/nl/configuration.md#markdown-vault-backend-memorybackend)
 
-Standaard leven herinneringen alleen in Turso onder `storagePath`. Optioneel kun je een **generieke Markdown-map** als bron van waarheid zetten (Obsidian-/Raneto-compatibele platte `.md`-bestanden — geen Obsidian-specifieke integratie):
+### [Chatberichtvastlegging en -injectie (`chatMessage`)](../../docs/nl/configuration.md#chatberichtvastlegging-en--injectie-chatmessage)
 
-```jsonc
-{
-  "memoryBackend": "markdown",
-  "markdownPath": "~/Documents/LLM-Wiki",
-}
-```
+### [Update-on-capture (optioneel)](../../docs/nl/configuration.md#update-on-capture-optioneel)
 
-| Sleutel         | Standaard    | Wat het doet                                                                                                                                       |
-| --------------- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `memoryBackend` | `"database"` | `"database"` houdt content in Turso. `"markdown"` gebruikt alle `.md`-bestanden onder `markdownPath` als bron van waarheid.                        |
-| `markdownPath`  | —            | Vereist wanneer `memoryBackend` `"markdown"` is. Absoluut of `~/…`-pad naar de vault-map. Geen aparte memory-submap — het pad _is_ de store.      |
+### [Dreaming (optionele geheugenconsolidatie)](../../docs/nl/configuration.md#dreaming-optionele-geheugenconsolidatie)
 
-Wanneer Markdown-modus aan staat:
+### [Embeddings kiezen / configureren](../../docs/nl/configuration.md#embeddings-kiezen--configureren)
 
-- Door de plugin gemaakte herinneringen worden als `{id}.md` met YAML-frontmatter + body geschreven.
-- Bestaande notities in de map (elke Markdown-paginastijl) worden geïmporteerd/geïndexeerd; Turso is alleen een herbouwbare semantic-search-index.
-- Bestandsadds/bewerkingen/verwijderingen worden bewaakt en opnieuw geïndexeerd; de web-UI toont alleen in deze modus een **Markdown**-sidebarpagina (status, bestandenlijst, reindex).
-- Overschakelen naar Markdown herbouwt de index vanuit de map. Rijen die alleen in de database staan en geen bijpassend bestand hebben, worden alleen verwijderd na een leesbare, volledige scan van een niet-lege vault. Exporteer eerst met `memory export` als je oude databaseherinneringen wilt bewaren.
-- Bij het synchroniseren wordt verwijdering overgeslagen en verschijnt een waarschuwing als de vault ontbreekt, onleesbaar is, slechts gedeeltelijk is gescand of verwerkt, of geen Markdown-bestanden bevat; bestaande geïndexeerde herinneringen blijven behouden. Herstel de vault of los het probleem op en indexeer daarna opnieuw. Wil je de geïndexeerde herinnering van het laatste bestand bewust verwijderen, verwijder die herinnering dan expliciet via de tool of web-UI.
-- Bij een gezonde, niet-lege vault worden geïndexeerde herinneringen waarvan de bestanden ontbreken nog steeds permanent verwijderd. Exporteer of maak eerst een back-up: deze beveiligingen vervangen geen back-up en herkennen geen onvolledige synchronisatie die eruitziet als een gezonde, niet-lege vault.
+### [Geheugenbereik](../../docs/nl/configuration.md#geheugenbereik)
 
-### Chatberichtvastlegging en -injectie (`chatMessage`)
+### [Web-UI HTTP Basic Auth](../../docs/nl/configuration.md#web-ui-http-basic-auth)
 
-Deze instellingen staan onder de `chatMessage`-sleutel in `~/.config/opencode/opencode-mem.jsonc`:
+### [Eén projectgeheugen delen over geneste repo’s](../../docs/nl/projects.md#eén-projectgeheugen-delen-over-geneste-repos)
 
-| Optie                                                  | Standaard        | Wat het doet                                                                                                                                                                                                                                                                                                                    |
-| ------------------------------------------------------ | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `enabled`                                              | `true`           | Leg geschreven gebruikersprompts vast en injecteer geheugencontext.                                                                                                                                                                                                                                                             |
-| `recall`                                               | `"relevant"`     | Hoe geïnjecteerde herinneringen worden gekozen: `"relevant"` embedt het gebruikersbericht en zoekt per beurt; `"both"` vult daarna met Newest-N. Oud `"recent"` mapt naar `"relevant"`. Context wordt bij elke geschreven beurt ververst (issue #460). |
-| `recallScope`                                          | `"default"`      | Bereik voor auto-recall: `"default"` volgt `memory.defaultScope`, of forceer `"project"` / `"all-projects"`. Bij zoeken in alle projecten krijgen treffers uit het huidige project een kleine similarity-boost.                                                                                                                 |
-| `similarityThreshold`                                  | (top-level)      | Optionele ondergrens per injectie; anders wordt de top-level `similarityThreshold` gebruikt.                                                                                                                                                                                                                                    |
-| `maxMemories` / `excludeCurrentSession` / `maxAgeDays` | `3` / `true` / — | Hoeveel herinneringen de geïnjecteerde context bevat, of herinneringen uit de huidige sessie worden uitgesloten, en een optionele leeftijdslimiet in dagen.                                                                                                                                                                     |
-| `filterInjectedPrompts`                                | `true`           | Sla prompttekst over die door de host of andere OpenCode-plugins is geïnjecteerd (systeemherinneringen, orchestratierichtlijnen, achtergrondtaakmeldingen) zodat die nooit wordt opgeslagen alsof de gebruiker die heeft getypt.                                                                                                |
-| `injectionMarkers`                                     | built-ins        | Extra markers die geïnjecteerde blokken identificeren; worden toegevoegd aan de ingebouwde lijst, vervangen die nooit.                                                                                                                                                                                                          |
-| `captureChildSessions`                                 | `false`          | Leg prompts vast van orchestrator-childsessies (sessies met een `parentID`, bijv. OpenCode task/subagent-children). Hun “user”-berichten worden door de parent-agent geschreven, niet door jou, en worden standaard niet opgeslagen, auto-captured, gebruikt voor profiel-leren, of van geïnjecteerde geheugencontext voorzien. |
+### [Projectherinneringen verplaatsen of herstellen](../../docs/nl/projects.md#projectherinneringen-verplaatsen-of-herstellen)
 
-Uitsluitingen op basis van sessie en leeftijd worden toegepast vóór de limiet voor
-geïnjecteerde herinneringen. Uitgesloten herinneringen nemen daardoor geen plaatsen
-in die voor geschikte herinneringen beschikbaar zijn. Met `chatMessage.maxMemories`
-op `0` wordt het injecteren van projectherinneringen uitgeschakeld; het
-gebruikersprofiel kan nog steeds worden geïnjecteerd als dit is ingeschakeld.
-
-Geïnjecteerde geheugentags geven `selection="recent"` of `selection="semantic"` aan.
-Recente selecties (inclusief fallback en recente aanvulling in `both`) hebben geen
-numerieke score. Semantische selecties bevatten een eindige `retrieval_score` wanneer
-beschikbaar; dit is een rangschikkingssignaal dat de boost voor het huidige project kan
-bevatten, geen waarschijnlijkheid van relevantie of feitelijke juistheid. Ontbrekende of
-ongeldige scores worden weggelaten. Dit vervangt het vroegere promptattribuut
-`relevance="...%"` zonder de selectie, volgorde, inhoud of herkomst van herinneringen te
-wijzigen. Compaction behoudt het bestaande formaat.
-
-Wanneer semantische recall mislukt (bijvoorbeeld omdat embedding niet beschikbaar is),
-vallen `relevant` en `both` terug op de bestaande recente lijst met dezelfde
-beperkingen voor bereik, aantal, sessie en leeftijd. Een geslaagde zoekopdracht zonder
-geschikte treffers blijft leeg in `relevant`; `both` vult zoals gebruikelijk aan met
-recente herinneringen. Waarschuwingen over gedeeltelijke shards activeren geen
-fallback. Als ook de recente fallback mislukt, blijft recall leeg en niet-fataal. Het
-fallbackgedrag bij een ontbrekende query en het verversen per beurt blijven ongewijzigd.
-
-### Update-on-capture (optioneel)
-
-Optioneel pad om herinneringen actueel te houden wanneer feiten veranderen. Met
-`updateOnCaptureEnabled: true` embedt auto-capture de nieuwe samenvatting, zoekt
-vergelijkbare herinneringen boven `updateOnCaptureSimilarityThreshold` (standaard
-`0.75`) en laat het capture-model kiezen tussen `add`, `update` (in-place
-herschrijven) of `supersede` (nieuw opslaan + oud soft-deleten naar de prullenbak).
-Vastgezette (pinned) herinneringen worden overgeslagen. Standaard uit, zodat
-bestaande installaties add-only blijven.
-
-```jsonc
-"updateOnCaptureEnabled": true,
-"updateOnCaptureSimilarityThreshold": 0.75,
-"updateOnCaptureMaxCandidates": 5,
-```
-
-Tip: bij `Xenova/nomic-embed-text-v1` verbetert `embeddingUseTaskPrefixes: true`
-(en eventueel een lagere recall-`similarityThreshold`) vaak de matchkwaliteit voor
-langere herinneringen. In 3.0 is de default `true`; na upgrade opnieuw embedden of `embeddingUseTaskPrefixes: false` zetten.
-
-### Dreaming (optionele geheugenconsolidatie)
-
-Optionele achtergrondpass die **gerelateerde** herinneringen vindt via
-`dreaming.relatedThreshold` (standaard `0.75`, onafhankelijk van
-`deduplicationSimilarityThreshold`), ze via `opencodeProvider` / `opencodeModel`
-met `merge` / `update` / `supersede` / `keep` / `flag` (tegenstrijdigheden)
-consolideert, en vervangen rijen soft-deletet naar herstelbare prullenbak.
-Vastgezette herinneringen blijven onaangeroerd. Met `dreaming.crossProject: true`
-(of `memory.defaultScope: "all-projects"`) groepeert dreaming over projecttags;
-user-scope blijft gescheiden. Configureer onder `dreaming` in
-`opencode-mem.jsonc` (`enabled` standaard `false`). De web-UI toont **Trash** en
-**Dream**. Soft-verwijderde rijen worden na `dreaming.trashRetentionDays` hard
-opgeschoond.
-
-### Embeddings kiezen / configureren
-
-Embeddings voeden similarity search voor herinneringen en het gebruikersprofiel. Configureer ze in hetzelfde bestand (`~/.config/opencode/opencode-mem.jsonc`). Er is **geen MLX-backend** — lokale embeddings gebruiken `@huggingface/transformers` met ONNX, niet Apple MLX.
-
-**Lokaal (standaard):** stel alleen `embeddingModel` in. Bij eerste gebruik wordt het model gedownload van Hugging Face en gecached onder `{storagePath}/.cache` (standaard `~/.opencode-mem/data/.cache`). De gewichten blijven geladen tot `embeddingIdleTimeoutMs` inactiviteit (standaard 10 minuten); daarna warmt de volgende geheugenoperatie ze opnieuw op vanuit de lokale cache (ongeveer een seconde, geen nieuwe download). Met `embeddingIdleTimeoutMs: 0` blijven ze geladen zolang het proces draait.
-
-**Remote (OpenAI-compatibel):** stel zowel `embeddingApiUrl` als `embeddingApiKey` in. De plugin roept dan `{embeddingApiUrl}/embeddings` aan met een Bearer-token. `embeddingApiKey` accepteert dezelfde geheime formaten als `memoryApiKey` (`literal`, `env://…`, `file://…`).
-
-**Docker / alleen remote (#525):** `@huggingface/transformers` en `onnxruntime-node` zijn `optionalDependencies` (standaard wel geïnstalleerd). Alleen config verkleint `node_modules` niet — verwijder na install `node_modules/@huggingface/transformers`, `onnxruntime-node` en `onnxruntime-web` (~740 MB). Gebruik niet alleen `install --omit=optional` (verwijdert ook Turso-platformbindings).
-
-| Sleutel                    | Rol                                                                                                                                                   |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `embeddingModel`           | Hugging Face-id (lokaal) of API-modelnaam (remote). Standaard: `Xenova/nomic-embed-text-v1`                                                           |
-| `embeddingDimensions`      | Optionele override; meestal weglaten — dimensies worden opgezocht uit een ingebouwde map                                                              |
-| `embeddingPooling`         | Lokale pooling: `"mean"` (standaard), `"cls"`, of `"last_token"`. Unset → klein known-model-preset of `"mean"`                                        |
-| `embeddingQueryPrefix`     | Prefix voor query-task-embeddings. Unset → modelpreset of Nomic wanneer `embeddingUseTaskPrefixes` true is. Expliciete `""` schakelt uit              |
-| `embeddingDocumentPrefix`  | Prefix voor document-task-embeddings (zelfde resolutieregels als `embeddingQueryPrefix`)                                                              |
-| `embeddingUseTaskPrefixes` | Opt-in Nomic `search_query:` / `search_document:`-prefixes wanneer custom/preset-prefixes unset zijn. Standaard `true`                               |
-| `embeddingDtype`           | Optionele lokale ONNX-dtype-override (bijv. `"q8"`, `"fp32"`). Indien gezet, doorgegeven aan transformers.js `pipeline({ dtype })`                    |
-| `embeddingIdleTimeoutMs`   | Geef het lokale model vrij na dit aantal inactieve milliseconden. Standaard `600000` (10 minuten). `0` houdt het geladen zolang het proces draait |
-| `embeddingApiUrl`          | Basis-URL voor een OpenAI-compatibele embeddings-API (geen trailing path voorbij `/v1`)                                                               |
-| `embeddingApiKey`          | API-sleutel voor dat endpoint (vereist samen met `embeddingApiUrl`)                                                                                   |
-
-Aanbevolen lokale modellen:
-
-| Model                                | Dims | Opmerkingen                                      |
-| ------------------------------------ | ---- | ------------------------------------------------ |
-| `Xenova/nomic-embed-text-v1`         | 768  | Standaard; meertalig, 8192 context; mean pooling |
-| `Xenova/jina-embeddings-v2-base-en`  | 768  | Alleen Engels, 8192 context                      |
-| `Xenova/jina-embeddings-v2-small-en` | 512  | Sneller, 8192 context                            |
-| `Xenova/all-MiniLM-L6-v2`            | 384  | Zeer snel, 512 context                           |
-| `Xenova/all-mpnet-base-v2`           | 768  | Goede kwaliteit, 512 context                     |
-| `Xenova/bge-m3`                      | 1024 | Meertalig; auto CLS-pooling                      |
-| `intfloat/multilingual-e5-large`     | 1024 | Auto `query:` / `passage:`-prefixes              |
-
-Voorbeeld — remote OpenAI-embeddings:
-
-```jsonc
-{
-  "embeddingApiUrl": "https://api.openai.com/v1",
-  "embeddingApiKey": "env://OPENAI_API_KEY",
-  "embeddingModel": "text-embedding-3-small",
-}
-```
-
-Voorbeeld — lokaal bge-m3 (pooling standaard CLS via preset; override indien nodig):
-
-```jsonc
-{
-  "embeddingModel": "Xenova/bge-m3",
-  // "embeddingPooling": "cls",
-  // "embeddingDtype": "q8",
-}
-```
-
-Wijzigen van `embeddingModel`, dimensies, pooling of task-prefixes kan opnieuw embedden van opgeslagen herinneringen vereisen zodat store- en queryvectoren uitgelijnd blijven. Kies liever één keer een model (en pooling-/prefixinstellingen) en blijf daarbij voor een gegeven datadirectory. Bekende Hugging Face-spiegels van dezelfde gewichten (bijvoorbeeld legacy-metadata `baai/bge-m3` vs. config `Xenova/bge-m3`) worden als dezelfde vectorruimte behandeld en forceren geen re-embed.
-
-**Niet ondersteund — Intel Mac (`darwin/x64`):** Lokale persistentie vereist `@tursodatabase/database`, dat geen Intel Mac native binding publiceert. Vaste `onnxruntime-node`-releases (`1.24.1+`, inclusief de vastgezette `1.31.1`) missen ook darwin/x64. Gebruik een Apple Silicon Mac, Linux of Windows, of een remote endpoint via `embeddingApiUrl` + `embeddingApiKey` (voorbeeld hierboven). Op ondersteunde platforms pinnet `opencode-mem` `onnxruntime-node@1.31.1` (Ort::Env teardown-fix uit `1.24.1` / #225) en laadt transformers via een CJS resolve-shim zodat geneste OpenCode-installaties die binding behouden. Transformers wordt naar een absoluut pad opgelost voordat die shim wordt geïnstalleerd, zodat OpenCode’s Bun `--compile`-host niet faalt met `Cannot find module '@huggingface/transformers' from ''`. Wis na een upgrade de geneste plugincache van OpenCode (`~/.cache/opencode/packages/opencode-mem@*`) en herinstalleer.
-
-### Geheugenbereik
-
-- `scope: "project"`: query alleen het huidige project. Dit is de standaard.
-- `scope: "all-projects"`: query `search` / `list` over alle projectshards.
-- `memory.defaultScope` stelt het standaard querybereik in wanneer geen expliciet bereik is opgegeven.
-
-### Web-UI HTTP Basic Auth
-
-Wanneer `webServerHost` op iets anders dan loopback staat (bijvoorbeeld `0.0.0.0`), is de web-UI bereikbaar voor iedereen op het netwerk. Om je herinneringen van het LAN te houden, beveilig de webserver met HTTP Basic Auth via hetzelfde configbestand als voor al het andere:
-
-```jsonc
-{
-  "webServerHost": "0.0.0.0", // optioneel: UI bereikbaar vanaf het LAN
-  "webServerAuthPassword": "pick-a-strong-one",
-  "webServerAuthUsername": "admin", // optioneel, standaard de huidige OS-gebruiker
-}
-```
-
-| Veld                    | Standaard              | Effect                                                                                                                          |
-| ----------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `webServerAuthPassword` | _(leeg)_               | Wanneer gezet, eist de server HTTP Basic Auth-credentials bij elk verzoek. Laat leeg om het open-by-default-gedrag te behouden. |
-| `webServerAuthUsername` | OS-gebruiker (`$USER`) | Gebruikersnaam vereist door de Basic Auth-challenge.                                                                            |
-
-`webServerAuthPassword` accepteert dezelfde geheime formaten als `memoryApiKey`:
-
-- een letterlijke string (eenvoudig, prima voor persoonlijke machines),
-- `env://SOME_ENV_VAR` om de waarde bij start uit de omgeving te halen,
-- `file:///path/to/secret` om die uit een bestand te lezen (`chmod 600` aanbevolen — de plugin waarschuwt als het bestand world-readable is).
-
-De browser toont zijn native Basic Auth-dialoog en onthoudt de credentials voor de huidige sessie; alle browservensters sluiten wist ze, dus opnieuw openen van de browser vereist opnieuw inloggen. Credentials worden vergeleken met een constant-time check, en de niet-geauthenticeerde 401-response draagt `Cache-Control: no-store` zodat geen intermediaire cache die opnieuw speelt. CORS wordt ook versoepeld zodra auth aan staat, zodat andere tools op hetzelfde LAN na authenticatie met de API kunnen praten.
-
-### Eén projectgeheugen delen over geneste repo’s
-
-Standaard wordt een project geïdentificeerd door zijn omsluitende git-repository, dus elke
-fysieke git-repo krijgt zijn eigen geïsoleerde geheugenstore. Dat is verkeerd voor
-multi-repo-workspaces — bomen beheerd door Google [`repo`](https://gerrit.googlesource.com/git-repo/+/HEAD/Docs/manual-repo.md),
-monorepo’s, of elke layout waarin meerdere geneste git-repositories tot één
-logisch project behoren — omdat elke subrepository silogeïsoleerd zou zijn.
-
-Plaats een leeg **`.opencode-mem-project`**-markerbestand bij de workspaceroot:
-
-```
-my-workspace/
-├── .opencode-mem-project   ← workspaceroot
-├── kernel/                 (eigen git-repo)
-├── userspace/              (eigen git-repo)
-└── tools/                  (eigen git-repo)
-```
-
-Elke sessie die ergens onder de marker start, lost dan op naar die
-root en deelt één geheugenstore, ongeacht in welke subrepo de werkdirectory
-staat:
-
-```sh
-touch ~/my-workspace/.opencode-mem-project
-```
-
-De marker wordt opgezocht door omhoog te lopen vanaf de werkdirectory die elk
-codepad al doorgeeft (de werkdirectory van de plugin, de `process.cwd()` van de web-API),
-dus identiteit is **directorygedreven en procesonafhankelijk**.
-Het steunt niet op omgevingsvariabelen of een globale configwaarde, die
-hier onbetrouwbaar zouden zijn: opencode-mem draait over meerdere opencode-processen
-die één webserver delen, en slechts sommige van die processen dragen een
-gegeven env-var. Met de marker wordt de projectroot altijd afgeleid van waar
-de sessie daadwerkelijk draait.
-
-De marker heeft voorrang op git-detectie. Wanneer aanwezig, wordt de
-eigen git-remote van de subrepo bewust genegeerd (die zou slechts één
-geneste repository beschrijven). Zonder marker blijft het gedrag ongewijzigd (git-gebaseerde
-identiteit).
-
-### Projectherinneringen verplaatsen of herstellen
-
-opencode-mem koppelt projectshards aan een hash van de projectidentiteit. Een repository
-verplaatsen (OS-migratie, padreorganisatie, overschakelen van een Windows-mount
-naar een native pad) kan daarom de oude shard wees maken onder
-`~/.opencode-mem/data/projects/` terwijl een nieuwe lege shard wordt aangemaakt voor het
-nieuwe pad.
-
-Dit zijn OpenCode `memory`-toolaanroepen met JSON-argumenten, geen commands om
-in een terminal te draaien. De issue-stijlnotatie `memory migrate --from ...` mappt
-naar `memory({ mode: "migrate", fromPath: "..." })`.
-
-**1. Lokale verplaatsing wanneer je het oude pad nog kent**
-
-Open OpenCode in de **nieuwe** projectdirectory. Het doelproject mag nog
-geen herinneringen bevatten (migratie breekt ongewijzigd af bij conflict). Bekijk eerst de
-gedetecteerde bron, bestemming en bestandsacties voordat je iets wijzigt:
-
-```typescript
-memory({ mode: "migrate", fromPath: "/old/path/to/project", dryRun: true });
-memory({ mode: "migrate", fromPath: "/old/path/to/project" });
-```
-
-Voor de veiligheid weigert migratie een bron waarvan de opgeslagen projectdirectory nog
-bestaat. Als je bewust een actieve bron wilt verplaatsen, bekijk eerst de dry-run-
-output en geef daarna `allowLinkedSource: true` mee. Originele bronsshard-
-bestanden blijven behouden als timestamped `*.pre-path-migrate-*.bak`-backups.
-
-**2. Oud pad is weg — ontdek eerst de wees-shard**
-
-```typescript
-memory({ mode: "list-shards" });
-memory({ mode: "migrate", fromHash: "fa645294d88bbae2" });
-```
-
-`list-shards` rapporteert elke projecthash, opgeslagen `projectPath`, geheugenaantal,
-en status (`current`, `linked`, `orphaned`, `missing-file`, `empty`, of
-`ambiguous`). `fromHash` is de 16-tekens lowercase hexadecimale `scopeHash`
-die deze call teruggeeft. Geef daaraan de voorkeur wanneer de oude directory niet meer bestaat of
-meerdere shards hetzelfde opgeslagen pad bevatten, omdat git-gebaseerde identiteiten
-niet altijd opnieuw kunnen worden berekend vanuit een ontbrekend pad.
-
-**3. Cross-machine backup / restore**
-
-```typescript
-// on the source machine / old checkout
-memory({ mode: "export", outputPath: "./memories.json" });
-
-// on the destination machine / new checkout
-memory({ mode: "import", inputPath: "./memories.json", dryRun: true });
-memory({ mode: "import", inputPath: "./memories.json" });
-```
-
-Export schrijft een geversionneerd JSON-document zonder vectoren. Import remappt de
-herinneringen naar het huidige project en herberekent embeddings met het momenteel
-geconfigureerde model. Import voegt herinneringen toe aan een bestaand project, maar dubbele
-memory-ID’s breken de hele import af vóór schrijven; dit verschilt van `migrate`,
-dat een leeg doel vereist.
-
-Exportbestanden zijn plaintext en kunnen geheugeninhoud, gebruikersnamen/e-mailadressen,
-repository-URL’s en absolute projectpaden bevatten. Bewaar ze als andere
-gevoelige backups en verwijder ze wanneer ze niet meer nodig zijn. Volledig private entries
-worden weggelaten, en gebruikersprofielen en prompthistorie zijn niet inbegrepen. Het
-document bevat `schemaVersion: 1`; imports weigeren nieuwere niet-ondersteunde schema-
-versies in plaats van te gokken.
-
-### Auto-capture AI-provider
-
-Auto-capture draait een achtergrond-AI-verzoek om technisch werk samen te vatten en als geheugen op te slaan. Het heeft een van de onderstaande providerconfiguraties nodig.
-
-**Aanbevolen:** Gebruik een provider die al in opencode is geauthenticeerd en structured output ondersteunt:
-
-```jsonc
-"opencodeProvider": "anthropic",
-"opencodeModel": "claude-haiku-4-5-20251001",
-```
-
-De plugin stuurt structured-output-verzoeken naar de session-API van opencode in plaats van providerendpoints rechtstreeks aan te roepen, zodat opencode auth, tokenvernieuwing en providerrouting beheert. De providernaam moet overeenkomen met een entry uit `opencode providers list`, en het geselecteerde model moet structured JSON-output via opencode ondersteunen.
-
-Optioneel kun je een model-reasoningvariant vastzetten met `"opencodeVariant": "xhigh"` (bijv. voor grok-4.7). Die wordt toegepast op de interne LLM-calls van de plugin (auto-capture-samenvattingen, profiel-leren, profielopschoning), ook wanneer `opencodeModel` `"inherit"` is, zodat achtergrondwerk een ander reasoningniveau kan gebruiken dan de interactieve sessie.
-
-Trage reasoningmodellen (of zeer grote profielprompts) kunnen het standaard 90 s structured-output-budget overschrijden. Stel `"opencodeTimeoutMs"` (milliseconden) in om het te verlengen voor interne structured-output-calls (auto-capture-samenvattingen, profiel-leren) — bijv. `"opencodeTimeoutMs": 180000` voor 3 minuten. Waarden worden geclampt tot 10000..600000; de standaard blijft 90000. Numerieke strings worden gecoeerd.
-
-Profielopschonings-timeouts zijn apart: externe/handmatige API-opschoning default naar 60 s via `"userProfileCleanupTimeoutMs"` (zelfde clamp 10000..600000; bijv. `"userProfileCleanupTimeoutMs": 180000`). OpenCode-sessie-opschoning houdt een vast 300 s-budget. De Node HTTP-idle-timeout wordt afgeleid als `max(userProfileCleanupTimeoutMs, 300000) + 30000`, en de Web UI-fetch voor `/ai-cleanup` staat tot 630 s toe zodat geen laag een verhoogde externe deadline ondermijnt.
-
-Ondersteunde providers: elke provider uit `opencode providers list` (bijv. `anthropic`, `openai`, `github-copilot`, `openrouter`, ...).
-
-**Ingebouwde Free / Zen-modellen** onder provider-id `opencode` (bijv. `big-pickle`) kunnen de interne structured-output-sessies van de plugin vaak niet draaien — OpenCode kan ze buiten interactieve chat weigeren. Geef de voorkeur aan een geauthenticeerde provider uit `opencode providers list`, of gebruik `"opencodeModel": "inherit"` zodat capture het model volgt dat je al in de sessie gebruikt.
-
-Als `autoCaptureEnabled` `true` is (standaard) maar noch `opencodeProvider`/`opencodeModel` noch een complete handmatige fallback is geconfigureerd, logt de plugin een waarschuwing en toont een opstarttoast (wanneer `showErrorToasts` is ingeschakeld), zodat ontbrekende config zichtbaar is zonder door logs te hoeven zoeken.
-
-Als `opencodeProvider` en `opencodeModel` zijn ingesteld, hebben ze standaard voorrang op de handmatige `memoryProvider`-instellingen hieronder (`"autoCaptureProviderOrder": "opencode-first"`). Stel `"autoCaptureProviderOrder": "external-first"` in om de handmatige API te verkiezen wanneer beide zijn geconfigureerd (handig wanneer de session-API van de host druk/traag is); het andere kanaal wordt als fallback gebruikt. Verlaag `"opencodeTimeoutMs"` om sneller van het opencode-kanaal over te schakelen.
-
-**Volg het sessiermodel:** stel `"opencodeModel": "inherit"` in om op call-tijd een concreet OpenCode-model te gebruiken in plaats van een vastgezette id. Voor **auto-capture** wordt elke prompt via de `chat.params`-hook vastgelegd en hergebruikt het capture-verzoek provider/model van die prompt. Voor **profiel-leren** en andere structured-output-paden (die niet aan één gebruikersbericht zijn gebonden) hergebruikt `inherit` eerst het laatste model dat de host via `chat.params` / de V2-context-hook meldde, en valt daarna terug op OpenCode’s `model.json`-recentelijst indien aanwezig (met voorkeur voor de geconfigureerde `opencodeProvider`). OpenCode v2 schrijft `model.json` niet meer; daar is het in-process-sessiemodel de primaire fallback. Het letterlijke model-id `inherit` versturen is nooit geldig en veroorzaakte eerder `ProviderModelNotFoundError: Model not found: <provider>/inherit` op die paden. `opencodeProvider` blijft vereist als normale configgate.
-
-**Fallback:** Handmatige API-configuratie (als je geen opencodeProvider gebruikt):
-
-```jsonc
-"memoryProvider": "openai-chat",
-"memoryModel": "vendor/fast-model",
-"memoryApiUrl": "https://llm.example.com/v1",
-"memoryApiKey": "env://MY_GATEWAY_API_KEY",
-```
-
-**API-sleutelformaten:**
-
-```jsonc
-"memoryApiKey": "sk-..."
-"memoryApiKey": "file://~/.config/opencode/api-key.txt"
-"memoryApiKey": "env://OPENAI_API_KEY"
-```
-
-Handmatige `memoryProvider`-modi:
-
-- `openai-chat`: OpenAI Chat Completions-compatibele API met tool/function calling. Dit kan werken met compatibele proxies zoals LiteLLM alleen wanneer het geselecteerde upstream-model en de proxy tool calls behouden.
-- `openai-responses`: OpenAI Responses API met function-call-output.
-- `anthropic`: Anthropic Messages API met tool use.
-- `minimax`: MiniMax Anthropic Messages-compatibel endpoint. Stel `memoryApiUrl` in op het globale endpoint (`https://api.minimax.io`) of het [China-endpoint](https://platform.minimaxi.com/docs/api-reference/text-anthropic-api.md) (`https://api.minimax.cn`); het pad `/anthropic/v1/messages` en de header `x-api-key` worden automatisch toegepast. Gebruik `MiniMax-M3.1-Flash` (aanbevolen) of `MiniMax-M3`, beide met een 1.000.000-token context. Flash denkt altijd; stel optioneel `memoryExtraParams` in op `{ "output_config": { "effort": "max" } }` met `low`, `medium`, `high`, `xhigh` of `max` (standaard). Flash weigert uitgeschakeld thinking en effort `none`, en ondersteunt geen `service_tier`. M3-thinking staat op dit endpoint standaard uit; zet het aan met `{ "thinking": { "type": "adaptive" } }`. Model-ID’s blijven expliciet geconfigureerd; bestaande custom of legacy-ID’s worden ongewijzigd doorgestuurd. Zie de [MiniMax-compatibiliteitsreferentie](https://platform.minimax.io/docs/api-reference/text-anthropic-api.md).
-
-Voorheen ingebouwde OpenAI-compatibele provider-ID’s blijven werken als aliassen voor `openai-chat`. Ze behouden hun standaardendpoint en -model en hun omgevingsvariabelen voor API-sleutels, voor zover ingesteld. Bestaande configuraties hoeven niet te worden aangepast.
-
-Handmatige API-aanvragen sturen prompts voor automatische vastlegging en profielen, inclusief relevante gesprekscontext, naar het geconfigureerde endpoint.
-
-Probleemoplossing:
-
-- Auto-capture-fouten blokkeren handmatig `memory`-toolgebruik niet.
-- Auto-capture bewaart begrensde finale assistenttekst en terminale tool-uitkomsten uit
-  afgeleverde V1/V2-events voordat de vertraagde samenvatting draait. Normale idle-capture
-  geeft nog steeds de voorkeur aan het live host-transcript; gereed pending bewijs is de fallback
-  wanneer de sessie al weg is (verwijdering of startup-replay). Herstel is beperkt tot hetzelfde
-  project en gebruikt de normale capture-provider en claim-queue. Het leidt geen voltooid werk
-  af uit alleen het verzoek. Het verwijderen van een OpenCode-sessie verwijdert dit pending
-  geheugenbewijs of reeds vastgelegde geheugens **niet**.
-- Pending bewijs wordt vóór persistentie op private tags geredigeerd (inclusief tags die
-  finale tekstdelen binnen één assistentbericht overspannen); reasoning, bijlagen, ruwe
-  providermetadata, streaming-delta's en tool-argumenten worden uitgesloten. Limieten zijn 16 KiB per
-  part, 16 parts per prompt, 256 parts globaal (maximaal 4 MiB tekst) en 64 KiB per
-  capture. Truncatie wordt gemarkeerd; de oudste parts worden verwijderd wanneer het budget wordt overschreden.
-  Bewijs verloopt na 24 uur en wordt bij volgende store-toegang opgeschoond. Het wordt gewist
-  wanneer capture voltooit/overslaat of de prompt wordt verwijderd via bestaande verwijder-/retentie-
-  paden. Dit zijn logische retentielimieten, geen veilige verwijdering van SQLite/WAL-back-ups.
-- V2-events zijn een vluchtige stream: verbroken/gemiste events, onoplosbare prompt-
-  koppeling en bewijs dat door verloop/verwijdering verloren is gegaan, kunnen niet worden hersteld. De garantie
-  is capture uit bewijs dat is ontvangen, opgeslagen en door een idle/deleted-event als gereed is gecheckpoint,
-  geen reconstructie van ongeziene of eerder verwijderde transcripts. Na dat
-  checkpoint wordt de sessie verzegeld tegen late rebinds tot de volgende door de gebruiker geschreven
-  input (V2 `session.inbox.delivered`), zodat gebufferde parts
-  gereed bewijs niet terug naar niet-gereed kunnen zetten. Een disconnect vóór het terminale
-  checkpoint laat het gedeeltelijke bewijs uitgesteld tot een later checkpoint; een herstart
-  gaat er niet van uit dat onvoltooid werk klaar is. Capture bevriest de afgeleverde input bij
-  `session.step.started` in plaats van de laatst in de wachtrij geplaatste prompt te raden.
-- Als de live host `Session.NotFoundError` meldt (of verwijdering/startup-replay geen
-  gereed bewijs heeft), logt capture `skipped` / `session_not_found`, geeft zijn claim vrij
-  zonder backoff of verbruik van retries, en slaat verdere host-afhankelijke lookups in die
-  batch over. Latere prompts met gereed opgeslagen bewijs gaan nog steeds door. Een latere onafhankelijke idle
-  kan opnieuw proberen. Reeds uitgeputte prompts worden niet herleefd. Andere fouten behouden hun
-  bestaande retry-gedrag.
-- Auto-capture-toevoegingen gebruiken een stabiele ID per project/prompt, zodat sequentiële crash/restart-
-  replay het eerdere geheugen hergebruikt, inclusief soft-deleted records, in plaats van het in te voegen of
-  te doen herleven. Dit claimt geen gedistribueerde exactly-once-semantiek voor optionele
-  semantische update/supersede-operaties of elke multi-process crash-interleaving.
-- Als auto-capture meldt dat een provider niet verbonden is, bevestig de providernaam met `opencode providers list` en configureer die provider eerst in opencode.
-- Als een proxy of custom provider platte tekst teruggeeft in plaats van structured/tool-output, kies een ander model/provider of gebruik een van de handmatige providermodi hierboven.
-- Voor modellen die `temperature` weigeren, voeg `"memoryTemperature": false` toe bij handmatige API-configuratie.
-- Voor modellen die geforceerde tool calls weigeren (`tool_choice: "required"`, bijv. sommige thinking-modi), voeg `"forceToolChoice": false` toe bij `openai-chat`.
-- Voor `opencodeProvider` / `opencodeModel` (bijv. DeepSeek V4 thinking) stuurt OpenCode nog steeds geforceerde `tool_choice` voor structured output. opencode-mem schakelt thinking uit op de interne `opencode-mem-structured`-agent (en past dat opnieuw toe in `chat.params` na variant-merge) zodat auto-capture en profiel-leren kunnen voltooien. Je interactieve chatagent blijft ongewijzigd. Als capture nog steeds faalt met een thinking/`tool_choice`-fout, kies een non-thinking model voor `opencodeModel` of configureer een complete handmatige fallback (`memoryModel` + `memoryApiUrl`).
-- **`opencode-claude-auth` / Claude Code:** auto-capture gebruikt OpenCode met je geauthenticeerde `anthropic`-provider. Geforceerde `format: json_schema` loopt vaak vast met Claude-auth, dus opencode-mem gebruikt een auth-behoudend **text-JSON**-pad voor `opencodeProvider: "anthropic"` (geen geforceerde `StructuredOutput`-tools; antwoord wordt met Zod geparsed). Een step-watchdog breekt runaway interne sessies nog steeds af na 2 stappen. Als capture nog steeds faalt, configureer een complete handmatige Anthropic API-key-fallback (`memoryProvider: "anthropic"` + `memoryModel` + `memoryApiUrl` + `memoryApiKey`) — Claude Pro/Max OAuth kan niet buiten OpenCode worden hergebruikt.
-- **Niet-ondersteunde platforms:** Intel Mac (`darwin/x64`) wordt niet ondersteund — `@tursodatabase/database` en vaste `onnxruntime-node`-releases (vastgezet `1.31.1`) leveren geen x64 native binding. Gebruik Apple Silicon, Linux of Windows, of een remote embedding-endpoint via `embeddingApiUrl` + `embeddingApiKey`. MLX wordt niet ondersteund.
+### [Auto-capture AI-provider](../../docs/nl/providers.md#auto-capture-ai-provider)
 
 ## Publieke subpath-exports
 
@@ -697,7 +320,7 @@ bun run check
 
 `bun run check` voert `format:check`, `lint` en `typecheck` uit; `bun run format` herschrijft de opmaak.
 
-De [docs](https://opencode-mem.zhafron.my.id/docs/) worden gegenereerd uit deze README en de vertalingen onder `.github/i18n/`; de [landingspagina](https://opencode-mem.zhafron.my.id) staat in `github-site/src/`. Elke README-kop moet in `github-site/docs-map.json` aan een docs-pagina zijn gekoppeld, anders mislukt de site-build. Bouw de site lokaal met `cd github-site && bun install && bun run build`.
+De [docs](https://opencode-mem.zhafron.my.id/docs/) worden gegenereerd uit deze README, de handleidingen in `docs/` en de vertalingen onder `.github/i18n/`; de [landingspagina](https://opencode-mem.zhafron.my.id) staat in `github-site/src/`. Elke README-kop moet in `github-site/docs-map.json` aan een docs-pagina zijn gekoppeld, anders mislukt de site-build. Bouw de site lokaal met `cd github-site && bun install && bun run build`.
 
 Dit project zoekt actief bijdragen om de definitieve geheugenplugin voor AI-codingagents te worden. Of je bugs fixt, features toevoegt, documentatie verbetert of embeddingmodelondersteuning uitbreidt: je bijdragen zijn cruciaal. De codebase is goed gestructureerd en klaar voor verbetering. Open issues met de Issue- of Feature request-templates, en vul het pull request-template in wanneer je een PR indient — we reviewen en mergen bijdragen snel.
 

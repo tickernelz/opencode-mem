@@ -1,3 +1,4 @@
+import { safeLog } from "../shared/logger.js";
 import { userPromptManager } from "../profile/user-prompt/user-prompt-manager.js";
 import { sanitizeMemoryContent, isFullyPrivate } from "../memory/privacy.js";
 import { utf8ByteLength } from "../shared/utils/context-limit.js";
@@ -7,6 +8,29 @@ import { isSessionExecutionTerminal } from "../host/mem-host-client.js";
 const MAX_BINDINGS = 128;
 const MAX_TEXT_BYTES = 65536;
 const EVIDENCE_FLUSH_DEBOUNCE_MS = 200;
+const MAX_WRITE_ATTEMPTS = 2;
+
+// A false result can mean a deliberate redaction or a no-longer-pending prompt.
+// Retry only exceptions, in order, before a newer part or checkpoint can overtake us.
+async function writeEvidence(
+  kind: "text" | "tool" | "checkpoint",
+  write: () => Promise<unknown>
+): Promise<void> {
+  for (let attempt = 1; attempt <= MAX_WRITE_ATTEMPTS; attempt++) {
+    try {
+      await write();
+      return;
+    } catch {
+      // Storage errors may include private content or query parameters.
+      safeLog("Capture evidence write failed", {
+        kind,
+        attempt,
+        retrying: attempt < MAX_WRITE_ATTEMPTS,
+      });
+    }
+  }
+}
+
 interface Binding {
   promptId: string;
   texts: Map<string, string>;
@@ -33,7 +57,9 @@ export class CaptureEvidenceRecorder {
     const next = this.chain.then(() => this.record(event));
     // Never reject to callers: deleted-session capture must still run after a
     // best-effort checkpoint even if one evidence write fails.
-    this.chain = next.catch(() => {});
+    this.chain = next.catch(() => {
+      safeLog("Capture evidence observation failed");
+    });
     return this.chain;
   }
 
@@ -85,11 +111,15 @@ export class CaptureEvidenceRecorder {
       binding.texts.clear();
       this.pendingText.delete(assistantID);
       const clean = sanitizeMemoryContent([...parts.values()].join("\n"));
-      await userPromptManager.saveCaptureEvidence(
-        binding.promptId,
-        this.directory,
-        `${assistantID}:text`,
-        isFullyPrivate(clean) ? clean : `Assistant text (bounded observations):\n${clean}`
+      // Finish any older snapshot before publishing the final bounded replacement.
+      await this.flushTail;
+      await writeEvidence("text", () =>
+        userPromptManager.saveCaptureEvidence(
+          binding.promptId,
+          this.directory,
+          `${assistantID}:text`,
+          isFullyPrivate(clean) ? clean : `Assistant text (bounded observations):\n${clean}`
+        )
       );
       return;
     }
@@ -102,7 +132,9 @@ export class CaptureEvidenceRecorder {
     if (this.flushTimer) clearTimeout(this.flushTimer);
     this.flushTimer = setTimeout(() => {
       this.flushTimer = null;
-      void this.flushPending();
+      void this.flushPending().catch(() => {
+        safeLog("Capture evidence flush failed");
+      });
     }, EVIDENCE_FLUSH_DEBOUNCE_MS);
     this.flushTimer.unref?.();
   }
@@ -125,9 +157,9 @@ export class CaptureEvidenceRecorder {
     this.pendingText.clear();
     const tools = this.pendingTools.splice(0);
     for (const item of texts) {
-      await this.persistText(item.binding, item.assistantID);
+      await writeEvidence("text", () => this.persistText(item.binding, item.assistantID));
     }
-    for (const write of tools) await write();
+    for (const write of tools) await writeEvidence("tool", write);
   }
 
   private async persistText(binding: Binding, assistantID: string): Promise<void> {
@@ -187,7 +219,9 @@ export class CaptureEvidenceRecorder {
     }
     if (isSessionExecutionTerminal(event.type) || event.type === "session.deleted") {
       await this.flushPending();
-      await userPromptManager.markCaptureEvidenceReady(sessionID, this.directory);
+      await writeEvidence("checkpoint", () =>
+        userPromptManager.markCaptureEvidenceReady(sessionID, this.directory)
+      );
       this.delivered.delete(sessionID);
       for (const key of this.bindings.keys())
         if (key.startsWith(`${sessionID}:`)) this.bindings.delete(key);

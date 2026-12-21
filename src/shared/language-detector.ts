@@ -2,72 +2,34 @@ import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 
-// 3-letter codes without ISO 639-1 equivalents
+// Franc also reports individual languages where the UI expects a macrolanguage.
 const FALLBACK_MAP: Record<string, string> = {
-  cmn: "zh", // Mandarin Chinese
-  yue: "zh", // Cantonese
-  arz: "ar", // Egyptian Arabic
-  hbs: "sr", // Serbo-Croatian
-};
-
-/** Names that plugin startup asks for without pulling in iso-639-3. */
-const FAST_LANGUAGE_NAMES: Record<string, string> = {
-  en: "English",
-  zh: "Chinese",
+  cmn: "zh",
+  yue: "zh",
+  arb: "ar",
+  arz: "ar",
+  hbs: "sh",
 };
 
 type FrancDetect = (text: string, options?: { minLength?: number }) => string;
-type IsoEntry = { iso6393: string; iso6391?: string; name: string };
-
-let francDetect: FrancDetect | null = null;
-let iso6393: IsoEntry[] | null = null;
-let iso6393To1: Record<string, string> | null = null;
-
-function loadFranc(): FrancDetect {
-  if (!francDetect) {
-    francDetect = require("franc-min").franc as FrancDetect;
-  }
-  return francDetect;
-}
-
-function loadIso(): { iso6393: IsoEntry[]; iso6393To1: Record<string, string> } {
-  if (!iso6393 || !iso6393To1) {
-    const mod = require("iso-639-3") as {
-      iso6393: IsoEntry[];
-      iso6393To1: Record<string, string>;
-    };
-    iso6393 = mod.iso6393;
-    iso6393To1 = mod.iso6393To1;
-  }
-  return { iso6393, iso6393To1 };
-}
+let francDetect: FrancDetect | undefined;
+let names: Intl.DisplayNames | undefined;
 
 export function detectLanguage(text: string): string {
-  if (!text || text.trim().length === 0) {
-    return "en";
-  }
-
-  const detected = loadFranc()(text, { minLength: 5 });
-
-  if (detected === "und") {
-    return "en";
-  }
-
-  const twoLetter = loadIso().iso6393To1[detected];
-  if (twoLetter) return twoLetter;
-
-  return FALLBACK_MAP[detected] || "en";
+  if (!text?.trim()) return "en";
+  francDetect ??= require("franc-min").franc as FrancDetect;
+  const detected = francDetect(text, { minLength: 5 });
+  if (detected === "und") return "en";
+  const language = FALLBACK_MAP[detected] ?? new Intl.Locale(detected).language;
+  return language.length === 2 ? language : "en";
 }
 
 export function getLanguageName(code: string): string {
-  const fast = FAST_LANGUAGE_NAMES[code];
-  if (fast) return fast;
   if (!/^[a-z]{2,3}$/i.test(code)) return "English";
-
-  const catalog = loadIso().iso6393;
-  let lang = catalog.find((entry) => entry.iso6391 === code);
-  if (!lang) {
-    lang = catalog.find((entry) => entry.iso6393 === code);
-  }
-  return lang?.name || "English";
+  const language = code.toLowerCase();
+  if (language === "en" || language === "und") return "English";
+  if (language === "zh") return "Chinese";
+  if (language === "hbs" || language === "sh") return "Serbo-Croatian";
+  names ??= new Intl.DisplayNames("en", { type: "language", fallback: "none" });
+  return names.of(language) ?? "English";
 }

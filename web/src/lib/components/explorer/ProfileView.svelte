@@ -17,7 +17,7 @@
   import { useI18n } from "$lib/i18n/context.svelte";
   import { formatDate } from "$lib/format";
   import { pageSlice } from "$lib/pagination";
-  import { parseProfileField, type ProfileField } from "$lib/profile-utils";
+  import { normalizeProfileData, type ProfileField } from "$lib/profile-utils";
   import type { ProfileItem, UserProfile } from "$lib/types";
   import { GAP, ICON_SM, ICON_WELL, META_CHIP, STACK_SECTION, STACK_TIGHT } from "$lib/ui/styles";
   import { cn } from "$lib/utils";
@@ -43,22 +43,10 @@
   let itemAction = $state<"edit" | "delete">("edit");
   let itemData = $state<ProfileItem | null>(null);
 
-  const profileData = $derived.by(() => {
-    if (!profile?.exists || !profile.profileData) return null;
-    let data = profile.profileData;
-    if (typeof data === "string") {
-      try {
-        data = JSON.parse(data);
-      } catch {
-        return null;
-      }
-    }
-    return data as NonNullable<UserProfile["profileData"]>;
-  });
-
-  const preferences = $derived(parseProfileField(profileData?.preferences));
-  const patterns = $derived(parseProfileField(profileData?.patterns));
-  const workflowsRaw = $derived(parseProfileField(profileData?.workflows));
+  const profileData = $derived(profile?.exists ? normalizeProfileData(profile.profileData) : null);
+  const preferences = $derived(profileData?.preferences ?? []);
+  const patterns = $derived(profileData?.patterns ?? []);
+  const workflowsRaw = $derived(profileData?.workflows ?? []);
   const workflows = $derived(
     workflowsRaw
       .map((item, index) => ({ item, index }))

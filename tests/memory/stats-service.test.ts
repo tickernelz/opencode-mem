@@ -163,17 +163,19 @@ describe("handleStats health data", () => {
     const { collectShardStats } = await import("../../src/memory/stats-service.js");
     const { tursoConnectionManager } =
       await import("../../src/storage/turso/connection-manager.js");
-    const original = tursoConnectionManager.getConnection.bind(tursoConnectionManager);
+    const { connect } = await import("@tursodatabase/database");
+    const { TursoDb } = await import("../../src/storage/turso/turso-db.js");
+    const original = tursoConnectionManager.getConnection;
+    const client = await connect(":memory:");
 
-    tursoConnectionManager.getConnection = (async () => ({
-      all: async (sql: string) => {
-        if (sql.includes("GROUP BY container_tag")) {
-          return [{ container_tag: "opencode_user_aaaaaaaaaaaaaaaa", type: "context", c: 4 }];
-        }
-        throw new Error("duplicate query failed");
-      },
-      get: async () => ({ c: 4, mn: Date.UTC(2026, 9, 1), mx: Date.UTC(2026, 9, 10) }),
-    })) as typeof tursoConnectionManager.getConnection;
+    client.all = async (sql: string) => {
+      if (sql.includes("GROUP BY container_tag")) {
+        return [{ container_tag: "opencode_user_aaaaaaaaaaaaaaaa", type: "context", c: 4 }];
+      }
+      throw new Error("duplicate query failed");
+    };
+    client.get = async () => ({ c: 4, mn: Date.UTC(2026, 9, 1), mx: Date.UTC(2026, 9, 10) });
+    tursoConnectionManager.getConnection = async () => new TursoDb(client);
 
     try {
       const result = await collectShardStats([
@@ -185,7 +187,8 @@ describe("handleStats health data", () => {
           dbPath,
           vectorCount: 4,
           isActive: true,
-        } as never,
+          createdAt: Date.UTC(2026, 9, 1),
+        },
       ]);
 
       expect(result.total).toBe(0);
@@ -199,6 +202,7 @@ describe("handleStats health data", () => {
       });
     } finally {
       tursoConnectionManager.getConnection = original;
+      await client.close();
       rmSync(shardDir, { recursive: true, force: true });
     }
   });

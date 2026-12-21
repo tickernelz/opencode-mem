@@ -207,7 +207,7 @@ describe("auto-capture idle delay (autoCaptureIdleDelayMs / autoCaptureIdleReset
     });
 
     expect([result.exitCode, result.stderr]).toEqual([0, ""]);
-    expect(result.calls.filter((call) => call === "capture")).toHaveLength(1);
+    expect(result.calls?.filter((call) => call === "capture")).toHaveLength(1);
   }, 30_000);
 
   it("drops the pending capture when the user returns, when opted in", () => {

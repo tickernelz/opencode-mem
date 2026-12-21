@@ -1,31 +1,21 @@
 <script lang="ts">
-  import Broom from "@lucide/svelte/icons/broom";
-  import MoonStar from "@lucide/svelte/icons/moon-star";
   import Loader from "@lucide/svelte/icons/loader";
   import Menu from "@lucide/svelte/icons/menu";
   import PanelLeftClose from "@lucide/svelte/icons/panel-left-close";
   import PanelLeftOpen from "@lucide/svelte/icons/panel-left-open";
   import Plus from "@lucide/svelte/icons/plus";
-  import RefreshCw from "@lucide/svelte/icons/refresh-cw";
-  import Trash2 from "@lucide/svelte/icons/trash-2";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import AiCleanupDialog from "$lib/components/explorer/AiCleanupDialog.svelte";
   import AddMemoryDialog from "$lib/components/explorer/AddMemoryDialog.svelte";
+  import ProjectView from "$lib/components/explorer/ProjectView.svelte";
   import AppSidebar from "$lib/components/explorer/AppSidebar.svelte";
   import EditMemoryDialog from "$lib/components/explorer/EditMemoryDialog.svelte";
-  import MemoryList from "$lib/components/explorer/MemoryList.svelte";
-  import ProfileView from "$lib/components/explorer/ProfileView.svelte";
   import SkillDialog from "$lib/components/explorer/SkillDialog.svelte";
-  import SkillsView from "$lib/components/explorer/SkillsView.svelte";
-  import MarkdownVaultView from "$lib/components/explorer/MarkdownVaultView.svelte";
-  import StatsView from "$lib/components/explorer/StatsView.svelte";
-  import ModelSettingsView from "$lib/components/explorer/ModelSettingsView.svelte";
   import TrashDialog from "$lib/components/explorer/TrashDialog.svelte";
-  import TagFilter from "$lib/components/explorer/TagFilter.svelte";
   import Alert from "$lib/components/ui/alert.svelte";
   import AlertDescription from "$lib/components/ui/alert-description.svelte";
   import Button from "$lib/components/ui/button.svelte";
-  import Checkbox from "$lib/components/ui/checkbox.svelte";
+  import { onMount, untrack } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import SearchInput from "$lib/components/ui/search-input.svelte";
   import ToastStack from "$lib/components/ui/toast-stack.svelte";
@@ -50,7 +40,6 @@
     META_CHIP,
     PAGE_SHELL,
     PAGE_TOOLBAR,
-    STACK,
   } from "$lib/ui/styles";
   import { cn } from "$lib/utils";
 
@@ -66,7 +55,7 @@
 
   const i18n = setI18nContext();
   const router = createRouter();
-  const explorer = createMemoriesExplorer();
+  const explorer = createMemoriesExplorer(() => router.view === "project");
   const profile = createUserProfile();
   const skills = createSkillsStore();
   const markdownVault = createMarkdownVaultStore();
@@ -119,45 +108,45 @@
     }
   });
 
+  onMount(() => {
+    void explorer.loadTags();
+    void explorer.maintenance.checkMigrationStatus();
+    void explorer.checkAuthWarning();
+    // Sidebar visibility needs vault status even on a non-vault landing page.
+    if (router.view !== "markdown") void markdownVault.loadStatus();
+    return initRouter();
+  });
+
   $effect(() => {
-    const stopRouter = initRouter();
-    void (async () => {
-      await explorer.loadTags();
-      await explorer.loadMemories();
-      await explorer.loadStats();
-      await explorer.checkMigrationStatus();
-      await explorer.checkAuthWarning();
-      await markdownVault.loadStatus();
-    })();
-    const refreshTimer = setInterval(() => {
-      void explorer.loadStats();
-      if (!explorer.isSearching && router.view === "project") {
-        void explorer.loadMemories();
-      }
-    }, 30000);
+    const view = router.view;
+    // Only navigation should trigger a load, not changes to the stores it reads.
+    untrack(() => {
+      if (view === "profile" && !profile.loadingProfile) void profile.loadUserProfile();
+      if (view === "skills" && !skills.loading) void skills.loadSkills();
+      if (view === "markdown" && !markdownVault.loading) void markdownVault.loadStatus();
+      if (view === "stats" && !stats.loading) void stats.loadStats();
+    });
+    if (view !== "project") return;
+
+    let timer: ReturnType<typeof setInterval> | undefined;
+    let entering = true;
+    const syncPolling = () => {
+      clearInterval(timer);
+      if (document.hidden) return;
+      void explorer.refreshProject(entering);
+      entering = false;
+      timer = setInterval(() => void explorer.refreshProject(), 30000);
+    };
+    untrack(syncPolling);
+    document.addEventListener("visibilitychange", syncPolling);
     return () => {
-      stopRouter();
-      clearInterval(refreshTimer);
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", syncPolling);
     };
   });
 
-  $effect(() => {
-    if (router.view === "profile") {
-      void profile.loadUserProfile();
-    }
-    if (router.view === "skills") {
-      void skills.loadSkills();
-    }
-    if (router.view === "markdown") {
-      void markdownVault.loadStatus();
-    }
-    if (router.view === "stats") {
-      void stats.loadStats();
-    }
-  });
-
-  function onLangToggle() {
-    langLabel = cycleLanguage().toUpperCase();
+  async function onLangToggle() {
+    langLabel = (await cycleLanguage()).toUpperCase();
   }
 
   async function openMarkdownFile(file: { id: string }) {
@@ -171,7 +160,7 @@
       await toastApiResult(result, { failKey: "markdown-open-fail" });
       return;
     }
-    explorer.openEditWithData({
+    explorer.editor.openEditWithData({
       id: result.data.id,
       content: result.data.content,
       type: result.data.type,
@@ -180,18 +169,18 @@
   }
 
   async function deleteMarkdownFile(id: string) {
-    await explorer.deleteMemory(id, false);
-    if (markdownVault.enabled) void markdownVault.loadStatus();
+    const changed = await explorer.deleteMemory(id, false);
+    if (changed && router.view === "markdown") void markdownVault.loadStatus();
   }
 
   async function addMemoryFromUi(event?: Event) {
-    await explorer.addMemory(event);
-    if (markdownVault.enabled) void markdownVault.loadStatus();
+    const changed = await explorer.editor.addMemory(event);
+    if (changed && router.view === "markdown") void markdownVault.loadStatus();
   }
 
   async function saveMarkdownAwareEdit(content: string, nextTags?: string[], nextType?: string) {
-    await explorer.saveEdit(content, nextTags, nextType);
-    if (markdownVault.enabled) void markdownVault.loadStatus();
+    const changed = await explorer.editor.saveEdit(content, nextTags, nextType);
+    if (changed && router.view === "markdown") void markdownVault.loadStatus();
   }
 
   function onHomeClick(event: MouseEvent) {
@@ -200,6 +189,10 @@
     navigate(ROUTES.home);
   }
 </script>
+
+{#snippet reloadView()}
+  <Button onclick={() => window.location.reload()}>{i18n.t("btn-refresh")}</Button>
+{/snippet}
 
 <ToastStack />
 <ConfirmDialog />
@@ -324,128 +317,7 @@
       {/if}
 
       {#if router.view === "project"}
-        <div class={cn(PAGE_TOOLBAR, "@container/memories")}>
-          <div
-            class="grid grid-cols-[4rem_minmax(0,1fr)] items-center gap-2 @min-[26rem]/memories:grid-cols-[9rem_minmax(0,1fr)] @min-[38rem]/memories:grid-cols-[9rem_minmax(0,1fr)_auto]"
-          >
-            <TagFilter
-              tags={explorer.tags}
-              value={explorer.selectedTags}
-              allLabel={i18n.t("opt-all-tags")}
-              filterLabel={i18n.t("btn-filter")}
-              clearLabel={i18n.t("btn-filter-clear")}
-              searchPlaceholder={i18n.t("placeholder-filter")}
-              renameLabel={i18n.t("btn-rename-tag")}
-              saveLabel={i18n.t("btn-save-tag-label")}
-              onRename={explorer.renameTag}
-              onChange={explorer.onTagFilterChange}
-            />
-
-            <div class="min-w-0">
-              <SearchInput
-                id="search-input"
-                class="w-full"
-                placeholder={i18n.t("placeholder-search")}
-                bind:value={explorer.searchInput}
-                showClear={explorer.isSearching || !!explorer.searchInput}
-                onClear={explorer.clearSearch}
-                onSearch={explorer.performSearch}
-                onkeydown={(e) => e.key === "Enter" && explorer.performSearch()}
-              />
-            </div>
-
-            <div
-              class="col-span-full grid grid-cols-[repeat(5,2.5rem)] justify-between gap-2 @min-[38rem]/memories:col-span-1 @min-[64rem]/memories:grid-cols-[8rem_12rem_8rem_7.5rem_2.5rem]"
-            >
-              {#each [{ key: "btn-cleanup", icon: Broom, run: explorer.runCleanup }, { key: "btn-deduplicate", icon: RefreshCw, run: explorer.runDeduplication }, { key: "btn-trash", icon: Trash2, run: explorer.openTrash }, { key: "btn-dreaming", icon: MoonStar, run: explorer.runDreaming, busy: explorer.dreamingBusy }] as action (action.key)}
-                {@const label = i18n.t(action.key)}
-                <Button
-                  type="button"
-                  variant="outline"
-                  class="px-0"
-                  aria-label={label}
-                  title={label}
-                  disabled={action.busy}
-                  onclick={action.run}
-                >
-                  <action.icon class={ICON_SM} aria-hidden="true" />
-                  <span class="hidden @min-[64rem]/memories:inline">{label}</span>
-                </Button>
-              {/each}
-              <Button
-                variant="default"
-                size="icon"
-                aria-label={i18n.t("btn-add-memory")}
-                title={i18n.t("btn-add-memory")}
-                onclick={() => (explorer.addOpen = true)}
-              >
-                <Plus class={ICON} aria-hidden="true" />
-              </Button>
-            </div>
-          </div>
-        </div>
-
-        {#if explorer.migrationNeeded}
-          <Alert variant="destructive" class={STACK}>
-            <TriangleAlert aria-hidden="true" />
-            <AlertDescription class={STACK}>
-              <p>{explorer.migrationMessage || i18n.t("migration-mismatch")}</p>
-              <label class={cn("flex items-start text-sm", GAP)}>
-                <Checkbox
-                  checked={explorer.migrationConfirmed}
-                  onCheckedChange={(v) => (explorer.migrationConfirmed = v === true)}
-                  class="mt-0.5"
-                />
-                <span>{i18n.t("migration-understand")}</span>
-              </label>
-              <div class={cn("flex flex-wrap", GAP)}>
-                <Button
-                  variant="destructive"
-                  size="sm"
-                  disabled={!explorer.migrationConfirmed}
-                  onclick={() => explorer.runMigration("fresh-start")}
-                >
-                  {i18n.t("btn-fresh-start")}
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={!explorer.migrationConfirmed}
-                  onclick={() => explorer.runMigration("re-embed")}
-                >
-                  {i18n.t("btn-reembed")}
-                </Button>
-              </div>
-            </AlertDescription>
-          </Alert>
-        {/if}
-
-        <MemoryList
-          memories={explorer.memories}
-          selectedIds={explorer.selectedIds}
-          currentPage={explorer.currentPage}
-          totalPages={explorer.totalPages}
-          totalItems={explorer.totalItems}
-          isSearching={explorer.isSearching}
-          loading={explorer.loadingMemories}
-          error={explorer.memoriesError}
-          onSelect={explorer.onSelect}
-          onSelectAllPage={explorer.selectAllCurrentPage}
-          onDeselectAll={explorer.deselectAll}
-          onBulkDelete={explorer.bulkDelete}
-          onPageChange={(delta) => {
-            const next = explorer.currentPage + delta;
-            explorer.currentPage = next;
-            void explorer.loadMemories({ page: next });
-          }}
-          onPin={explorer.pinMemory}
-          onUnpin={explorer.unpinMemory}
-          onEdit={explorer.openEdit}
-          onDeleteMemory={explorer.deleteMemory}
-          onDeletePrompt={explorer.deletePrompt}
-          onTagsChange={explorer.updateMemoryTags}
-          knownTags={explorer.knownTags}
-        />
+        <ProjectView {explorer} />
       {:else if router.view === "skills"}
         <div class={PAGE_TOOLBAR}>
           <div class={cn("flex w-full min-w-0 items-center", GAP)}>
@@ -472,13 +344,19 @@
             </div>
           </div>
         </div>
-        <SkillsView
-          skills={skills.skills}
-          filtered={skills.filteredSkills}
-          loading={skills.loading}
-          onEdit={skills.openEdit}
-          onDelete={skills.deleteSkill}
-        />
+        {#await import("$lib/components/explorer/SkillsView.svelte")}
+          {i18n.t("loading-init")}
+        {:then { default: SkillsView }}
+          <SkillsView
+            skills={skills.skills}
+            filtered={skills.filteredSkills}
+            loading={skills.loading}
+            onEdit={skills.openEdit}
+            onDelete={skills.deleteSkill}
+          />
+        {:catch}
+          {@render reloadView()}
+        {/await}
       {:else if router.view === "markdown"}
         <div class={PAGE_TOOLBAR}>
           <div class={cn("flex w-full min-w-0 items-center", GAP)}>
@@ -498,41 +376,65 @@
                 size="icon"
                 aria-label={i18n.t("btn-add-markdown")}
                 title={i18n.t("btn-add-markdown")}
-                onclick={() => (explorer.addOpen = true)}
+                onclick={() => (explorer.editor.addOpen = true)}
               >
                 <Plus class={ICON} aria-hidden="true" />
               </Button>
             </div>
           </div>
         </div>
-        <MarkdownVaultView
-          status={markdownVault.status}
-          filtered={markdownVault.filteredFiles}
-          loading={markdownVault.loading}
-          reindexing={markdownVault.reindexing}
-          error={markdownVault.error}
-          isSearching={markdownVault.isSearching}
-          onReindex={markdownVault.reindex}
-          onEdit={openMarkdownFile}
-          onDelete={deleteMarkdownFile}
-        />
+        {#await import("$lib/components/explorer/MarkdownVaultView.svelte")}
+          {i18n.t("loading-init")}
+        {:then { default: MarkdownVaultView }}
+          <MarkdownVaultView
+            status={markdownVault.status}
+            filtered={markdownVault.filteredFiles}
+            loading={markdownVault.loading}
+            reindexing={markdownVault.reindexing}
+            error={markdownVault.error}
+            isSearching={markdownVault.isSearching}
+            onReindex={markdownVault.reindex}
+            onEdit={openMarkdownFile}
+            onDelete={deleteMarkdownFile}
+          />
+        {:catch}
+          {@render reloadView()}
+        {/await}
       {:else if router.view === "stats"}
-        <StatsView
-          data={stats.data}
-          loading={stats.loading}
-          error={stats.error}
-          onRefresh={stats.loadStats}
-        />
+        {#await import("$lib/components/explorer/StatsView.svelte")}
+          {i18n.t("loading-init")}
+        {:then { default: StatsView }}
+          <StatsView
+            data={stats.data}
+            loading={stats.loading}
+            error={stats.error}
+            onRefresh={stats.loadStats}
+          />
+        {:catch}
+          {@render reloadView()}
+        {/await}
       {:else if router.view === "model"}
-        <ModelSettingsView />
+        {#await import("$lib/components/explorer/ModelSettingsView.svelte")}
+          {i18n.t("loading-init")}
+        {:then { default: ModelSettingsView }}
+          <ModelSettingsView />
+        {:catch}
+          {@render reloadView()}
+        {/await}
       {:else}
-        <ProfileView
-          profile={profile.userProfile}
-          loading={profile.loadingProfile}
-          onRefresh={profile.refreshProfile}
-          onSaved={profile.loadUserProfile}
-          onCleanup={() => (profile.aiCleanupOpen = true)}
-        />
+        {#await import("$lib/components/explorer/ProfileView.svelte")}
+          {i18n.t("loading-init")}
+        {:then { default: ProfileView }}
+          <ProfileView
+            profile={profile.userProfile}
+            loading={profile.loadingProfile}
+            onRefresh={profile.refreshProfile}
+            onSaved={profile.loadUserProfile}
+            onCleanup={() => (profile.aiCleanupOpen = true)}
+          />
+        {:catch}
+          {@render reloadView()}
+        {/await}
       {/if}
     </div>
   </div>
@@ -547,23 +449,23 @@
 />
 
 <AddMemoryDialog
-  open={explorer.addOpen}
-  onOpenChange={(open) => (explorer.addOpen = open)}
+  open={explorer.editor.addOpen}
+  onOpenChange={(open) => (explorer.editor.addOpen = open)}
   tags={explorer.tags}
-  knownTags={explorer.knownTags}
-  bind:tag={explorer.addTag}
-  bind:type={explorer.addType}
-  bind:contentTags={explorer.addTags}
-  bind:content={explorer.addContent}
+  knownTags={explorer.editor.knownTags}
+  bind:tag={explorer.editor.addTag}
+  bind:type={explorer.editor.addType}
+  bind:contentTags={explorer.editor.addTags}
+  bind:content={explorer.editor.addContent}
   onSubmit={addMemoryFromUi}
 />
 <EditMemoryDialog
-  open={explorer.editOpen}
-  onOpenChange={(open) => (explorer.editOpen = open)}
-  content={explorer.editContent}
-  type={explorer.editType}
-  tags={explorer.editTags}
-  knownTags={explorer.knownTags}
+  open={explorer.editor.editOpen}
+  onOpenChange={(open) => (explorer.editor.editOpen = open)}
+  content={explorer.editor.editContent}
+  type={explorer.editor.editType}
+  tags={explorer.editor.editTags}
+  knownTags={explorer.editor.knownTags}
   onSave={saveMarkdownAwareEdit}
 />
 <AiCleanupDialog
@@ -573,9 +475,9 @@
   onApplied={profile.loadUserProfile}
 />
 <TrashDialog
-  bind:open={explorer.trashOpen}
-  items={explorer.trashItems}
-  loading={explorer.trashLoading}
-  error={explorer.trashError}
-  onRestore={explorer.restoreTrashItem}
+  bind:open={explorer.maintenance.trashOpen}
+  items={explorer.maintenance.trashItems}
+  loading={explorer.maintenance.trashLoading}
+  error={explorer.maintenance.trashError}
+  onRestore={explorer.maintenance.restoreTrashItem}
 />

@@ -3,6 +3,9 @@
   "compilerOptions": {
     "rootDir": "..",
     "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
+    "paths": { "$shared/*": ["../src/shared/*"] },
     "types": ["bun-types"]
   },
   "include": ["./**/*.ts", "../src/**/*.ts"],

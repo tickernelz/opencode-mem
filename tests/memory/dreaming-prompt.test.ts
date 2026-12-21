@@ -30,7 +30,7 @@ describe("dreaming prompt actions", () => {
     const group: DreamingNearDupGroup = {
       representative: {
         id: "a",
-        content: "old partition nvme0n1p3",
+        content: "old partition nvme0n1p3 <private>not-for-provider</private>",
         containerTag: "p1",
         createdAt: 1,
         isPinned: false,
@@ -39,7 +39,7 @@ describe("dreaming prompt actions", () => {
       duplicates: [
         {
           id: "b",
-          content: "moved to sda5",
+          content: "moved to sda5 <private>also-private</private>",
           similarity: 0.78,
           isPinned: false,
           containerTag: "p1",
@@ -48,6 +48,9 @@ describe("dreaming prompt actions", () => {
       ],
     };
     const prompt = buildMergePrompt(group);
+    expect(prompt).not.toContain("not-for-provider");
+    expect(prompt).not.toContain("also-private");
+    expect(prompt).toContain("moved to sda5");
     expect(prompt).toContain("supersede");
     expect(prompt).toContain("update");
     expect(prompt).toContain("flag");
@@ -58,6 +61,10 @@ describe("dreaming prompt actions", () => {
 
 describe("resolveDreamingDropIds (issue #530)", () => {
   const members = new Set(["A", "B", "C"]);
+
+  it("never guesses a replacement when the keep ID is unknown", () => {
+    expect(resolveDreamingDropIds(members, "unknown", ["B"])).toBeNull();
+  });
 
   it("returns null for empty dropIds", () => {
     expect(resolveDreamingDropIds(members, "A", [])).toBeNull();

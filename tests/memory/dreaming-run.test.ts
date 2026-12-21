@@ -1,56 +1,25 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-
-const tempDirs: string[] = [];
-
-afterEach(() => {
-  for (const dir of tempDirs.splice(0)) {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-const configUrl = new URL("../../src/config.js", import.meta.url).href;
-const loggerUrl = new URL("../../src/shared/logger.js", import.meta.url).href;
-const readyUrl = new URL("../../src/storage/turso/ready.js", import.meta.url).href;
-const shardManagerUrl = new URL("../../src/storage/turso/shard-manager.js", import.meta.url).href;
-const connectionManagerUrl = new URL(
-  "../../src/storage/turso/connection-manager.js",
-  import.meta.url
-).href;
-const vectorSearchUrl = new URL("../../src/storage/turso/vector-search.js", import.meta.url).href;
-const vectorUtilsUrl = new URL("../../src/storage/turso/vector-utils.js", import.meta.url).href;
-const opencodeProviderUrl = new URL("../../src/ai/opencode-provider.js", import.meta.url).href;
-const dreamingLockUrl = new URL("../../src/memory/dreaming-lock.js", import.meta.url).href;
-const dreamingServiceUrl = new URL("../../src/memory/dreaming-service.js", import.meta.url).href;
-const apiHandlersUrl = new URL("../../src/server/api-handlers.js", import.meta.url).href;
-const embeddingUrl = new URL("../../src/embedding/embedding.js", import.meta.url).href;
-
-function runFixture(scriptBody: string): {
-  exitCode: number;
-  stdout: string;
-  stderr: string;
-  parsed: unknown;
-} {
-  const dir = mkdtempSync(join(tmpdir(), "opencode-mem-dreaming-run-"));
-  tempDirs.push(dir);
-  const scriptPath = join(dir, "scenario.mjs");
-  writeFileSync(scriptPath, scriptBody);
-  const result = Bun.spawnSync({
-    cmd: [process.execPath, scriptPath],
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  const stdout = Buffer.from(result.stdout).toString("utf8").trim();
-  const stderr = Buffer.from(result.stderr).toString("utf8").trim();
-  return {
-    exitCode: result.exitCode,
-    stdout,
-    stderr,
-    parsed: stdout ? JSON.parse(stdout) : null,
-  };
-}
+import {
+  cleanupDreaming,
+  runFixture,
+  tempDirs,
+  configUrl,
+  loggerUrl,
+  readyUrl,
+  shardManagerUrl,
+  connectionManagerUrl,
+  vectorSearchUrl,
+  vectorUtilsUrl,
+  opencodeProviderUrl,
+  dreamingLockUrl,
+  dreamingServiceUrl,
+  apiHandlersUrl,
+  embeddingUrl,
+} from "./dreaming-fixture.js";
+afterEach(cleanupDreaming);
 
 describe("dreaming run API mapping", () => {
   function apiMappingFixture(opts: {
@@ -215,6 +184,9 @@ mock.module(${JSON.stringify(vectorUtilsUrl)}, () => ({
 mock.module(${JSON.stringify(vectorSearchUrl)}, () => ({
   tursoVectorSearch: {
     getAllMemoriesWithExtractedVectors: async () => [
+      // Neither row should reach the strict JSON parser in this fixture.
+      { id: "singleton", container_tag: "other", vector_json: "not parsed" },
+      { id: "pinned", container_tag: "other", is_pinned: 1, vector_json: "not parsed" },
       {
         id: "a",
         content: "alpha fact",
@@ -270,193 +242,15 @@ console.log(JSON.stringify({ out, state }));
     expect(parsed.state).toBeNull();
   });
 
-  it("falls back to external API when opencode returns empty structured output (issue #493)", () => {
-    const storageDir = mkdtempSync(join(tmpdir(), "dream-fallback-"));
-    tempDirs.push(storageDir);
-    const factoryUrl = new URL("../../src/ai/ai-provider-factory.js", import.meta.url).href;
-    const providerConfigUrl = new URL("../../src/ai/provider-config.js", import.meta.url).href;
-    const result = runFixture(`
-import { mock } from "bun:test";
-
-mock.module(${JSON.stringify(configUrl)}, () => ({
-  CONFIG: {
-    storagePath: ${JSON.stringify(storageDir)},
-    opencodeProvider: "deepseek",
-    opencodeModel: "deepseek-flash",
-    opencodeVariant: "low",
-    memoryProvider: "openai-chat",
-    memoryModel: "deepseek-flash",
-    memoryApiUrl: "https://example.test/v1",
-    autoCaptureProviderOrder: "opencode-first",
-    dreaming: {
-      enabled: true,
-      maxGroupsPerRun: 5,
-      relatedThreshold: 0.5,
-      crossProject: false,
-      trashRetentionDays: 30,
-      intervalHours: 24,
-    },
-    memory: { defaultScope: "project" },
-  },
-}));
-mock.module(${JSON.stringify(loggerUrl)}, () => ({
-  log: () => {},
-  safeLog: () => {},
-  serializeError: (e) => ({ error: String(e) }),
-}));
-
-const calls = [];
-mock.module(${JSON.stringify(opencodeProviderUrl)}, () => ({
-  getV2Client: () => ({ session: {} }),
-  generateStructuredOutput: async (opts) => {
-    calls.push({ channel: "opencode", variant: opts.variant ?? null });
-    throw new Error(
-      "opencode-mem: opencode returned no structured output (info.structured_output/info.structured were empty)"
-    );
-  },
-}));
-mock.module(${JSON.stringify(providerConfigUrl)}, () => ({
-  buildMemoryProviderConfig: () => ({ model: "deepseek-flash", apiUrl: "https://example.test/v1" }),
-}));
-mock.module(${JSON.stringify(factoryUrl)}, () => ({
-  AIProviderFactory: {
-    createProvider: () => ({
-      executeToolCall: async () => {
-        calls.push({ channel: "external" });
-        return {
-          success: true,
-          data: { action: "keep", reason: "external ok" },
-        };
-      },
-    }),
-  },
-}));
-
-const { decideDreamingAction } = await import(${JSON.stringify(dreamingServiceUrl)});
-const decision = await decideDreamingAction({
-  representative: {
-    id: "a",
-    content: "alpha",
-    containerTag: "proj",
-    createdAt: 1,
-    isPinned: false,
-    scope: "project",
-  },
-  duplicates: [
-    {
-      id: "b",
-      content: "alpha again",
-      similarity: 0.95,
-      isPinned: false,
-      containerTag: "proj",
-      createdAt: 2,
-    },
-  ],
-});
-console.log(JSON.stringify({ decision, calls }));
-`);
-    expect(result.stderr).toBe("");
-    expect(result.exitCode).toBe(0);
-    const parsed = result.parsed as {
-      decision: { action: string };
-      calls: Array<{ channel: string; variant?: string | null }>;
-    };
-    expect(parsed.decision.action).toBe("keep");
-    // Empty structured output → retry without variant, then external fallback.
-    expect(parsed.calls).toEqual([
-      { channel: "opencode", variant: "low" },
-      { channel: "opencode", variant: null },
-      { channel: "external" },
-    ]);
-  });
-
-  it("retries without variant then succeeds without needing external (issue #493)", () => {
-    const storageDir = mkdtempSync(join(tmpdir(), "dream-retry-"));
-    tempDirs.push(storageDir);
-    const result = runFixture(`
-import { mock } from "bun:test";
-
-mock.module(${JSON.stringify(configUrl)}, () => ({
-  CONFIG: {
-    storagePath: ${JSON.stringify(storageDir)},
-    opencodeProvider: "deepseek",
-    opencodeModel: "deepseek-flash",
-    opencodeVariant: "low",
-    memoryModel: "deepseek-flash",
-    memoryApiUrl: "https://example.test/v1",
-    memoryProvider: "openai-chat",
-    autoCaptureProviderOrder: "opencode-first",
-    dreaming: {
-      enabled: true,
-      maxGroupsPerRun: 5,
-      relatedThreshold: 0.5,
-      crossProject: false,
-      trashRetentionDays: 30,
-      intervalHours: 24,
-    },
-    memory: { defaultScope: "project" },
-  },
-}));
-mock.module(${JSON.stringify(loggerUrl)}, () => ({
-  log: () => {},
-  safeLog: () => {},
-  serializeError: (e) => ({ error: String(e) }),
-}));
-
-const calls = [];
-mock.module(${JSON.stringify(opencodeProviderUrl)}, () => ({
-  getV2Client: () => ({ session: {} }),
-  generateStructuredOutput: async (opts) => {
-    calls.push({ variant: opts.variant ?? null });
-    if (opts.variant) {
-      throw new Error(
-        "opencode-mem: opencode returned no structured output (info.structured_output/info.structured were empty)"
-      );
-    }
-    return { action: "keep", reason: "retry ok" };
-  },
-}));
-
-const { decideDreamingAction } = await import(${JSON.stringify(dreamingServiceUrl)});
-const decision = await decideDreamingAction({
-  representative: {
-    id: "a",
-    content: "alpha",
-    containerTag: "proj",
-    createdAt: 1,
-    isPinned: false,
-    scope: "project",
-  },
-  duplicates: [
-    {
-      id: "b",
-      content: "alpha again",
-      similarity: 0.95,
-      isPinned: false,
-      containerTag: "proj",
-      createdAt: 2,
-    },
-  ],
-});
-console.log(JSON.stringify({ decision, calls }));
-`);
-    expect(result.stderr).toBe("");
-    expect(result.exitCode).toBe(0);
-    const parsed = result.parsed as {
-      decision: { action: string };
-      calls: Array<{ variant: string | null }>;
-    };
-    expect(parsed.decision.action).toBe("keep");
-    expect(parsed.calls).toEqual([{ variant: "low" }, { variant: null }]);
-  });
-
-  it("skips update when dropIds is empty instead of soft-deleting peers (issue #530)", () => {
-    const storageDir = mkdtempSync(join(tmpdir(), "dream-empty-drop-"));
-    tempDirs.push(storageDir);
-    const vecA = JSON.stringify([1, 0, 0, 0]);
-    const vecB = JSON.stringify([0.99, 0.01, 0, 0]);
-    const vecC = JSON.stringify([0.98, 0.02, 0, 0]);
-    const result = runFixture(`
+  it.each(["update", "flag"])(
+    "skips unsafe %s after selection (empty drops or newly pinned rows)",
+    (action) => {
+      const storageDir = mkdtempSync(join(tmpdir(), "dream-empty-drop-"));
+      tempDirs.push(storageDir);
+      const vecA = JSON.stringify([1, 0, 0, 0]);
+      const vecB = JSON.stringify([0.99, 0.01, 0, 0]);
+      const vecC = JSON.stringify([0.98, 0.02, 0, 0]);
+      const result = runFixture(`
 import { mock } from "bun:test";
 import { mkdirSync } from "node:fs";
 
@@ -541,7 +335,7 @@ mock.module(${JSON.stringify(vectorSearchUrl)}, () => ({
         vector_json: ${JSON.stringify(vecC)},
       },
     ],
-    getMemoryById: async () => null,
+    getMemoryById: async () => ({ is_pinned: ${action === "flag" ? 1 : 0} }),
     softDeleteVector: async (_db, id) => {
       softDeleteCalls.push(id);
       return true;
@@ -552,7 +346,7 @@ mock.module(${JSON.stringify(vectorSearchUrl)}, () => ({
 mock.module(${JSON.stringify(opencodeProviderUrl)}, () => ({
   getV2Client: () => ({ session: {} }),
   generateStructuredOutput: async () => ({
-    action: "update",
+    action: ${JSON.stringify(action)},
     keepId: "A",
     dropIds: [],
     content: "Audit completed; see B for the detailed findings.",
@@ -564,23 +358,24 @@ const service = new DreamingService();
 const out = await service.run();
 console.log(JSON.stringify({ out, softDeleteCalls }));
 `);
-    expect(result.stderr).toBe("");
-    expect(result.exitCode).toBe(0);
-    const parsed = result.parsed as {
-      out: {
-        groupsConsidered: number;
-        groupsMerged: number;
-        groupsSkipped: number;
-        memoriesSoftDeleted: number;
+      expect(result.stderr).toBe("");
+      expect(result.exitCode).toBe(0);
+      const parsed = result.parsed as {
+        out: {
+          groupsConsidered: number;
+          groupsMerged: number;
+          groupsSkipped: number;
+          memoriesSoftDeleted: number;
+        };
+        softDeleteCalls: string[];
       };
-      softDeleteCalls: string[];
-    };
-    expect(parsed.out.groupsConsidered).toBeGreaterThanOrEqual(1);
-    expect(parsed.out.groupsMerged).toBe(0);
-    expect(parsed.out.groupsSkipped).toBeGreaterThanOrEqual(1);
-    expect(parsed.out.memoriesSoftDeleted).toBe(0);
-    expect(parsed.softDeleteCalls).toEqual([]);
-  });
+      expect(parsed.out.groupsConsidered).toBeGreaterThanOrEqual(1);
+      expect(parsed.out.groupsMerged).toBe(0);
+      expect(parsed.out.groupsSkipped).toBeGreaterThanOrEqual(1);
+      expect(parsed.out.memoriesSoftDeleted).toBe(0);
+      expect(parsed.softDeleteCalls).toEqual([]);
+    }
+  );
 
   it("throws when already running", () => {
     const storageDir = mkdtempSync(join(tmpdir(), "dream-busy-"));

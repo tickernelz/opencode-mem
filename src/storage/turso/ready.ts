@@ -14,7 +14,7 @@ export async function ensureTursoReady(): Promise<void> {
     try {
       const { recoverInterruptedEncryptSwaps } = await import("./encryption-migrator.js");
       await recoverInterruptedEncryptSwaps();
-      // Converts legacy libSQL/DiskANN shards (also recovers interrupted re-embed swaps).
+      // Recover interrupted re-embed swaps before migrating readable SQLite shards.
       await runLegacyTursoMigration();
       await runDatabaseEncryptionMigration();
       const { shardPathMigrationService } =

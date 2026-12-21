@@ -2,7 +2,6 @@ import { afterAll, beforeEach, afterEach, describe, expect, it } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { TursoDb } from "../../src/storage/turso/turso-db.js";
 
 const sandbox = mkdtempSync(join(tmpdir(), "opencode-mem-claim-home-"));
 const originalHome = process.env.HOME;
@@ -11,10 +10,6 @@ process.env.HOME = sandbox;
 process.env.USERPROFILE = sandbox;
 
 const { UserPromptManager } = await import("../../src/profile/user-prompt/user-prompt-manager.js");
-
-type TestableManager = InstanceType<typeof UserPromptManager> & {
-  ready(): Promise<TursoDb>;
-};
 
 afterAll(() => {
   process.env.HOME = originalHome;
@@ -27,11 +22,11 @@ afterAll(() => {
 });
 
 describe("UserPromptManager.claimPrompt / releaseClaim", () => {
-  let mgr: TestableManager;
+  let mgr: InstanceType<typeof UserPromptManager>;
   let activeIds: string[];
 
   beforeEach(() => {
-    mgr = new UserPromptManager() as TestableManager;
+    mgr = new UserPromptManager();
     activeIds = [];
   });
 
@@ -46,13 +41,13 @@ describe("UserPromptManager.claimPrompt / releaseClaim", () => {
   });
 
   async function getRawCaptured(id: string): Promise<number> {
-    const db = await mgr.ready();
+    const db = await mgr["ready"]();
     const row = await db.get(`SELECT captured FROM user_prompts WHERE id = ?`, [id]);
     return row ? Number(row.captured) : -1;
   }
 
   async function setCreatedAt(id: string, createdAt: number): Promise<void> {
-    const db = await mgr.ready();
+    const db = await mgr["ready"]();
     await db.run(`UPDATE user_prompts SET created_at = ? WHERE id = ?`, [createdAt, id]);
   }
 
@@ -66,6 +61,22 @@ describe("UserPromptManager.claimPrompt / releaseClaim", () => {
     activeIds.push(id);
     return id;
   }
+
+  it("limits recall history to previous prompts in the same session, including timestamp ties", async () => {
+    const session = crypto.randomUUID();
+    expect(await mgr.getPreviousPromptTextsForSession(session)).toEqual([]);
+    for (const text of ["old", "one", "two", "three", "four", "weiter"]) {
+      await setCreatedAt(await newPrompt(session, text), 1000);
+    }
+    await newPrompt(crypto.randomUUID(), "other session");
+    expect(await mgr.getLatestPromptTextForSession(session)).toBe("weiter");
+    expect(await mgr.getPreviousPromptTextsForSession(session)).toEqual([
+      "four",
+      "three",
+      "two",
+      "one",
+    ]);
+  });
 
   it("claimPrompt transitions captured 0 → 2 and returns true", async () => {
     const id = await newPrompt();

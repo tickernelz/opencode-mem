@@ -3,6 +3,7 @@ import type { Context } from "@opencode/plugin/promise/plugin";
 import { memoryToolDescription, type MemoryRuntime } from "../index.js";
 import { log } from "../shared/logger.js";
 import { onSkillsChanged, skillsManager } from "../skills/skills-manager.js";
+import { isCaptureEvidenceEvent } from "../capture/capture-evidence-events.js";
 import { getTags } from "../memory/tags.js";
 import { eventBelongsToLocation, normalizeHostEvent, toToolResult } from "./mem-host-client.js";
 
@@ -205,8 +206,16 @@ export async function registerMemoryPlugin(ctx: Context, runtime: MemoryRuntime)
     if (!ctx.event?.subscribe) return;
     try {
       for await (const raw of ctx.event.subscribe({ signal: controller.signal })) {
+        // Match handleEvent in index.ts before resolving a session on the global stream.
+        const event = normalizeHostEvent(raw);
+        if (
+          !isCaptureEvidenceEvent(event.type) &&
+          event.type !== "session.compaction.ended" &&
+          event.type !== "provider.updated" &&
+          event.type !== "model.updated"
+        )
+          continue;
         if (await eventBelongsToLocation(ctx, raw, memoryContext.ownsPendingCaptureSession)) {
-          const event = normalizeHostEvent(raw);
           if (event.type === "session.compaction.ended" && event.properties?.sessionID) {
             contexts.delete(event.properties.sessionID);
           }

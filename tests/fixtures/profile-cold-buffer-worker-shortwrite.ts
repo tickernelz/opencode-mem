@@ -12,6 +12,7 @@
  */
 import * as fs from "node:fs";
 import { join } from "node:path";
+import { pref } from "../profile/cold-buffer-fixtures.js";
 
 // Drop non-positional flags (SWMODE=... is consumed by the preload).
 const args = process.argv.slice(2).filter((a) => !a.startsWith("SWMODE="));
@@ -49,7 +50,7 @@ let error: string | null = null;
 try {
   await mgr.mergeProfileData(
     { preferences: [], patterns: [], workflows: [] },
-    { preferences: [{ category: "style", description }] },
+    { preferences: [pref(description)] },
     coldEmbed,
     profileId
   );

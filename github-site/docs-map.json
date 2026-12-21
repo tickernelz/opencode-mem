@@ -14,7 +14,12 @@
   },
   "dropLines": ["^\\[!\\[", "^!\\[", "README\\.[a-z]{2}\\.md\\)"],
   "configPages": ["configure/"],
-  "configSources": ["opencode-mem.example.jsonc", "src/config.ts"],
+  "configSources": [
+    "opencode-mem.example.jsonc",
+    "src/config.ts",
+    "src/config/schema.ts",
+    "src/config/defaults.ts"
+  ],
   "pages": [
     {
       "slug": "",

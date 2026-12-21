@@ -8,7 +8,9 @@ function pref(description: string, category = "style") {
     category,
     description,
     confidence: 0.5,
+    frequency: 1,
     evidence: ["e1"],
+    lastSeen: Date.now(),
   };
 }
 

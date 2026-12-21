@@ -122,6 +122,55 @@ describe("applyUpdateOnCaptureDecision", () => {
     expect(client.calls.some((c) => c.includes("supersededBy"))).toBe(true);
   });
 
+  it("does not supersede a replay with itself", async () => {
+    const client = mockClient();
+    const result = await applyUpdateOnCaptureDecision(
+      client,
+      { action: "supersede", targetId: "mem_new" },
+      baseInput,
+      new Set(["mem_new"])
+    );
+    expect(result).toEqual({ success: true, id: "mem_new", action: "add" });
+    expect(client.calls).toEqual(["get:mem_new", "add"]);
+  });
+
+  it("keeps the original when a retry reuses a rolled-back replacement", async () => {
+    const active = new Set(["mem_old"]);
+    const client = mockClient({
+      getMemoryById: async (id) =>
+        active.has(id)
+          ? { success: true, memory: { id, content: "old", isPinned: false } }
+          : { success: false, error: "Memory not found" },
+    });
+    const result = await applyUpdateOnCaptureDecision(
+      client,
+      { action: "supersede", targetId: "mem_old" },
+      baseInput,
+      new Set(["mem_old"])
+    );
+    expect(result.success).toBe(false);
+    expect(client.calls).toEqual(["add"]);
+  });
+
+  it("never rolls back a pre-existing replacement when a concurrent supersede fails", async () => {
+    const deleted: string[] = [];
+    const client = mockClient({
+      addMemory: async () => ({ success: true, id: "mem_new", replayed: true }),
+      deleteMemory: async (id) => {
+        deleted.push(id);
+        return { success: false };
+      },
+    });
+    const result = await applyUpdateOnCaptureDecision(
+      client,
+      { action: "supersede", targetId: "mem_old" },
+      baseInput,
+      new Set(["mem_old"])
+    );
+    expect(result.success).toBe(false);
+    expect(deleted).toEqual(["mem_old"]);
+  });
+
   it("rolls back new memory when supersede soft-delete fails", async () => {
     const calls: string[] = [];
     const client: UpdateOnCaptureMemoryClient & { calls: string[] } = {

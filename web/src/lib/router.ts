@@ -56,10 +56,6 @@ export function navigate(to: string, replace = false) {
   setPath(next);
 }
 
-export function navigateView(view: AppView, replace = false) {
-  navigate(pathForView(view), replace);
-}
-
 export function currentView(): AppView {
   return viewFromPath(typeof window !== "undefined" ? window.location.pathname : currentPath);
 }

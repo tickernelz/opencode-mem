@@ -2,7 +2,6 @@ import { afterAll, beforeEach, afterEach, describe, expect, it } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { TursoDb } from "../../src/storage/turso/turso-db.js";
 
 const sandbox = mkdtempSync(join(tmpdir(), "opencode-mem-path-home-"));
 const originalHome = process.env.HOME;
@@ -11,10 +10,6 @@ process.env.HOME = sandbox;
 process.env.USERPROFILE = sandbox;
 
 const { UserPromptManager } = await import("../../src/profile/user-prompt/user-prompt-manager.js");
-
-type TestableManager = InstanceType<typeof UserPromptManager> & {
-  ready(): Promise<TursoDb>;
-};
 
 afterAll(() => {
   process.env.HOME = originalHome;
@@ -27,11 +22,11 @@ afterAll(() => {
 });
 
 describe("UserPromptManager project path normalization", () => {
-  let mgr: TestableManager;
+  let mgr: InstanceType<typeof UserPromptManager>;
   let activeIds: string[];
 
   beforeEach(() => {
-    mgr = new UserPromptManager() as TestableManager;
+    mgr = new UserPromptManager();
     activeIds = [];
   });
 

@@ -2,6 +2,14 @@ import { describe, it, expect } from "bun:test";
 import { detectLanguage, getLanguageName } from "../../src/shared/language-detector.js";
 
 describe("detectLanguage", () => {
+  it("maps Franc language codes to short locale codes", () => {
+    expect(
+      detectLanguage(
+        "Das ist ein längerer deutscher Beispielsatz über die Softwareentwicklung in Deutschland."
+      )
+    ).toBe("de");
+    expect(detectLanguage("هذا نص باللغة العربية لاختبار التعرف على اللغة العربية")).toBe("ar");
+  });
   it("should detect Chinese as zh", () => {
     expect(detectLanguage("这是一个中文测试")).toBe("zh");
   });
@@ -28,6 +36,13 @@ describe("detectLanguage", () => {
 });
 
 describe("getLanguageName", () => {
+  it("handles two- and three-letter codes and rejects invalid settings", () => {
+    expect(getLanguageName("deu")).toBe("German");
+    expect(getLanguageName("fr")).toBe("French");
+    expect(getLanguageName("sh")).toBe("Serbo-Croatian");
+    expect(getLanguageName("auto")).toBe("English");
+    expect(getLanguageName("und")).toBe("English");
+  });
   it("should return Chinese name for zh", () => {
     const name = getLanguageName("zh");
     expect(name.toLowerCase()).toContain("chinese");

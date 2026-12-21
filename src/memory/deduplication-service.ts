@@ -1,3 +1,4 @@
+import { retirePurgedMarkdown } from "../storage/markdown/purge.js";
 import { tursoShardManager } from "../storage/turso/shard-manager.js";
 import { tursoVectorSearch } from "../storage/turso/vector-search.js";
 import { tursoConnectionManager } from "../storage/turso/connection-manager.js";
@@ -151,28 +152,35 @@ export class DeduplicationService {
         const contentMap = new Map<string, (typeof memories)[number][]>();
 
         for (const memory of memories) {
-          const key = `${memory.container_tag}:${memory.content}`;
+          const key = JSON.stringify([memory.container_tag, memory.content]);
           if (!contentMap.has(key)) {
             contentMap.set(key, []);
           }
           contentMap.get(key)!.push(memory);
         }
 
-        for (const [, duplicates] of contentMap) {
+        const newestFirst = (a: (typeof memories)[number], b: (typeof memories)[number]) =>
+          Number(b.created_at) - Number(a.created_at) ||
+          (a.id === b.id ? 0 : String(a.id) < String(b.id) ? -1 : 1);
+
+        for (const duplicates of contentMap.values()) {
           if (duplicates.length > 1) {
             duplicates.sort(
-              (a, b) =>
-                Number(b.is_pinned ?? 0) - Number(a.is_pinned ?? 0) ||
-                Number(b.created_at) - Number(a.created_at)
+              (a, b) => Number(b.is_pinned ?? 0) - Number(a.is_pinned ?? 0) || newestFirst(a, b)
             );
-            const toDelete = duplicates.slice(1);
-
-            for (const dup of toDelete) {
+            for (const dup of duplicates.slice(1)) {
+              if (Number(dup.is_pinned)) continue;
               try {
+                const row =
+                  CONFIG.memoryBackend === "markdown" && CONFIG.markdownPath
+                    ? await tursoVectorSearch.getMemoryById(db, String(dup.id))
+                    : null;
                 const hardDeleted = await tursoVectorSearch.deleteVector(db, String(dup.id), {
                   preservePinned: true,
+                  duplicateOf: String(duplicates[0]!.id),
                 });
                 if (!hardDeleted) continue;
+                retirePurgedMarkdown(String(dup.id), row?.metadata);
                 await tursoShardManager.decrementVectorCount(shard.id);
                 exactDeleted++;
               } catch (error) {
@@ -185,7 +193,7 @@ export class DeduplicationService {
           }
         }
 
-        const uniqueMemories = Array.from(contentMap.values()).map((arr) => arr[0]!);
+        const uniqueMemories = Array.from(contentMap.values(), (arr) => arr[0]!).sort(newestFirst);
         const prepared = prepareMemoriesForNearDuplicateScan(uniqueMemories);
         const groups = await findNearDuplicateGroups(
           prepared,
