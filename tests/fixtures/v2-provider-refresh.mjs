@@ -112,6 +112,8 @@ mock.module(moduleUrl("config"), () => ({
     chatMessage: { enabled: false },
     compaction: { enabled: false },
     webServerEnabled: blocked,
+    webServerHost: "127.0.0.1",
+    webServerPort: 0,
     memoryBackend: blocked ? "markdown" : "database",
     autoUpdate: { enabled: false },
     storagePath: process.env.HOME,
@@ -190,17 +192,21 @@ mock.module(moduleUrl("shared/logger"), () => ({
 }));
 
 mock.module(moduleUrl("server/web-server"), () => ({
-  startWebServer: async () => {
-    starts.push("web");
-    return {
-      getUrl: () => "",
-      setOnTakeoverCallback() {},
-      setOnPortsExhaustedCallback() {},
-      isServerOwner: () => false,
-      stop() {},
-    };
+  WebServer: class {
+    async start() {
+      starts.push("web");
+    }
+    getUrl() {
+      return "";
+    }
+    reconfigure() {}
+    setOnTakeoverCallback() {}
+    setOnPortsExhaustedCallback() {}
+    isServerOwner() {
+      return false;
+    }
+    async stop() {}
   },
-  WebServer: class {},
 }));
 
 mock.module(moduleUrl("shared/auto-update"), () => ({ startAutoUpdate() {} }));

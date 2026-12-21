@@ -193,7 +193,7 @@ You do **not** need to ask OpenCode to “remember” things for the plugin to w
 1. Enable the plugin (see [Getting Started](#getting-started)) and restart OpenCode.
 2. Configure an AI provider for auto-capture — recommended: `opencodeProvider` + `opencodeModel` (or `"opencodeModel": "inherit"`). Details under [Auto-Capture AI Provider](#auto-capture-ai-provider).
 3. Work normally in OpenCode. When a session goes idle, auto-capture extracts memorable technical context and stores it.
-4. In later sessions, relevant memories are injected into context (see `chatMessage` / compaction settings). Browse or edit them in the web UI at `http://127.0.0.1:4747`.
+4. In later sessions, relevant memories are injected into context (see `chatMessage` / compaction settings). Browse or edit them in the web UI at `http://127.0.0.1:4747`. When enabled, the server stays available across project switches, even with no projects loaded, until the host process exits. It does not keep the host running on its own.
 5. Use the `memory` tool when you want something stored or retrieved immediately (see [Usage Examples](#usage-examples)).
 
 ### Automatic vs manual memory

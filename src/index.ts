@@ -4,7 +4,7 @@ import { getTags } from "./memory/tags.js";
 import { awaitCaptureDrain, performAutoCapture } from "./capture/auto-capture.js";
 import { CaptureEvidenceRecorder } from "./capture/capture-evidence.js";
 import { userPromptManager } from "./profile/user-prompt/user-prompt-manager.js";
-import { startWebServer, WebServer } from "./server/web-server.js";
+import { prepareWebServer, type WebLocation } from "./server/resident.js";
 import { ensureTursoReady } from "./storage/turso/ready.js";
 import { tursoConnectionManager } from "./storage/turso/connection-manager.js";
 import { claimPluginTurso } from "./storage/turso/plugin-refs.js";
@@ -63,7 +63,7 @@ export async function startMemoryRuntime(ctx: MemoryRuntimeHost): Promise<Memory
   const { startAutoUpdate } = await import("./shared/auto-update.js");
   startAutoUpdate(ctx, CONFIG.autoUpdate);
   const tags = getTags(directory);
-  let webServer: WebServer | null = null;
+  let webServer: WebLocation | undefined;
   // One idle debounce timer per session: a new idle for the same session resets
   // its own timer, but must never cancel another session's pending capture
   // (starving a finished session's summary forever once no further idle
@@ -119,111 +119,66 @@ export async function startMemoryRuntime(ctx: MemoryRuntimeHost): Promise<Memory
   // (#443). claimPluginTurso waits for a previous 3.x package copy; the exclusive
   // storage probe also covers a 2.x→3.x hot-reload where the old copy never
   // registered the generation gate.
+  const web = await prepareWebServer(
+    CONFIG.webServerEnabled,
+    CONFIG.webServerHost,
+    CONFIG.webServerPort,
+    CONFIG.storagePath
+  );
   await claimPluginTurso();
   await configureOpencodeHostTransport(ctx);
 
   const isDisposed = () => cleanedUp;
   const { reloadConfig, loadProviderDirectory, runCoalescedRefresh, clearProviderRefreshWiring } =
     await connectProviders(ctx, isDisposed, resumePendingCaptures);
-  function startWebUI() {
-    const webAuth = new WebAuth({
-      password: CONFIG.webServerAuthPassword,
-      username: CONFIG.webServerAuthUsername,
-    });
-    startWebServer({
-      port: CONFIG.webServerPort,
-      host: CONFIG.webServerHost,
-      enabled: CONFIG.webServerEnabled,
-      auth: webAuth,
-      apiToken: CONFIG.webServerApiToken,
-      projectDirectory: directory,
-      loadProviderDirectory,
-      reloadConfig,
-    })
-      .then(async (server) => {
-        if (cleanedUp) {
-          await server.stop();
-          return;
-        }
-        webServer = server;
-        const url = webServer.getUrl();
-
-        webServer.setOnTakeoverCallback(async () => {
-          if (ctx.client?.tui) {
-            ctx.client.tui
-              .showToast({
-                body: {
-                  title: "Memory Explorer",
-                  message: "Took over web server ownership",
-                  variant: "success",
-                  duration: 3000,
-                },
-              })
-              .catch(() => {});
-          }
-        });
-
-        webServer.setOnPortsExhaustedCallback(() => {
-          if (ctx.client?.tui) {
-            ctx.client.tui
-              .showToast({
-                body: {
-                  title: "Memory Explorer",
-                  message: `Web UI unavailable: ports ${CONFIG.webServerPort}-${CONFIG.webServerPort + 10} are held by non-responsive processes`,
-                  variant: "error",
-                  duration: 5000,
-                },
-              })
-              .catch(() => {});
-          }
-        });
-
-        if (webServer.isServerOwner()) {
-          if (ctx.client?.tui) {
-            ctx.client.tui
-              .showToast({
-                body: {
-                  title: "Memory Explorer",
-                  message: webAuth.isEnabled()
-                    ? `Web UI started at ${url} (auth required)`
-                    : `Web UI started at ${url}`,
-                  variant: "success",
-                  duration: 5000,
-                },
-              })
-              .catch(() => {});
-          }
-        } else {
-          if (ctx.client?.tui) {
-            ctx.client.tui
-              .showToast({
-                body: {
-                  title: "Memory Explorer",
-                  message: `Web UI available at ${url}`,
-                  variant: "info",
-                  duration: 3000,
-                },
-              })
-              .catch(() => {});
-          }
-        }
-      })
-      .catch((error) => {
-        log("Web server failed to start", { error: String(error) });
-
-        if (ctx.client?.tui) {
-          ctx.client.tui
-            .showToast({
-              body: {
-                title: "Memory Explorer Error",
-                message: `Failed to start: ${String(error)}`,
-                variant: "error",
-                duration: 5000,
-              },
-            })
-            .catch(() => {});
-        }
+  async function startWebUI() {
+    const toast = (message: string, variant: "success" | "info" | "error", duration: number) => {
+      if (cleanedUp) return;
+      ctx.client?.tui
+        ?.showToast({ body: { title: "Memory Explorer", message, variant, duration } })
+        .catch(() => {});
+    };
+    try {
+      const auth = new WebAuth({
+        password: CONFIG.webServerAuthPassword,
+        username: CONFIG.webServerAuthUsername,
       });
+      const port = CONFIG.webServerPort;
+      webServer = web.attach({
+        config: {
+          port,
+          host: CONFIG.webServerHost,
+          enabled: true,
+          auth,
+          apiToken: CONFIG.webServerApiToken,
+          projectDirectory: directory,
+          loadProviderDirectory,
+          reloadConfig,
+        },
+        takeover: async () => toast("Took over web server ownership", "success", 3000),
+        exhausted: () =>
+          toast(
+            `Web UI unavailable: ports ${port}-${port + 10} are held by non-responsive processes`,
+            "error",
+            5000
+          ),
+      });
+      if (!webServer) return;
+      await webServer.ready;
+      const url = webServer.getUrl();
+      if (webServer.isServerOwner()) {
+        toast(
+          `Web UI started at ${url}${auth.isEnabled() ? " (auth required)" : ""}`,
+          "success",
+          5000
+        );
+      } else {
+        toast(`Web UI available at ${url}`, "info", 3000);
+      }
+    } catch (error) {
+      log("Web server failed to start", { error: String(error) });
+      toast(`Failed to start: ${String(error)}`, "error", 5000);
+    }
   }
 
   // Only DB consumers wait for the probe. Provider discovery and host registration
@@ -285,7 +240,7 @@ export async function startMemoryRuntime(ctx: MemoryRuntimeHost): Promise<Memory
     }
 
     if (cleanedUp) return false;
-    if (CONFIG.webServerEnabled && tursoReadyForWeb) startWebUI();
+    if (CONFIG.webServerEnabled && tursoReadyForWeb) void startWebUI();
     void resumePendingCaptures();
     return true;
   };
@@ -298,6 +253,7 @@ export async function startMemoryRuntime(ctx: MemoryRuntimeHost): Promise<Memory
   const cleanupPlugin = async () => {
     if (cleanedUp) return;
     cleanedUp = true;
+    webServer?.detach();
     clearProviderRefreshWiring();
     pluginLifetime.abort();
     for (const timer of idleTimers.values()) clearTimeout(timer);
@@ -314,7 +270,6 @@ export async function startMemoryRuntime(ctx: MemoryRuntimeHost): Promise<Memory
       } catch {
         /* ignore */
       }
-      if (webServer) await webServer.stop();
     } finally {
       // Always release the Turso lease / generation handoff even if earlier
       // teardown threw — otherwise the next hot-reload waits forever.
@@ -324,7 +279,7 @@ export async function startMemoryRuntime(ctx: MemoryRuntimeHost): Promise<Memory
 
   const shutdownHandler = async (signal: NodeJS.Signals) => {
     try {
-      await cleanupPlugin();
+      await Promise.all([web.shutdown(), cleanupPlugin()]);
     } catch (error) {
       log("Shutdown error", { error: String(error) });
       process.exitCode = 1;
