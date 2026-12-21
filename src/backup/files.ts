@@ -21,11 +21,13 @@ export function atomic(path: string, value: unknown) {
   writeFileSync(tmp, JSON.stringify(value), { mode: 0o600, flag: "wx", flush: true });
   renameSync(tmp, path);
 }
-export function read(path: string) {
-  const stat = lstatSync(path);
+function readText(path: string, stat = lstatSync(path)) {
   if (!stat.isFile() || stat.size > 128 * 1024 * 1024)
     throw new Error("Invalid or oversized backup file");
-  return JSON.parse(readFileSync(path, "utf8")) as unknown;
+  return readFileSync(path, "utf8");
+}
+export function read(path: string) {
+  return JSON.parse(readText(path)) as unknown;
 }
 export function acquire(dir: string) {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -33,15 +35,16 @@ export function acquire(dir: string) {
   const id = randomUUID();
   if (existsSync(path)) {
     const stat = lstatSync(path);
+    let contents: string | undefined;
     try {
-      const owner = read(path) as { pid: number };
+      contents = readText(path, stat);
+      const owner = JSON.parse(contents) as { pid: number };
       if (Number.isSafeInteger(owner.pid) && owner.pid > 0) process.kill(owner.pid, 0);
     } catch (error) {
-      if (
+      const stale =
         (error as NodeJS.ErrnoException).code === "ESRCH" ||
-        (error instanceof SyntaxError && Date.now() - stat.mtimeMs > 60000)
-      )
-        unlinkTursoLockIfUnchanged(path, stat);
+        (error instanceof SyntaxError && Date.now() - stat.mtimeMs > 60000);
+      if (stale && contents !== undefined) unlinkTursoLockIfUnchanged(path, stat, contents);
     }
   }
   try {

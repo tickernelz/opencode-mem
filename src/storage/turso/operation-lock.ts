@@ -45,18 +45,29 @@ function lockAgeMs(identity: Stats, state: LockState | null): number | null {
   return Number.isFinite(timestamp) ? Date.now() - timestamp : null;
 }
 
-function sameFile(a: Pick<Stats, "dev" | "ino">, b: Pick<Stats, "dev" | "ino">): boolean {
-  return a.dev === b.dev && a.ino === b.ino;
+// File numbers alone can collide on Windows. The lease ID and heartbeat
+// are part of the snapshot, including for in-place updates of the same file.
+function matchesLock(path: string, identity: Stats, contents: string): boolean {
+  const current = statSync(path);
+  return (
+    current.isFile() &&
+    current.dev === identity.dev &&
+    current.ino === identity.ino &&
+    current.size === identity.size &&
+    current.mtimeMs === identity.mtimeMs &&
+    readFileSync(path, "utf-8") === contents
+  );
 }
 
 /** Remove only the file inspected by the caller; cleanup must never throw. */
 export function unlinkTursoLockIfUnchanged(
   path: string,
-  identity: Pick<Stats, "dev" | "ino">
+  identity: Stats,
+  contents: string
 ): boolean {
   try {
-    if (!sameFile(identity, statSync(path))) return false;
-    // A nanosecond stat → unlink race remains without interprocess locking.
+    if (!matchesLock(path, identity, contents)) return false;
+    // The final comparison and unlink are not atomic across processes.
     // The true owner bounds it by aborting at its next progress heartbeat.
     unlinkSync(path);
     return true;
@@ -72,8 +83,9 @@ export function releaseTursoLock(path: string, expectedId: string): void {
   try {
     fd = openSync(path, "r");
     const identity = fstatSync(fd);
-    const state = JSON.parse(readFileSync(fd, "utf-8")) as LockState | null;
-    if (state?.id === expectedId) unlinkTursoLockIfUnchanged(path, identity);
+    const contents = readFileSync(fd, "utf-8");
+    const state = JSON.parse(contents) as LockState | null;
+    if (state?.id === expectedId) unlinkTursoLockIfUnchanged(path, identity, contents);
   } catch {
     // Missing, replaced, corrupt, or held open: cleanup must not block writes.
   } finally {
@@ -93,17 +105,30 @@ export function isTursoLockOwnershipLostError(
 
 /** Shared lease check for both write gating and atomic migration acquisition. */
 export function readLiveTursoLock(path: string): LockState | null {
-  let fd: number;
-  try {
-    fd = openSync(path, "r");
-  } catch {
-    return null;
-  }
-  const identity = fstatSync(fd);
-  let state: LockState | null = null;
-  let reason = "corrupt lock";
-  try {
-    state = JSON.parse(readFileSync(fd, "utf-8")) as LockState | null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    let identity: Stats;
+    let contents: string;
+    try {
+      const fd = openSync(path, "r");
+      try {
+        identity = fstatSync(fd);
+        contents = readFileSync(fd, "utf-8");
+      } finally {
+        closeSync(fd);
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+      throw new Error("Cannot inspect Turso migration lock; writes are temporarily blocked", {
+        cause: error,
+      });
+    }
+    let state: LockState | null = null;
+    let reason = "corrupt lock";
+    try {
+      state = JSON.parse(contents) as LockState | null;
+    } catch {
+      // Corrupt locks are stale and removed below.
+    }
     if (state && Number.isInteger(state.pid) && state.pid > 0) {
       const age = lockAgeMs(identity, state);
       if (isProcessAlive(state.pid)) {
@@ -113,37 +138,27 @@ export function readLiveTursoLock(path: string): LockState | null {
         reason = "dead PID";
       }
     }
-  } catch {
-    // Corrupt locks are stale and removed below.
-  } finally {
-    closeSync(fd);
-  }
-  const ageMs = lockAgeMs(identity, state);
-  const removed = unlinkTursoLockIfUnchanged(path, identity);
-  const details = {
-    path,
-    pid: state?.pid ?? null,
-    ageMs,
-    operation: state?.operation,
-    reason,
-    removed,
-  };
-  try {
-    log("WARNING: Invalidating stale Turso migration lock", details);
-  } catch {
-    // Audit even when the log destination is unavailable; logging must not
-    // turn an unowned lock into a permanent write outage.
-    console.warn("WARNING: Invalidating stale Turso migration lock", details);
-  }
-  if (!removed) {
+    const ageMs = lockAgeMs(identity, state);
+    const removed = unlinkTursoLockIfUnchanged(path, identity, contents);
+    const details = {
+      path,
+      pid: state?.pid ?? null,
+      ageMs,
+      operation: state?.operation,
+      reason,
+      removed,
+    };
     try {
-      // A replacement must be evaluated on its own lease, not the stale read.
-      if (!sameFile(identity, statSync(path))) return readLiveTursoLock(path);
+      log("WARNING: Invalidating stale Turso migration lock", details);
     } catch {
-      // Another owner already removed it.
+      // Audit even when the log destination is unavailable; logging must not
+      // turn an unowned lock into a permanent write outage.
+      console.warn("WARNING: Invalidating stale Turso migration lock", details);
     }
+    if (removed) return null;
+    // Reopen a possible successor. Bound retries on churn or denied cleanup.
   }
-  return null;
+  throw new Error("Cannot verify Turso migration lock; writes are temporarily blocked");
 }
 
 /** Refresh progress only while this process still owns the lease. */
@@ -153,18 +168,18 @@ export function heartbeatTursoLock(path: string, expectedId: string): void {
     // Open without creating, and update the same file we checked. If another
     // process replaces the path, we must not overwrite its new lease.
     fd = openSync(path, "r+");
+    const identity = fstatSync(fd);
     const previous = readFileSync(fd, "utf-8");
     const state = JSON.parse(previous) as LockState | null;
-    if (state?.id !== expectedId) throw new Error("lock owner changed");
+    if (state?.id !== expectedId || !matchesLock(path, identity, previous))
+      throw new Error("lock owner changed");
     const updated = JSON.stringify({ ...state, timestamp: new Date().toISOString() });
     // Keep any shortened tail as JSON whitespace rather than leaving a corrupt
     // window between a rewrite and truncate (older locks may be pretty-printed).
     const padding = Math.max(0, Buffer.byteLength(previous) - Buffer.byteLength(updated));
     const contents = Buffer.from(updated + " ".repeat(padding));
     writeSync(fd, contents, 0, contents.length, 0);
-    const opened = fstatSync(fd);
-    const current = statSync(path);
-    if (opened.dev !== current.dev || opened.ino !== current.ino) {
+    if (!matchesLock(path, fstatSync(fd), contents.toString())) {
       throw new Error("lock file replaced");
     }
   } catch (error) {
