@@ -72,6 +72,8 @@ mock.module(${JSON.stringify(configUrl)}, () => ({
     compaction: { enabled: false, memoryLimit: 10 },
     chatMessage: { enabled: false },
     webServerEnabled: ${webServerEnabled},
+    webServerHost: "127.0.0.1",
+    webServerPort: 4747,
     storagePath: ${JSON.stringify(dir)},
     autoCaptureProviderStatus: { ready: true, issues: [] },
   },
@@ -114,15 +116,15 @@ mock.module(${JSON.stringify(cleanupUrl)}, () => ({
 }));
 
 mock.module(${JSON.stringify(webServerUrl)}, () => ({
-  startWebServer: async () => (${webServerEnabled}
-    ? {
-        isServerOwner: () => ${owner},
-        getUrl: () => "http://127.0.0.1:4747",
-        setOnTakeoverCallback: () => {},
-        stop: async () => {},
-      }
-    : null),
-  WebServer: class {},
+  WebServer: class {
+    async start() {}
+    reconfigure() {}
+    isServerOwner() { return ${owner}; }
+    getUrl() { return "http://127.0.0.1:4747"; }
+    setOnTakeoverCallback() {}
+    setOnPortsExhaustedCallback() {}
+    async stop() {}
+  },
 }));
 
 const mockClient = {
@@ -136,9 +138,7 @@ const mockClient = {
 const { startMemoryRuntime } = await import(${JSON.stringify(indexUrl)});
 const runtime = await startMemoryRuntime({ directory: "/active-project", client: mockClient });
 
-// Let the plugin's async web-server bootstrap settle before the idle event, so
-// ownership is resolved the same way it is at runtime.
-await new Promise((resolve) => setTimeout(resolve, 50));
+await runtime.storageReady;
 
 await runtime.handleEvent({
   event: { type: "session.execution.succeeded", properties: { sessionID: "user-session" } },
