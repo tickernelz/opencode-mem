@@ -342,6 +342,8 @@ Profile context limits are set by `userProfileInjectPreferences` (default `5`), 
 
 ### [Markdown vault backend (`memoryBackend`)](docs/configuration.md#markdown-vault-backend-memorybackend)
 
+### [Backup & Sync (`backup`)](docs/configuration.md#backup--sync-backup)
+
 ### [Chat message capture and injection (`chatMessage`)](docs/configuration.md#chat-message-capture-and-injection-chatmessage)
 
 ### [Update-on-capture (optional)](docs/configuration.md#update-on-capture-optional)
