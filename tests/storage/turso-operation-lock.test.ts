@@ -41,9 +41,10 @@ describe("turso operation lock staleness", () => {
     const path = join(baseDir, ".turso-operation.lock");
     writeFileSync(path, JSON.stringify({ pid: process.pid, timestamp: oldTimestamp() }));
     const identity = statSync(path);
+    const contents = readFileSync(path, "utf-8");
     renameSync(path, `${path}.old`);
     writeFileSync(path, "replacement");
-    expect(unlinkTursoLockIfUnchanged(path, identity)).toBe(false);
+    expect(unlinkTursoLockIfUnchanged(path, identity, contents)).toBe(false);
     expect(readFileSync(path, "utf-8")).toBe("replacement");
   });
 
@@ -73,6 +74,65 @@ describe("turso operation lock staleness", () => {
       expect(JSON.parse(original(path, "utf-8")).id).toBe("foreign");
     } finally {
       read.mockRestore();
+    }
+  });
+
+  for (const action of ["cleanup", "release", "heartbeat"]) {
+    it(`protects a successor with identical file metadata during ${action}`, async () => {
+      const { assertNoTursoMigrationInProgress, releaseTursoLock, heartbeatTursoLock } =
+        await withStorage();
+      const path = join(baseDir, ".turso-operation.lock");
+      const previous = JSON.stringify({ id: "old", pid: process.pid, timestamp: oldTimestamp() });
+      const next = JSON.stringify({
+        id: "new",
+        pid: process.pid,
+        timestamp: new Date().toISOString(),
+      });
+      const time = new Date(1700000000000);
+      writeFileSync(path, previous);
+      utimesSync(path, time, time);
+      const original = fs.readFileSync;
+      let changed = false;
+      const read = spyOn(fs, "readFileSync").mockImplementation(((
+        ...args: Parameters<typeof original>
+      ) => {
+        const contents = original(...args);
+        if (typeof args[0] === "number" && !changed) {
+          changed = true;
+
+          writeFileSync(path, next);
+          utimesSync(path, time, time);
+        }
+        return contents;
+      }) as typeof original);
+      try {
+        if (action === "cleanup")
+          expect(() => assertNoTursoMigrationInProgress()).toThrow(
+            /writes are temporarily blocked/
+          );
+        if (action === "release") releaseTursoLock(path, "old");
+        if (action === "heartbeat")
+          expect(() => heartbeatTursoLock(path, "old")).toThrow(/ownership lost/);
+        expect(changed).toBe(true);
+        expect(original(path, "utf-8")).toBe(next);
+      } finally {
+        read.mockRestore();
+      }
+    });
+  }
+
+  it("blocks writes if stale cleanup repeatedly fails", async () => {
+    const { assertNoTursoMigrationInProgress } = await withStorage();
+    const path = join(baseDir, ".turso-operation.lock");
+    writeFileSync(path, JSON.stringify({ pid: process.pid, timestamp: oldTimestamp() }));
+    const unlink = spyOn(fs, "unlinkSync").mockImplementation(() => {
+      throw new Error("lock held open");
+    });
+    try {
+      expect(() => assertNoTursoMigrationInProgress()).toThrow(/writes are temporarily blocked/);
+      expect(existsSync(path)).toBe(true);
+    } finally {
+      unlink.mockRestore();
     }
   });
 
