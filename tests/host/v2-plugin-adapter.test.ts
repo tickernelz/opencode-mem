@@ -115,7 +115,10 @@ describe("OpenCode v2 plugin adapter", () => {
     } as any;
 
     const cleanup = await registerMemoryPlugin(ctx, {
-      executeMemoryTool: async (args: any) => JSON.stringify({ success: true, args }),
+      executeMemoryTool: async (args: any, context: any) => {
+        if (args.mode === "restore") await context.assertBackup("restore revision");
+        return JSON.stringify({ success: true, args });
+      },
       memoryContext: {
         enabled: () => true,
         refreshOnPrompt: () => false,
@@ -135,6 +138,41 @@ describe("OpenCode v2 plugin adapter", () => {
     });
 
     expect(tool.name).toBe("memory");
+    const properties = tool.input.properties;
+    for (const mode of [
+      "backup-status",
+      "backup-history",
+      "backup",
+      "sync",
+      "restore",
+      "backup-resolve",
+    ])
+      expect(properties.mode.enum).toContain(mode);
+    expect(properties.keys).toEqual({ type: "array", items: { type: "string" } });
+    expect(properties.choice.enum).toEqual(["local", "remote", "both"]);
+    for (const field of ["scheduled", "snapshot", "remote", "path"])
+      expect(properties[field]).toBeUndefined();
+    expect(tool.description).toContain("explicit user confirmation");
+    let permission: unknown;
+    ctx.permission = {
+      assert: async (input: unknown) => {
+        permission = input;
+        throw new Error("denied");
+      },
+    };
+    await expect(
+      tool.execute(
+        { mode: "restore" },
+        { sessionID: "ses-1", agent: "build", messageID: "msg-1", id: "call-1" }
+      )
+    ).rejects.toThrow("denied");
+    expect(permission).toEqual({
+      sessionID: "ses-1",
+      agent: "build",
+      action: "memory.backup",
+      resources: ["restore revision"],
+      source: { type: "tool", messageID: "msg-1", id: "call-1" },
+    });
     expect(
       JSON.parse(
         (

@@ -25,6 +25,50 @@ When Markdown mode is on:
 - Reconciliation skips deletion and warns when the vault is missing, unreadable, only partially scanned or processed, or contains no Markdown files; existing indexed memories are retained. Restore or fix the vault, then reindex. To intentionally remove the final file's indexed memory, explicitly delete that memory through the tool or Web UI.
 - A healthy, nonempty vault still permits permanent deletion of indexed memories whose files are absent. Export or back up first: these safeguards are not a backup and cannot detect an incomplete sync that appears to be a healthy, nonempty vault.
 
+## Backup & Sync (`backup`)
+
+Set `backup` **only in the global** `~/.config/opencode/opencode-mem.jsonc` (or `.json`). Project files cannot enable backups, change destinations or override filters. While `backup.enabled` is true, the plugin also ignores project overrides for `storagePath`, `memoryBackend`, `markdownPath`, `containerTagPrefix`, `userEmailOverride` and `userNameOverride`. Check the global store before enabling backups if you normally use a project-specific path.
+
+These are the defaults. To schedule local snapshots, change `enabled` to `true`. For Git setup, first-upload approval, multi-device sync and recovery, see the [backup and restore guide](backup.md).
+
+```jsonc
+{
+  "backup": {
+    "enabled": false,
+    "provider": "local",
+    "intervalMinutes": 15,
+    "local": { "path": "~/.opencode-mem/backups", "retentionDays": 30 },
+    "git": {
+      "mode": "backup",
+      "remote": "",
+      "sshKeyPath": "",
+      "branch": "main",
+      "syncOnStartup": true,
+      "autoApprove": false,
+      "deviceName": "",
+      "commitDebounceSeconds": 60,
+    },
+    "include": {
+      "projectMemories": true,
+      "userMemories": true,
+      "profile": false,
+      "skills": false,
+      "prompts": false,
+    },
+    "exclude": { "projects": [], "tags": [] },
+  },
+}
+```
+
+- `enabled` controls automatic runs. Manual JSON export and restore still use `include` and `exclude` when disabled.
+- `provider` selects one destination: `local` or `git`. `intervalMinutes` sets the schedule while the plugin is running. Use positive integers for the interval and retention days.
+- `local.path` accepts an absolute path or `~/…`; relative paths fall back to the default. `local.retentionDays` also applies to safety snapshots under `~/.opencode-mem/backup-state/safety` for **both** providers, not to Git history.
+- `git.mode` is `backup` for one writer or `sync` for two-way changes. Set `git.remote` to a dedicated private repository. `git.syncOnStartup: false` delays the first scheduled check by one interval; it does not disable later syncs. `deviceName` is an optional public commit label (up to 48 letters, digits, spaces, dots, underscores or hyphens). After approval, `commitDebounceSeconds` bounds the interval between local Git checkpoint checks (default 60 seconds, no longer than the sync interval). Unchanged data creates no checkpoint.
+- `git.autoApprove` defaults to `false`. Setting it to `true` globally allows the scheduler to initialize an empty remote or pull into an empty device in sync mode. This can transmit plaintext data without a prompt. Existing one-way backups and two populated stores require manual approval with the `memory` tool. No web server is required.
+- `exclude.projects` matches exact project names or portable project IDs. `exclude.tags` matches any exact memory tag. Neither filters profiles, skills or prompts. Exclusions do not erase existing backups.
+
+**All backup copies are plaintext**, including Git data and safety snapshots. Database encryption does not cover them.
+
 ## Chat message capture and injection (`chatMessage`)
 
 These settings live under the `chatMessage` key in `~/.config/opencode/opencode-mem.jsonc`:
@@ -109,6 +153,8 @@ scheduled background run — the web UI **Dream** button and `POST /api/v2/dream
 work when it is false (manual-only mode). Soft-deleted rows are hard-purged after
 `dreaming.trashRetentionDays` during normal cleanup. The web UI also exposes **Trash**
 (restore).
+
+Enabled two-way Git sync (`backup.enabled: true`, `backup.provider: "git"`, `backup.git.mode: "sync"`) skips automatic dreaming even before the first upload is approved. Manual dreaming remains available. Local and one-way Git backups do not change the dreaming schedule.
 
 Dreaming requires a valid keep ID and explicit drop IDs for rewrites. It prepares the
 embeddings before moving any entries to trash. If the rewrite fails, it attempts to

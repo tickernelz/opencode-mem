@@ -10,6 +10,8 @@
     "fr": ".github/i18n/README.fr.md"
   },
   "untranslated": {
+    "Backup & Sync": ["de", "zh", "ar", "tr", "nl", "fr"],
+    "Backup & Sync (`backup`)": ["de", "zh", "ar", "tr", "nl", "fr"],
     "Memory credential redaction": ["de", "zh", "ar", "tr", "nl"]
   },
   "dropLines": ["^\\[!\\[", "^!\\[", "README\\.[a-z]{2}\\.md\\)"],
@@ -91,6 +93,11 @@
       "slug": "configure/markdown-vault",
       "group": "Configure",
       "sections": ["Markdown vault backend (`memoryBackend`)"]
+    },
+    {
+      "slug": "configure/backup",
+      "group": "Configure",
+      "sections": ["Backup & Sync", "Backup & Sync (`backup`)"]
     },
     {
       "slug": "configure/chat-message",

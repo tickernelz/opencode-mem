@@ -1,3 +1,4 @@
+import { once } from "node:events";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { Readable } from "node:stream";
 import { CONFIG } from "../config.js";
@@ -11,11 +12,10 @@ import { resolveNodeHttpIdleTimeoutMs } from "../shared/request-timeouts.js";
  * ServerResponse and the Web `Request`/`Response` primitives used by the
  * fetch-style handler.
  *
- * Both paths expose the same minimal surface — `stop()` and `url` — that the
- * rest of this class relies on, so the WebServer class itself does not need
- * to branch.
+ * Both paths resolve only after binding, including the assigned port for port 0.
  */
 export interface PortableServerHandle {
+  port: number;
   stop(): void;
 }
 
@@ -72,20 +72,15 @@ export function nodeIncomingHasBody(
   return Number.isFinite(length) && length > 0;
 }
 
-export function serveFetch(opts: {
+export async function serveFetch(opts: {
   port: number;
   hostname: string;
   fetch: (req: Request) => Promise<Response>;
-}): PortableServerHandle {
+}): Promise<PortableServerHandle> {
   if (isBun) {
-    const bunHandle = (
-      globalThis as unknown as { Bun: { serve: (opts: unknown) => { stop: () => void } } }
-    ).Bun.serve({
-      port: opts.port,
-      hostname: opts.hostname,
-      fetch: opts.fetch,
-    });
-    return { stop: () => bunHandle.stop() };
+    const bunHandle = Bun.serve(opts);
+    bunHandle.unref();
+    return { port: bunHandle.port ?? opts.port, stop: () => bunHandle.stop(true) };
   }
 
   // Node path: wrap node:http around the fetch-style handler. The adapter
@@ -144,26 +139,18 @@ export function serveFetch(opts: {
     }
   });
 
-  // Surface EADDRINUSE synchronously so callers can detect the
-  // already-running-instance case the same way they do under Bun.
-  let listenError: Error | undefined;
-  server.on("error", (err: NodeJS.ErrnoException) => {
-    if (err.code === "EADDRINUSE") {
-      listenError = err;
-    }
-  });
-  // exclusive: false disables SO_EXCLUSIVEADDRUSE on Windows, allowing
-  // rebind after a crashed predecessor left orphaned sockets behind.
+  // Node emits bind errors asynchronously. once rejects on 'error' and
+  // removes the other listener when either event wins.
   server.listen({ port: opts.port, host: opts.hostname, reuseAddr: true, exclusive: false });
+  await once(server, "listening");
   server.unref();
   server.timeout = resolveNodeHttpIdleTimeoutMs(CONFIG.userProfileCleanupTimeoutMs);
   server.keepAliveTimeout = 10000;
   server.headersTimeout = 11000;
 
-  if (listenError) {
-    throw listenError;
-  }
+  const address = server.address();
   return {
+    port: address && typeof address !== "string" ? address.port : opts.port,
     stop: () => {
       server.closeAllConnections();
       server.close();

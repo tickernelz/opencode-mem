@@ -9,6 +9,8 @@ import { CONFIG_FILES, projectConfigPaths } from "./config/paths.js";
 import { getAutoCaptureProviderStatus } from "./config/provider-status.js";
 import type { FileConfig } from "./config/schema.js";
 
+export type { BackupConfig } from "./config/schema.js";
+export { BACKUP_STATE_DIR } from "./config/paths.js";
 export { isPlaceholderApiKey } from "./ai/api-key-placeholder.js";
 export { resolveModelConfigPath } from "./config/files.js";
 export {
@@ -68,6 +70,13 @@ export function hasAutoCaptureProviderConfig(config: RuntimeConfig = CONFIG): bo
   return getAutoCaptureProviderStatus(config).ready;
 }
 
+const backupListeners = new Set<() => void>();
+
+export function onBackupConfigChange(listener: () => void): () => void {
+  backupListeners.add(listener);
+  return () => backupListeners.delete(listener);
+}
+
 let lastConfigDirectory: string | undefined;
 let lastConfigFingerprint: string | undefined;
 
@@ -86,6 +95,15 @@ export function initConfig(directory: string, options?: { onlyIfChanged?: boolea
   const projectConfig = loadConfigFromPaths(projectPaths);
   assertProjectRemoteProviderConfigIsSafe(projectConfig);
   const projectOverrides = { ...projectConfig };
+  delete projectOverrides.backup;
+  if (globalConfig.backup?.enabled === true) {
+    delete projectOverrides.storagePath;
+    delete projectOverrides.memoryBackend;
+    delete projectOverrides.markdownPath;
+    delete projectOverrides.containerTagPrefix;
+    delete projectOverrides.userEmailOverride;
+    delete projectOverrides.userNameOverride;
+  }
   delete projectOverrides.autoCleanupEnabled;
   delete projectOverrides.autoCleanupRetentionDays;
   const merged: FileConfig = {
@@ -104,9 +122,16 @@ export function initConfig(directory: string, options?: { onlyIfChanged?: boolea
       ? { dreaming: { ...globalConfig.dreaming, ...projectOverrides.dreaming } }
       : {}),
   };
+  const previous = CONFIG;
   CONFIG = buildConfig(merged);
   lastConfigDirectory = directory;
   lastConfigFingerprint = fingerprint;
+  if (
+    JSON.stringify(previous.backup) !== JSON.stringify(CONFIG.backup) ||
+    (CONFIG.backup.enabled && previous.storagePath !== CONFIG.storagePath)
+  ) {
+    for (const listener of backupListeners) listener();
+  }
 }
 
 export function isConfigured(): boolean {

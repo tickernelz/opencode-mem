@@ -70,6 +70,62 @@ describe("web server health check", () => {
     }
   });
 
+  it("closes a pending bind on stop and permits an explicit restart", async () => {
+    const server = new WebServer({ enabled: true, host: "127.0.0.1", port: 28750 });
+    const pending = server.start();
+    expect(server.isServerOwner()).toBe(false);
+    await server.stop();
+    await pending;
+    expect(server.isRunning()).toBe(false);
+    try {
+      await server.start();
+      expect(server.isServerOwner()).toBe(true);
+    } finally {
+      await server.stop();
+    }
+  });
+
+  it("does not rearm health checks when a pending bind fails after stop", async () => {
+    const owner = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() });
+    const server = new WebServer({ enabled: true, host: "127.0.0.1", port: Number(owner.port) });
+    try {
+      const pending = server.start();
+      await server.stop();
+      await pending;
+      expect(server.isServerOwner()).toBe(false);
+      expect(
+        (server as unknown as { healthCheckInterval: unknown }).healthCheckInterval
+      ).toBeNull();
+    } finally {
+      owner.stop();
+      await server.stop();
+    }
+  });
+
+  it("does not probe or bind after stop during takeover jitter", async () => {
+    const server = new WebServer({ enabled: true, host: "127.0.0.1", port: 0 });
+    let probes = 0;
+    server.checkServerAvailable = async () => {
+      probes++;
+      return false;
+    };
+    const pending = (server as unknown as { attemptTakeover(): Promise<void> }).attemptTakeover();
+    await server.stop();
+    await pending;
+    expect(probes).toBe(0);
+    expect(server.isRunning()).toBe(false);
+  });
+
+  it("ignores a takeover probe that finishes after stop", async () => {
+    const server = new WebServer({ enabled: true, host: "127.0.0.1", port: 0 });
+    server.checkServerAvailable = async () => {
+      await server.stop();
+      return true;
+    };
+    await (server as unknown as { attemptTakeover(): Promise<void> }).attemptTakeover();
+    expect((server as unknown as { healthCheckInterval: unknown }).healthCheckInterval).toBeNull();
+  });
+
   it("falls back to the next port only after repeated failed takeovers", () => {
     expect(nextFallbackPort(4747, 0, 4757)).toBe(4747);
     expect(nextFallbackPort(4747, 2, 4757)).toBe(4747);
@@ -121,6 +177,21 @@ describe("web server health check", () => {
 
       const response = await fetch(`${server.getUrl()}/api/v2/health`);
       expect(response.status).toBe(200);
+
+      server.setOnPortsExhaustedCallback(() => {});
+      server.reconfigure({ enabled: true, host: "127.0.0.1", port: 28747, apiToken: "new-token" });
+      expect(server.getUrl()).toBe("http://127.0.0.1:28748");
+      expect(server.isServerOwner()).toBe(true);
+      const callbacks = server as unknown as {
+        onTakeoverCallback: unknown;
+        onPortsExhaustedCallback: unknown;
+      };
+      expect(callbacks.onTakeoverCallback).toBeNull();
+      expect(callbacks.onPortsExhaustedCallback).toBeNull();
+      const routed = await fetch(`${server.getUrl()}/api/v2/does-not-exist`, {
+        headers: { Authorization: "Bearer new-token" },
+      });
+      expect(routed.status).toBe(404);
 
       await server.stop();
     } finally {

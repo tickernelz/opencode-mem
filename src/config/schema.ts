@@ -3,7 +3,39 @@ import type { MemoryProviderRegistryEntry } from "../ai/memory-provider-presets.
 import { CAPTURE_DEFAULTS } from "../capture/constants.js";
 import { PROFILE_DEFAULTS } from "../profile/constants.js";
 
+export interface BackupConfig {
+  enabled: boolean;
+  provider: "local" | "git";
+  intervalMinutes: number;
+  local: { path: string; retentionDays: number };
+  git: {
+    mode: "backup" | "sync";
+    remote: string;
+    sshKeyPath: string;
+    branch: string;
+    syncOnStartup: boolean;
+    /** Skip initial preview only for an empty remote or clean bootstrap of an empty sync device. */
+    autoApprove: boolean;
+    deviceName: string;
+    commitDebounceSeconds: number;
+  };
+  include: {
+    projectMemories: boolean;
+    userMemories: boolean;
+    profile: boolean;
+    skills: boolean;
+    prompts: boolean;
+  };
+  exclude: { projects: string[]; tags: string[] };
+}
+
 export interface OpenCodeMemConfig {
+  /** Global only. Project files cannot opt in or change backup destinations or scope. */
+  backup?: {
+    [K in keyof BackupConfig]?: BackupConfig[K] extends object
+      ? Partial<BackupConfig[K]>
+      : BackupConfig[K];
+  };
   storagePath?: string;
   /**
    * Memory persistence backend. `database` (default) stores content in Turso.

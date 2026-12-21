@@ -51,6 +51,7 @@ const memoryPlugin: Plugin = {
         { CONFIG },
         { loadOpencodeProvider },
         { registerMemoryPlugin },
+        { attachBackupScheduler },
         { createMemHostClient },
         { MemToast },
       ] = await withTimeout(
@@ -59,6 +60,7 @@ const memoryPlugin: Plugin = {
           import("../config.js"),
           import("../ai/opencode-provider-loader.js"),
           import("./adapter.js"),
+          import("./backup.js"),
           import("./mem-host-client.js"),
           import("./toast-rpc.js"),
         ]),
@@ -117,9 +119,14 @@ const memoryPlugin: Plugin = {
         await runtime.dispose();
         throw error;
       });
-      return await withTimeout(registration, 30_000, "registerMemoryPlugin", (dispose) =>
+      const dispose = await withTimeout(registration, 30_000, "registerMemoryPlugin", (dispose) =>
         dispose()
       );
+      const detachBackup = attachBackupScheduler(runtime.storageReady);
+      return async () => {
+        detachBackup();
+        await dispose();
+      };
     } catch (error) {
       // Memory is optional: keep the rest of the location's plugins (and its
       // configured providers) loading even when this location cannot host it.

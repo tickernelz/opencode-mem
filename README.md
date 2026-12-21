@@ -25,6 +25,7 @@ A persistent memory system for AI coding agents that enables long-term context r
 - **Full-featured web UI:** unified memory–prompt timeline, user profile, skill library, Markdown vault and health stats, with optional HTTP Basic Auth.
 - **Privacy:** `<private>` tags, credential redaction before capture, and optional encryption at rest.
 - **Portability:** optional Markdown vault backend, and `memory` tool `export` / `import` / `migrate` for moved or copied projects.
+- **[Backup & Sync](docs/backup.md):** export and restore JSON, schedule local snapshots, or use a private Git repository for one-way backup or two-way sync across devices.
 
 ## Memory credential redaction
 
@@ -192,7 +193,7 @@ You do **not** need to ask OpenCode to “remember” things for the plugin to w
 1. Enable the plugin (see [Getting Started](#getting-started)) and restart OpenCode.
 2. Configure an AI provider for auto-capture — recommended: `opencodeProvider` + `opencodeModel` (or `"opencodeModel": "inherit"`). Details under [Auto-Capture AI Provider](#auto-capture-ai-provider).
 3. Work normally in OpenCode. When a session goes idle, auto-capture extracts memorable technical context and stores it.
-4. In later sessions, relevant memories are injected into context (see `chatMessage` / compaction settings). Browse or edit them in the web UI at `http://127.0.0.1:4747`.
+4. In later sessions, relevant memories are injected into context (see `chatMessage` / compaction settings). Browse or edit them in the web UI at `http://127.0.0.1:4747`. When enabled, the server stays available across project switches, even with no projects loaded, until the host process exits. It does not keep the host running on its own.
 5. Use the `memory` tool when you want something stored or retrieved immediately (see [Usage Examples](#usage-examples)).
 
 ### Automatic vs manual memory
@@ -283,6 +284,12 @@ The timeline shows each memory and prompt once. If several capture prompts refer
 
 The **Model** view lists OpenCode's connected providers and models, lets you choose `opencodeProvider` / `opencodeModel`, and writes them back to the config file that supplied them (global or project). The running plugin reloads the config in place, so no restart is needed. Background tasks (auto-capture, profile learning) need an explicit model — `opencodeModel: "inherit"` only works with a live session.
 
+### Backup & Sync
+
+Use `memory({ mode: "backup", local: true })` for a JSON snapshot and `memory({ mode: "backup-history" })` to list revisions. Neither Git nor a web server is required for local backups. By default, only project and user memories are included. **Backups are plaintext**, including Git history and local safety snapshots, even with database encryption enabled.
+
+Automatic backups are off by default. Configure [`backup` globally](docs/configuration.md#backup--sync-backup), then preview the first Git sync with `memory({ mode: "sync" })` or explicitly opt into automatic setup. See the [backup and restore guide](docs/backup.md) before enabling two-way sync or using **Replace**: both can delete local data.
+
 ## Usage Examples
 
 ```typescript
@@ -334,6 +341,8 @@ Commonly tuned top-level options:
 Profile context limits are set by `userProfileInjectPreferences` (default `5`), `userProfileInjectPatterns` (`5`), and `userProfileInjectWorkflows` (`3`). These control how many items are injected into the LLM conversation, not how many are displayed in the web UI.
 
 ### [Markdown vault backend (`memoryBackend`)](docs/configuration.md#markdown-vault-backend-memorybackend)
+
+### [Backup & Sync (`backup`)](docs/configuration.md#backup--sync-backup)
 
 ### [Chat message capture and injection (`chatMessage`)](docs/configuration.md#chat-message-capture-and-injection-chatmessage)
 

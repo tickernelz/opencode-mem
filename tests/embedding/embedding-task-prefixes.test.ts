@@ -1,4 +1,5 @@
-import { describe, it, expect } from "bun:test";
+import { afterEach, beforeEach, describe, it, expect } from "bun:test";
+import { CONFIG } from "../../src/config.js";
 import {
   applyEmbeddingTaskPrefix,
   resolveEmbeddingTaskPrefix,
@@ -43,6 +44,19 @@ describe("resolveEmbeddingTaskPrefix", () => {
 });
 
 describe("applyEmbeddingTaskPrefix", () => {
+  let restorePrefixes: () => void;
+  afterEach(() => restorePrefixes());
+  beforeEach(() => {
+    // Omitted options inherit global presets; even an empty prefix overrides Nomic.
+    const config = CONFIG;
+    const { embeddingQueryPrefix, embeddingDocumentPrefix } = config;
+    config.embeddingQueryPrefix = undefined;
+    config.embeddingDocumentPrefix = undefined;
+    restorePrefixes = () => {
+      config.embeddingQueryPrefix = embeddingQueryPrefix;
+      config.embeddingDocumentPrefix = embeddingDocumentPrefix;
+    };
+  });
   it("returns text unchanged when prefixes are disabled", () => {
     expect(
       applyEmbeddingTaskPrefix("hello", { task: "document" }, { useTaskPrefixes: false })

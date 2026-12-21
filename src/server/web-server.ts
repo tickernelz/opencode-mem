@@ -44,6 +44,7 @@ export class WebServer {
   private config: WebServerConfig;
   private isOwner: boolean = false;
   private startPromise: Promise<void> | null = null;
+  private lifetime = new AbortController();
   private healthCheckInterval: NodeJS.Timeout | null = null;
   private onTakeoverCallback: (() => Promise<void>) | null = null;
   private onPortsExhaustedCallback: (() => void) | null = null;
@@ -52,8 +53,16 @@ export class WebServer {
   private readonly maxFallbackPort: number;
 
   constructor(config: WebServerConfig) {
-    this.config = config;
+    this.config = { ...config };
     this.maxFallbackPort = config.port + 10;
+  }
+
+  reconfigure(config: WebServerConfig): void {
+    const { host, port } = this.config;
+    assertWebServerNetworkAuth(host, config.apiToken, config.auth?.isEnabled() ?? false);
+    this.config = { ...config, host, port };
+    this.onTakeoverCallback = null;
+    this.onPortsExhaustedCallback = null;
   }
 
   setOnTakeoverCallback(callback: () => Promise<void>): void {
@@ -69,11 +78,16 @@ export class WebServer {
       return this.startPromise;
     }
 
-    this.startPromise = this._start();
+    if (this.lifetime.signal.aborted) {
+      this.lifetime = new AbortController();
+      this.takeoverFailures = 0;
+      this.portsExhaustedNotified = false;
+    }
+    this.startPromise = this._start(this.lifetime.signal);
     return this.startPromise;
   }
 
-  private async _start(): Promise<void> {
+  private async _start(signal: AbortSignal): Promise<void> {
     if (!this.config.enabled) {
       return;
     }
@@ -85,16 +99,24 @@ export class WebServer {
     );
 
     try {
-      this.server = serveFetch({
+      const server = await serveFetch({
         port: this.config.port,
         hostname: this.config.host,
         fetch: this.handleRequest.bind(this),
       });
+      if (signal.aborted) {
+        server.stop();
+        return;
+      }
+      this.server = server;
+      this.config.port = server.port;
       this.isOwner = true;
     } catch (error) {
+      if (signal.aborted) return;
       const errorMsg = String(error);
 
       if (
+        (error as NodeJS.ErrnoException | null)?.code === "EADDRINUSE" ||
         errorMsg.includes("EADDRINUSE") ||
         errorMsg.includes("address already in use") ||
         /Failed to start server.*Is port \d+ in use/.test(errorMsg)
@@ -116,15 +138,16 @@ export class WebServer {
       return;
     }
 
-    this.healthCheckInterval = setInterval(async () => {
+    const interval = setInterval(async () => {
       const isAvailable = await this.checkServerAvailable();
 
-      if (!isAvailable) {
+      if (this.healthCheckInterval === interval && !isAvailable) {
         this.stopHealthCheckLoop();
         await this.attemptTakeover();
       }
     }, 30_000);
-    this.healthCheckInterval.unref?.();
+    this.healthCheckInterval = interval;
+    interval.unref?.();
   }
 
   private stopHealthCheckLoop(): void {
@@ -135,11 +158,16 @@ export class WebServer {
   }
 
   private async attemptTakeover(): Promise<void> {
+    const { signal } = this.lifetime;
+    if (signal.aborted || this.isOwner || this.portsExhaustedNotified) return;
     // prevent thundering herd: multiple non-owners racing to bind port
     const jitterMs = 500 + Math.random() * 1000;
-    await new Promise((resolve) => setTimeout(resolve, jitterMs));
+    await new Promise((resolve) => setTimeout(resolve, jitterMs).unref());
+    if (signal.aborted) return;
 
-    if (await this.checkServerAvailable()) {
+    const available = await this.checkServerAvailable();
+    if (signal.aborted) return;
+    if (available) {
       // The original owner recovered. Reset the failure counter so a stale
       // count can't advance the port on the next, unrelated failure.
       this.takeoverFailures = 0;
@@ -176,15 +204,14 @@ export class WebServer {
     }
 
     try {
-      // Reset startPromise so _start() can run again
-      this.startPromise = null;
-      await this._start();
+      this.startPromise = this._start(signal);
+      await this.startPromise;
     } catch {
-      this.startHealthCheckLoop();
+      if (!signal.aborted) this.startHealthCheckLoop();
       return;
     }
 
-    if (this.isOwner) {
+    if (!signal.aborted && this.isOwner) {
       this.takeoverFailures = 0;
       log("Web server takeover successful", { port: this.config.port });
 
@@ -213,6 +240,8 @@ export class WebServer {
   }
 
   async stop(): Promise<void> {
+    this.lifetime.abort();
+    this.startPromise = null;
     this.stopHealthCheckLoop();
 
     if (!this.isOwner || !this.server) {
