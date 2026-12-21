@@ -75,7 +75,7 @@ mock.module(${JSON.stringify(shardManagerUrl)}, () => ({
   tursoShardManager: {
     getAllShards: async (kind) =>
       kind === "project"
-        ? [{ id: "proj-1", dbPath: ${JSON.stringify(join(dir, "proj.db"))} }]
+        ? [{ id: "proj-1", scope: kind, dbPath: ${JSON.stringify(join(dir, "proj.db"))} }]
         : [],
     ensureShardSchema: async () => {},
     decrementVectorCount: async () => {},
@@ -88,8 +88,9 @@ mock.module(${JSON.stringify(vectorSearchUrl)}, () => ({
       if (${deleteThrows}) {
         throw new Error("Corrupt database: IdxDelete: no matching index entry found for key");
       }
+      return true;
     },
-    purgeDeletedBefore: async () => [],
+    purgeDeletedBefore: async () => ["trash-1"],
   },
 }));
 
@@ -97,7 +98,7 @@ mock.module(${JSON.stringify(connectionManagerUrl)}, () => ({
   tursoConnectionManager: {
     getConnection: async () => ({
       all: async (sql) => {
-        if (String(sql).includes("is_pinned")) return [];
+        if (String(sql).includes("WHERE is_pinned")) return [];
         if (String(sql).includes("updated_at")) {
           return [{ id: "mem-1", container_tag: "x_project_y", is_pinned: 0 }];
         }
@@ -113,7 +114,7 @@ mock.module(${JSON.stringify(promptManagerUrl)}, () => ({
       if (${promptThrows}) {
         throw new Error("Corrupt database: IdxDelete: no matching index entry found for key");
       }
-      return { deleted: 0, linkedMemoryIds: [] };
+      return { deleted: 2, linkedMemoryIds: ["mem-2", "mem-2"] };
     },
     vacuum: async () => {
       vacuumCalls += 1;
@@ -160,6 +161,16 @@ console.log(JSON.stringify({ result1, result2, vacuumCalls, logs }));
 }
 
 describe("cleanup resilience", () => {
+  it("counts deleted prompt rows and includes purged trash in the shard scope", () => {
+    const result = runCleanupScenario({});
+    expect(result.parsed.result1).toMatchObject({
+      promptsDeleted: 2,
+      deletedCount: 2,
+      projectCount: 2,
+      userCount: 0,
+    });
+  });
+
   it("continues when deleteOldPrompts throws IdxDelete", () => {
     const result = runCleanupScenario({ promptThrowsIdxDelete: true });
     expect(result.stderr).toBe("");
@@ -174,7 +185,10 @@ describe("cleanup resilience", () => {
   it("treats IdxDelete from deleteVector as non-fatal via catch path", () => {
     const result = runCleanupScenario({ deleteVectorThrowsIdxDelete: true });
     expect(result.exitCode).toBe(0);
-    expect(result.parsed.result1).toBeTruthy();
+    expect(result.parsed.result1.deletedCount).toBe(1);
+    expect(result.parsed.logs).toContainEqual(
+      expect.objectContaining({ msg: "Cleanup: delete error" })
+    );
   });
 
   it("logs VACUUM unsupported once and skips subsequent vacuum calls", () => {

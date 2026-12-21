@@ -15,7 +15,7 @@ Yerel vektör veritabanı teknolojisi kullanarak oturumlar arasında uzun vadeli
 
 ## Temel Özellikler
 
-- **Yerel veritabanı:** `storagePath` altında saklanan, yerel vektör aramalı gömülü Turso/libSQL. Ayrı bir vektör veritabanı gerekmez.
+- **Yerel veritabanı:** `storagePath` altında saklanan, yerel vektör aramalı gömülü Turso. Ayrı bir vektör veritabanı gerekmez.
 - **Akıllı prompt tabanlı bellek çıkarımı (auto-capture):** bir oturum boşta kaldığında, arka planda çalışan bir AI isteği teknik çalışmayı kalıcı proje belleklerine dönüştürür.
 - **Otomatik hatırlama:** ilgili bellekler ve kullanıcı profili modelin bağlamına (`chatMessage`) eklenir.
 - **Otomatik kullanıcı profili öğrenme:** tercihlerinizin, kalıplarınızın ve iş akışlarınızın projeler arası bir özeti.
@@ -54,13 +54,13 @@ opencode-mem bir GPU **gerektirmez**. Yerel embedding’ler `@huggingface/transf
 | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Yerel embedding’ler** (varsayılan `Xenova/nomic-embed-text-v1`) | Model yükleniyken yaklaşık **0,5–2 GB RAM**, seçtiğiniz Hugging Face kimliğine bağlı. İlk kullanım modeli indirir; disk önbelleği `{storagePath}/.cache` altında yaşar (varsayılan `~/.opencode-mem/data/.cache`) ve model başına genelde **yüzlerce MB ile ~1–2 GB** arasındadır. |
 | **Uzak embedding’ler** (`embeddingApiUrl` + `embeddingApiKey`)    | İhmal edilebilir yerel ML RAM — yalnızca eklenti + Turso ek yükü.                                                                                                                                                                                                                  |
-| **Veritabanı / eklenti**                                          | `storagePath` altında diskte Turso/libSQL. Boyut GPU belleğiyle değil, sakladığınız bellek sayısıyla büyür.                                                                                                                                                                        |
+| **Veritabanı / eklenti**                                          | `storagePath` altında diskte Turso. Boyut GPU belleğiyle değil, sakladığınız bellek sayısıyla büyür.                                                                                                                                                                        |
 
 Yukarıdaki platform sınırlamaları geçerlidir (Intel Mac `darwin/x64` yok; Apple Silicon, Linux, Windows veya uzak bir embedding uç noktası kullanın). Bkz. [Embedding seçimi / yapılandırması](#embedding-seçimi--yapılandırması).
 
 ### Eski SQLite shard’larından yükseltme
 
-**opencode-mem 3.0 eski libSQL/DiskANN depolarını taşımaz veya algılamaz.** 3.x’e yükseltmeden önce mevcut `storagePath`’e karşı bir kez **en son 2.x** sürümünü çalıştırın; motor dönüşümü ve shard migrasyonu orada tamamlansın. Taze 3.x depoları ve zaten taşınmış Turso depoları için yükseltme adımı gerekmez; başlangıç yalnızca kesintiye uğramış yeniden-embedding değişimlerini, şifreleme migrasyonunu ve shard-yolu değişimlerini kurtarır.
+Eski libSQL/DiskANN dizinleri artık otomatik dönüştürülmez. Tüm OpenCode oturumlarını kapatın, `storagePath` dizinini yedekleyin ve aynı yolda bir kez `opencode-mem@3.1.1` çalıştırın. Yükseltmeden önce anıların erişilebilir olduğunu doğrulayın. Yeni veya taşınmış Turso veritabanları için bu adım gerekmez.
 
 Tam 2.x→3.0 kontrol listesi: [docs/MIGRATION-3.0.md](https://github.com/tickernelz/opencode-mem/blob/40ba2ff/docs/MIGRATION-3.0.md).
 
@@ -103,7 +103,7 @@ Ayrıca `autoUpdate: true` (varsayılan) ile OpenCode `@latest` / aralık
 sarmalayıcısı altındayken eklenti, daha yeni bir **same-major** npm sürümünde
 önbelleği temizler ve yeniden başlatmanızı ister. Bu anahtar `@latest`’i eski
 bir majörde tutmaz. `opencode-mem@3.0.4` gibi sabit sarmalayıcıları eklenti de
-temizlemez. Eski depolar ilk 3.0.1+ açılışında taşınır —
+temizlemez. DiskANN için önce `opencode-mem@3.1.1` kullanın —
 [docs/MIGRATION-3.0.md](https://github.com/tickernelz/opencode-mem/blob/40ba2ff/docs/MIGRATION-3.0.md).
 
 ### OpenCode v2’de otomatik bellek bağlamı
@@ -241,7 +241,7 @@ Boyut migrasyonları önce her yeni embedding’i üretir, bunları geçici inde
 
 **Windows:** `%USERPROFILE%\.config\opencode\opencode-mem.jsonc` (yukarıdakiyle aynı `.config\opencode` dizini — AppData değil). Varsayılan depolama `%USERPROFILE%\.opencode-mem\data` olarak çözülür (`~` biçimi Windows’ta da kullanıcı ev dizinine genişler).
 
-Eklenti ilk başlangıçta bu yolda tam yorumlu bir şablon oluşturur. Her ayar ve yorum için bkz. [`opencode-mem.example.jsonc`](../../opencode-mem.example.jsonc).
+Eklenti ilk açılışta kısa bir yapılandırma dosyası oluşturur. Gelişmiş seçenekler için bkz. [`opencode-mem.example.jsonc`](../../opencode-mem.example.jsonc).
 
 Sık ayarlanan üst düzey seçenekler:
 
@@ -647,7 +647,7 @@ Sorun giderme:
   iç içe geçmesi için dağıtık tam-bir-kez semantiği iddia etmez.
 - Otomatik yakalama bir sağlayıcının bağlı olmadığını bildirirse, sağlayıcı adını `opencode providers list` ile doğrulayın ve önce o sağlayıcıyı opencode’da yapılandırın.
 - Bir proxy veya özel sağlayıcı yapılandırılmış/araç çıktısı yerine düz metin döndürürse, başka bir model/sağlayıcı seçin veya yukarıdaki manuel sağlayıcı modlarından birini kullanın.
-- `temperature` reddeden modeller için manuel API yapılandırması kullanırken `"memoryTemperature": false` ekleyin.
+- `openai-chat`: `temperature` reddeden modeller için manuel API yapılandırması kullanırken `"memoryTemperature": false` ekleyin.
 - Zorlanmış araç çağrılarını (`tool_choice: "required"`, örn. bazı düşünme modları) reddeden modeller için `openai-chat` kullanırken `"forceToolChoice": false` ekleyin.
 - `opencodeProvider` / `opencodeModel` için (örn. DeepSeek V4 thinking), OpenCode yapılandırılmış çıktı için hâlâ zorlanmış `tool_choice` gönderir. opencode-mem dahili `opencode-mem-structured` ajanında düşünmeyi devre dışı bırakır (ve varyant birleştirmesinden sonra bunu `chat.params` içinde yeniden uygular); böylece otomatik yakalama ve profil öğrenme tamamlanabilir. Etkileşimli sohbet ajanınız değişmez. Yakalama hâlâ bir thinking/`tool_choice` hatasıyla başarısız olursa, `opencodeModel` için düşünmeyen bir model seçin veya eksiksiz bir manuel yedek yapılandırın (`memoryModel` + `memoryApiUrl`).
 - **`opencode-claude-auth` / Claude Code:** otomatik yakalama, kimlik doğrulanmış `anthropic` sağlayıcınızla OpenCode kullanır. Zorlanmış `format: json_schema` Claude-auth ile sık sık döngüye girer; bu nedenle opencode-mem `opencodeProvider: "anthropic"` için kimlik doğrulamayı koruyan bir **metin-JSON** yolu kullanır (zorlanmış `StructuredOutput` araçları yok; yanıt Zod ile ayrıştırılır). Bir adım watchdog’u hâlâ 2 adımdan sonra kaçak dahili oturumları iptal eder. Yakalama hâlâ başarısız olursa, eksiksiz bir manuel Anthropic API anahtarı yedeği yapılandırın (`memoryProvider: "anthropic"` + `memoryModel` + `memoryApiUrl` + `memoryApiKey`) — Claude Pro/Max OAuth OpenCode dışında yeniden kullanılamaz.

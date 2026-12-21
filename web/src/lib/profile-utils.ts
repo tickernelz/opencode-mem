@@ -1,4 +1,3 @@
-import { jsonrepair } from "jsonrepair";
 import type { ProfileItem, UserProfile } from "./types";
 
 export type ProfileField = "preferences" | "patterns" | "workflows";
@@ -14,7 +13,7 @@ export function parseProfileField(field: unknown): ProfileItem[] {
   while (typeof result === "string" && result !== lastResult) {
     lastResult = result;
     try {
-      result = JSON.parse(jsonrepair(result));
+      result = JSON.parse(result);
     } catch {
       break;
     }
@@ -35,7 +34,7 @@ export function normalizeProfileData(raw: unknown): ProfileDataSlice | null {
   let data: unknown = raw;
   if (typeof data === "string") {
     try {
-      data = JSON.parse(jsonrepair(data));
+      data = JSON.parse(data);
     } catch {
       return null;
     }
@@ -71,8 +70,8 @@ export function flattenProfileItems(pd: ProfileDataSlice | null | undefined): Cl
 }
 
 function parseProfileItemId(id: string): { prefix: string; index: number } | null {
-  if (!id.includes("_")) return null;
   const [prefix, idxStr] = id.split("_");
+  if (!prefix || !idxStr) return null;
   const index = parseInt(idxStr, 10);
   if (Number.isNaN(index)) return null;
   return { prefix, index };

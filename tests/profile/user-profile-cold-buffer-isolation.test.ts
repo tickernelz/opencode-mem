@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { tursoConnectionManager } from "../../src/storage/turso/connection-manager.js";
+import { pref } from "./cold-buffer-fixtures.js";
 
 let tmpDir: string;
 
@@ -41,19 +42,30 @@ describe("cold buffer per-user isolation (correctness #1)", () => {
     }
   });
 
+  it("preserves existing learning paths when merging preferences", async () => {
+    const { mgr } = await makeManager();
+    const paths = [{ topic: "Bun", chain: ["setup", "tests"], description: "Testing" }];
+    const merged = await mgr.mergeProfileData(
+      { ...empty(), learning_paths: paths },
+      { preferences: [] },
+      coldEmbed
+    );
+    expect(merged.learning_paths).toEqual(paths);
+  });
+
   it("does not drain one user's buffered items into another user's merge", async () => {
     const { mgr } = await makeManager();
 
     // Cold start: each user's observation is buffered under its own profileId.
     await mgr.mergeProfileData(
       empty(),
-      { preferences: [{ category: "style", description: "A prefers tabs over spaces" }] },
+      { preferences: [pref("A prefers tabs over spaces")] },
       coldEmbed,
       "profile_A"
     );
     await mgr.mergeProfileData(
       empty(),
-      { preferences: [{ category: "style", description: "B prefers spaces over tabs" }] },
+      { preferences: [pref("B prefers spaces over tabs")] },
       coldEmbed,
       "profile_B"
     );

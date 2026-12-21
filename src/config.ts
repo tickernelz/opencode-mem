@@ -15,6 +15,9 @@ import {
   setMemoryProviderUserRegistry,
   type MemoryProviderRegistryEntry,
 } from "./ai/memory-provider-presets.js";
+import { CAPTURE_DEFAULTS } from "./capture/constants.js";
+import { PROFILE_DEFAULTS } from "./profile/constants.js";
+import { DREAMING_RELATED_THRESHOLD } from "./memory/dreaming-defaults.js";
 import { getDefaultInjectionMarkers } from "./capture/injected-prompt-filter.js";
 import { log } from "./shared/logger.js";
 
@@ -87,9 +90,6 @@ interface OpenCodeMemConfig {
   injectProfile?: boolean;
   containerTagPrefix?: string;
   autoCaptureEnabled?: boolean;
-  autoCaptureMaxIterations?: number;
-  autoCaptureIterationTimeout?: number;
-  autoCaptureMaxRetries?: number;
   autoCaptureMaxContextBytes?: number;
   autoCaptureLanguage?: string;
   /**
@@ -181,15 +181,6 @@ interface OpenCodeMemConfig {
   userProfileInjectPreferences?: number;
   userProfileInjectPatterns?: number;
   userProfileInjectWorkflows?: number;
-  userProfileConfidenceDecayDays?: number;
-  userProfileChangelogRetentionCount?: number;
-  userProfileEmbeddingThresholdSameCat?: number;
-  userProfileEmbeddingThresholdSameCatWeak?: number;
-  userProfileEmbeddingThresholdCrossCat?: number;
-  userProfileEmbeddingThresholdCrossCatWeak?: number;
-  userProfileCentroidDriftThreshold?: number;
-  userProfileEmbeddingMinDescriptionLength?: number;
-  userProfileMinEvidenceForRetention?: number;
   userProfileAutoCleanupEnabled?: boolean;
   userProfileAutoCleanupInterval?: number;
   /**
@@ -281,16 +272,25 @@ interface OpenCodeMemConfig {
     maxGroupsPerRun?: number;
     trashRetentionDays?: number;
     /**
-     * Similarity floor for related (not only near-duplicate) dreaming groups.
-     * Default 0.75. Independent of deduplicationSimilarityThreshold.
-     */
-    relatedThreshold?: number;
-    /**
      * Allow grouping across project container tags. Also effective when
      * memory.defaultScope is "all-projects". User-scope stays separate.
      */
     crossProject?: boolean;
   };
+}
+
+// Keep v3 tuning overrides readable without exposing them as starter settings.
+const tuningDefaults = { ...PROFILE_DEFAULTS, ...CAPTURE_DEFAULTS };
+type Tuning = Record<keyof typeof tuningDefaults, number>;
+type FileConfig = OpenCodeMemConfig &
+  Partial<Tuning> & { dreaming?: { relatedThreshold?: number } };
+
+function resolveTuning(file: FileConfig): Tuning {
+  const tuning: Tuning = { ...tuningDefaults };
+  for (const key of Object.keys(tuningDefaults) as (keyof Tuning)[]) {
+    tuning[key] = file[key] ?? tuningDefaults[key];
+  }
+  return tuning;
 }
 
 const DEFAULTS: Required<
@@ -363,9 +363,6 @@ const DEFAULTS: Required<
   injectProfile: true,
   containerTagPrefix: "opencode",
   autoCaptureEnabled: true,
-  autoCaptureMaxIterations: 5,
-  autoCaptureIterationTimeout: 30000,
-  autoCaptureMaxRetries: 3,
   autoCaptureMaxContextBytes: 131072,
   autoCaptureIdleDelayMs: 10_000,
   autoCaptureIdleResetOnPrompt: false,
@@ -388,15 +385,6 @@ const DEFAULTS: Required<
   userProfileInjectPreferences: 5,
   userProfileInjectPatterns: 5,
   userProfileInjectWorkflows: 3,
-  userProfileConfidenceDecayDays: 30,
-  userProfileChangelogRetentionCount: 5,
-  userProfileEmbeddingThresholdSameCat: 0.8,
-  userProfileEmbeddingThresholdSameCatWeak: 0.5,
-  userProfileEmbeddingThresholdCrossCat: 0.9,
-  userProfileEmbeddingThresholdCrossCatWeak: 0.8,
-  userProfileCentroidDriftThreshold: 0.65,
-  userProfileEmbeddingMinDescriptionLength: 5,
-  userProfileMinEvidenceForRetention: 3,
   userProfileAutoCleanupEnabled: true,
   userProfileAutoCleanupInterval: 100,
   userProfileCleanupTimeoutMs: 60_000,
@@ -433,7 +421,6 @@ const DEFAULTS: Required<
     intervalHours: 24,
     maxGroupsPerRun: 5,
     trashRetentionDays: 30,
-    relatedThreshold: 0.75,
     crossProject: false,
   },
 };
@@ -479,7 +466,7 @@ function warnRemovedConfigKeys(raw: Record<string, unknown>, sourcePath: string)
   }
 }
 
-function loadConfigFromPaths(paths: string[]): OpenCodeMemConfig {
+function loadConfigFromPaths(paths: string[]): FileConfig {
   for (const path of paths) {
     if (existsSync(path)) {
       try {
@@ -487,7 +474,7 @@ function loadConfigFromPaths(paths: string[]): OpenCodeMemConfig {
         const json = stripJsoncComments(content);
         const parsed = JSON.parse(json) as Record<string, unknown>;
         warnRemovedConfigKeys(parsed, path);
-        return parsed as OpenCodeMemConfig;
+        return parsed as FileConfig;
       } catch {
         // ignore unreadable or invalid config files
       }
@@ -519,453 +506,32 @@ function assertProjectRemoteProviderConfigIsSafe(projectConfig: OpenCodeMemConfi
 }
 
 const CONFIG_TEMPLATE = `{
-  // ============================================
-  // OpenCode Memory Plugin Configuration
-  // ============================================
-  
-  // Storage location for vector database (and search index when using markdown backend)
+  // More settings: https://github.com/tickernelz/opencode-mem/blob/main/opencode-mem.example.jsonc
+  // Project overrides: <project>/.opencode/opencode-mem.jsonc
   "storagePath": "~/.opencode-mem/data",
-
-  // Memory persistence: "database" (default) or "markdown"
-  // "memoryBackend": "markdown",
-  // "markdownPath": "~/Documents/LLM-Wiki",
-
-  "userEmailOverride": "",
-  "userNameOverride": "",
-  
-  // ============================================
-  // Embedding Model (for similarity search)
-  // ============================================
-  // Local = Hugging Face / ONNX via @huggingface/transformers (not Apple MLX).
-  // Remote = set BOTH embeddingApiUrl and embeddingApiKey (OpenAI-compatible /embeddings).
-  // Docker / remote-only size (#525): transformers + onnxruntime-node are optionalDependencies
-  // (installed by default). Config alone does not shrink node_modules — after install prune
-  // the local embedding packages under node_modules (transformers, onnxruntime-node/web; ~740MB).
-  // Do not use install --omit=optional alone (also drops Turso platform bindings).
-  
-  // Default: Nomic Embed v1 (768 dimensions, 8192 context, multilingual)
-  "embeddingModel": "Xenova/nomic-embed-text-v1",
-
-  // Nomic task prefixes (search_document: / search_query:). Default true in 3.0.
-  // Set false to disable. Changing this requires re-embedding stored memories.
-  // "embeddingUseTaskPrefixes": false,
-
-  // Local pooling: "mean" (default) | "cls" | "last_token".
-  // Unset → model preset (bge-m3=cls, Qwen3-Embedding=last_token) or "mean".
-  // "embeddingPooling": "mean",
-
-  // Custom task prefixes (override presets / Nomic). Explicit "" disables a side.
-  // Changing pooling or prefixes requires re-embedding stored memories.
-  // "embeddingQueryPrefix": "query: ",
-  // "embeddingDocumentPrefix": "passage: ",
-
-  // Optional local ONNX dtype override (e.g. "q8", "fp32"). When unset, transformers.js defaults apply.
-  // "embeddingDtype": "q8",
-
-  // Release the local model after this many ms without embedding work.
-  // Default 600000 (10 minutes). Set 0 to keep it loaded for the process lifetime.
-  // "embeddingIdleTimeoutMs": 0,
-  
-  // Auto-detected dimensions (no need to set manually)
-  // "embeddingDimensions": 768,
-  
-  // Other recommended local models:
-  // "embeddingModel": "Xenova/jina-embeddings-v2-base-en",  // 768 dims, English-only, 8192 context
-  // "embeddingModel": "Xenova/jina-embeddings-v2-small-en", // 512 dims, faster, 8192 context
-  // "embeddingModel": "Xenova/all-MiniLM-L6-v2",            // 384 dims, very fast, 512 context
-  // "embeddingModel": "Xenova/all-mpnet-base-v2",           // 768 dims, good quality, 512 context
-  // "embeddingModel": "Xenova/bge-m3",                      // 1024 dims, CLS pooling (auto)
-  // "embeddingModel": "intfloat/multilingual-e5-large",     // 1024 dims, query:/passage: prefixes (auto)
-  
-  // Optional: OpenAI-compatible API for embeddings (both URL and key required)
-  // "embeddingApiUrl": "https://api.openai.com/v1",
-  // "embeddingApiKey": "env://OPENAI_API_KEY",  // or "sk-..." / "file:///path/to/key"
-  // "embeddingModel": "text-embedding-3-small",  // 1536 dims, auto-detected
- 
-  // ============================================
-  // Web Server Settings
-  // ============================================
-  
-  // Enable web UI for managing memories (accessible at http://localhost:4747)
   "webServerEnabled": true,
-  
-  // Port for web UI server
   "webServerPort": 4747,
-  
-  // Host address for web UI (use 127.0.0.1 for local only, 0.0.0.0 for network access)
-  "webServerHost": "127.0.0.1",
 
-  // Optional HTTP Basic Auth for the web UI. Accepts literal, env://, or file:// secrets.
-  // "webServerAuthPassword": "",
-  // "webServerAuthUsername": "",
-
-  // Required when webServerHost is not loopback. Protects /api/v2/* with Bearer / X-Opencode-Mem-Token.
-  // "webServerApiToken": "env://OPENCODE_MEM_WEB_TOKEN",
-  
-  // ============================================
-  // Database Settings
-  // ============================================
-  
-  // Maximum vectors per database shard (auto-creates new shard when limit reached)
-  "maxVectorsPerShard": 50000,
-  
-  // Automatically delete old memories based on retention period
-  "autoCleanupEnabled": true,
-  
-  // Days to keep memories before auto-cleanup (only if autoCleanupEnabled is true)
-  "autoCleanupRetentionDays": 30,
-  
-  // Automatically detect and remove duplicate memories
-  "deduplicationEnabled": true,
-  
-   // Similarity threshold (0-1) for detecting duplicates (higher = stricter)
-   "deduplicationSimilarityThreshold": 0.90,
-   
-  // ============================================
-  // Memory Scope Settings
-  // ============================================
-
-  // Default scope for memory list/search queries
-  // "project" keeps queries within the current project, "all-projects" searches across all project shards
-  "memory": {
-    "defaultScope": "project"
-  },
-
-  // ============================================
-  // OpenCode Provider Settings (RECOMMENDED)
-  // ============================================
-
-   // Use any provider that is already authenticated in opencode for auto-capture
-   // and user profile learning. The plugin calls opencode's session.prompt API
-   // (with structured output) instead of talking to provider HTTPS endpoints
-   // directly, so opencode owns the auth, token refresh, and provider routing.
-   //
-   // No separate API key is needed in this plugin — whatever you configured in
-   // opencode (OAuth like Claude Pro/Max, GitHub Copilot personal/business,
-   // bring-your-own API key, custom provider, ...) just works.
-   //
-   // If NOT set, falls back to the manual config (memoryApiKey/memoryApiUrl/memoryModel below).
-   //
-   // Examples (the provider name must be one returned by 'opencode providers list'):
-   //   Anthropic (OAuth/API key): "opencodeProvider": "anthropic",      "opencodeModel": "claude-haiku-4-5-20251001"
-   //   OpenAI (API key):          "opencodeProvider": "openai",          "opencodeModel": "gpt-4o-mini"
-   //   GitHub Copilot:            "opencodeProvider": "github-copilot",  "opencodeModel": "gpt-4o-mini"
-   //   OpenRouter:                "opencodeProvider": "openrouter",      "opencodeModel": "…"
-   //
-   // Avoid pinning the built-in Free provider "opencode" (e.g. big-pickle) for
-   // auto-capture: those models are often restricted to interactive OpenCode
-   // chat and fail on the plugin's internal structured-output sessions. Prefer
-   // an authenticated provider above, or "opencodeModel": "inherit".
-   //
-   // "opencodeProvider": "anthropic",
-   // "opencodeModel": "claude-haiku-4-5-20251001",
-   // Optional model reasoning variant for internal LLM calls (e.g. "xhigh");
-   // also applies when opencodeModel is "inherit":
-   // "opencodeVariant": "xhigh",
-   // Optional timeout in milliseconds for the plugin's internal structured-output LLM calls
-   // (auto-capture summaries, profile learning; default 90000, clamped to 10000..600000;
-   // invalid values fall back to the default; numeric strings are coerced):
-   // "opencodeTimeoutMs": 180000,
-
-   // ============================================
-   // Auto-Capture Settings
-   // ============================================
-  
-  // IMPORTANT: Auto-capture only runs after either opencodeProvider/opencodeModel
-  // above is configured, or the manual fallback below is uncommented with real values.
-  // If autoCaptureEnabled is true but neither path is ready, the plugin shows a
-  // startup warning toast (when showErrorToasts is true).
-  // It runs in background without blocking your main session
-  // Note: Ollama may not support tool calling. Use OpenAI, Anthropic, or Groq for best results.
-  
+  // Auto-capture and profile learning require an authenticated provider and model.
+  // "opencodeProvider": "openai",
+  // "opencodeModel": "gpt-4o-mini",
   "autoCaptureEnabled": true,
 
-  // How long a session must stay idle before its summary run starts, in
-  // milliseconds. Default 10000, clamped to 0..3600000. Raise it (for example
-  // 1200000 = 20 minutes) when background summaries queue up against the same
-  // model you use interactively.
-  // "autoCaptureIdleDelayMs": 1200000,
-
-  // Opt-in: when you return to a session that still has a pending summary run,
-  // drop that pending run instead of executing it — the next idle period
-  // re-arms it, so an actively worked session does not spend model time on a
-  // mid-work summary. Prompts stay pending and are covered by the next capture.
-  // Default false (a pending run fires even if you return first).
-  // "autoCaptureIdleResetOnPrompt": true,
-
-  // Opt-in: before saving a new auto-capture memory, search for similar entries
-  // and let the model choose add / update / supersede (old rows go to trash).
-  // "updateOnCaptureEnabled": true,
-  // "updateOnCaptureSimilarityThreshold": 0.75,
-  // "updateOnCaptureMaxCandidates": 5,
-  
-  // Provider type: "openai-chat" | "openai-responses" | "anthropic" | "minimax"
-  // Note: "openai-chat" is a generic OpenAI API-compatible mode.
-  // Any service that follows the OpenAI Chat Completions API can use it via custom "memoryApiUrl".
-  "memoryProvider": "openai-chat",
-
-  // Optional user registry for extra vendors (protocol and legacy ids are reserved):
-  // "memoryProviders": {
-  //   "my-gateway": {
-  //     "protocol": "openai-chat",
-  //     "apiUrl": "https://llm.example.com/v1",
-  //     "model": "vendor/fast-model",
-  //     "envKeys": ["MY_GATEWAY_API_KEY"]
-  //   }
-  // },
-  
-  // Manual fallback. Uncomment all 3 lines and replace memoryApiKey before use:
-  // "memoryModel": "gpt-4o-mini",
-  // "memoryApiUrl": "https://api.openai.com/v1",
-  // "memoryApiKey": "sk-...",
-
-  // API Key Formats:
-  // Direct value:        "sk-..."
-  // From file:           "file://~/.config/litellm-key.txt"
-  // From env variable:   "env://LITELLM_API_KEY"
-  
-  // Examples for different providers:
-  // Any OpenAI-compatible endpoint can use the "openai-chat" provider pattern below.
-  // Common examples: DeepSeek, Qwen (via Alibaba Cloud ModelStudio),
-  // Zhipu GLM (BigModel platform), and Kimi (Moonshot AI platform).
-
-  // OpenAI Chat Completion (default, backward compatible):
-  //   "memoryProvider": "openai-chat"
-  //   "memoryModel": "gpt-4o-mini"
-  //   "memoryApiUrl": "https://api.openai.com/v1"
-  //   "memoryApiKey": "sk-..."
-
-  // DeepSeek (OpenAI-compatible example):
-  //   "memoryProvider": "openai-chat"
-  //   "memoryModel": "deepseek-chat"
-  //   "memoryApiUrl": "https://api.deepseek.com/v1"
-  //   "memoryApiKey": "sk-..."
-  
-  // OpenAI Responses API (recommended, with session support):
-  //   "memoryProvider": "openai-responses"
-  //   "memoryModel": "gpt-4o"
-  //   "memoryApiUrl": "https://api.openai.com/v1"
-  //   "memoryApiKey": "sk-..."
-  
-  // Anthropic (with session support):
-  //   "memoryProvider": "anthropic"
-  //   "memoryModel": "claude-3-5-haiku-20241022"
-  //   "memoryApiUrl": "https://api.anthropic.com/v1"
-  //   "memoryApiKey": "sk-ant-..."
-
-  // MiniMax (Anthropic Messages-compatible endpoint, with session support):
-  //   "memoryProvider": "minimax"
-  //   "memoryModel": "MiniMax-M3.1-Flash"          // 1,000,000-token context; thinking always on
-  //   // Alternative: "MiniMax-M3"                  // 1,000,000-token context; thinking off by default
-  //   "memoryApiUrl": "https://api.minimax.io"        // global endpoint
-  //   "memoryApiKey": "<MiniMax API key>"
-  //   // China endpoint: "memoryApiUrl": "https://api.minimax.cn"
-  //   // Flash effort: low | medium | high | xhigh | max (default). Do not disable thinking.
-  //   "memoryExtraParams": { "output_config": { "effort": "max" } }
-  //   // For MiniMax-M3, optionally use { "thinking": { "type": "adaptive" } } instead.
-
-  // Legacy vendor IDs still resolve to openai-chat with their original defaults.
-
-  // Groq (OpenAI-compatible, use openai-chat provider):
-  //   "memoryProvider": "openai-chat"
-  //   "memoryModel": "llama-3.3-70b-versatile"
-  //   "memoryApiUrl": "https://api.groq.com/openai/v1"
-  //   "memoryApiKey": "gsk_..."
-  
-  // Maximum iterations for multi-turn AI analysis (for openai-responses, anthropic, and minimax)
-  "autoCaptureMaxIterations": 5,
-   
-  // Timeout per iteration in milliseconds (30 seconds default)
-  "autoCaptureIterationTimeout": 30000,
-
-  // Maximum number of times to retry capturing a prompt if it fails (due to network, API errors, etc.)
-  "autoCaptureMaxRetries": 3,
-
-  // Maximum UTF-8 bytes for the auto-capture markdown context sent to the summary model.
-  // Prevents HTTP 400 context overflows on models with ~131K token windows (e.g. Groq Llama).
-  // Rough guide: tokens ≈ bytes / 4 for mixed code/prose.
-  "autoCaptureMaxContextBytes": 131072,
-
-  // When both opencodeProvider and manual memoryModel/memoryApiUrl are set, which
-  // channel to try first for auto-capture summaries. Default "opencode-first".
-  // Prefer "external-first" if the host session API is slow/busy (~15–50s) and
-  // you want the faster external API path (~3s). Failed primary falls back.
-  // Faster opencode failover also: lower "opencodeTimeoutMs" (default 90000).
-  // "autoCaptureProviderOrder": "external-first",
-   
-  // Days to keep AI session history before cleanup
-  "aiSessionRetentionDays": 7,
-
-  // Temperature for AI API requests (set to false to omit parameter for models that don't support it)
-  // Some reasoning models (like o1, o3, gpt-5) don't support temperature parameter
-  // Set to false and add "memoryTemperature": false in config when using such models
-  "memoryTemperature": 0.3,
-
-  // Force tool calls for OpenAI Chat Completions (tool_choice: "required"). Default true.
-  // Some thinking/reasoning models reject forced tool choice — set false to fall back to "auto":
-  // "forceToolChoice": false,
-
-  // Extra parameters to include in API request body
-  // Useful for local inference servers (e.g. llama-server with --jinja) that support
-  // additional parameters like disabling thinking/reasoning mode
-  // Example for Qwen3 models: { "enable_thinking": false }
-  // "memoryExtraParams": {},
-
-  // Language for auto-capture summaries and user profile learning (default: "auto" for auto-detection)
-  // Options: "auto", "en", "id", "zh", "ja", "es", "fr", "de", "ru", "pt", "ar", "ko"
-  // "autoCaptureLanguage": "auto",
-
-  // ============================================
-  // Toast Notifications
-  // ============================================
-
-  // Show toast when memory is auto-captured
-  "showAutoCaptureToasts": true,
-
-  // Show toast when user profile is updated
-  "showUserProfileToasts": true,
-
-  // Show toast for error messages
-  "showErrorToasts": true,
-
-  // Opt-in encryption at rest for local Turso DB shards (AES-256-GCM).
-  // When enabled without a key, the plugin creates
-  // ~/.config/opencode/opencode-mem-db.key (chmod 600) once.
-  // "databaseEncryptionEnabled": true,
-  // Optional override: "databaseEncryptionKey": "env://OPENCODE_MEM_DB_KEY",
-  // "databaseEncryptionCipher": "aes256gcm",
-
-  // Clear OpenCode's cached install for a newer same-major npm release when the
-  // plugin lives under an @latest / range wrapper. Does not stop OpenCode from
-  // following opencode-mem@latest across majors — prefer plugins: ["opencode-mem@3"].
-  // Exact pins like opencode-mem@3.0.4 are never cleared by this switch.
-  "autoUpdate": true,
-
-  // Recover a store whose Turso WAL index is stale (a leftover -tshm/-shm, often
-  // beside a 0-byte -wal). The guard copies the main .db, verifies it with
-  // PRAGMA integrity_check, moves the -shm/-tshm index sidecars to
-  // <storagePath>/recovery/, and retries the open once. A non-empty -wal is
-  // never moved, so committed but uncheckpointed transactions are preserved.
-  // Recovery is serialised across processes by <storagePath>/recovery/<db>.lock.
-  "tursoAutoHeal": true,
-
-  // Turso experimental multiprocess_wal (Unix). Set false for single-owner mode:
-  // a second process then fails loudly with "database is locked" instead of
-  // writing into a divergent WAL. See issue #435.
-  "tursoMultiprocessWal": true,
-
-  // ============================================
-  // User Profile System
-  // ============================================
-
-  // Analyze user prompts every N prompts to build/update your user profile
-  // When N uncaptured prompts accumulate, AI will analyze them to identify:
-  // - User preferences (code style, communication style, tool preferences)
-  // - User patterns (recurring topics, problem domains, technical interests)
-  // - User workflows (development habits, sequences, learning style)
-  // - Skill level (overall and per-domain assessment)
-  "userProfileAnalysisInterval": 10,
-
-  // Days before inactive items (all types) are eligible for removal
-  "userProfileStaleDays": 2,
-
-  // Number of preferences injected into LLM conversation context
-  // Keep this small — the strongest signals are enough; more dilute LLM attention
-  "userProfileInjectPreferences": 5,
-  
-  // Number of patterns injected into LLM conversation context
-  "userProfileInjectPatterns": 5,
-  
-  // Number of workflows injected into LLM conversation context
-  "userProfileInjectWorkflows": 3,
-  
-  // Days before preference confidence starts to decay (if not reinforced)
-  // Preferences that aren't seen again will gradually lose confidence and be removed
-  "userProfileConfidenceDecayDays": 30,
-  
-  // Number of profile versions to keep in changelog (for rollback/debugging)
-  // Older versions are automatically cleaned up
-  "userProfileChangelogRetentionCount": 5,
-
-  // Minimum evidence count for a preference/pattern to survive confidence decay
-  // Items confirmed fewer times are more likely to be pruned when confidence decays
-  "userProfileMinEvidenceForRetention": 3,
-
-  // Periodically merge duplicate or irrelevant profile items with the configured AI provider
-  "userProfileAutoCleanupEnabled": true,
-  // Number of analyzed user prompts between automatic AI cleanup runs
-  "userProfileAutoCleanupInterval": 100,
-  // Abort deadline (ms) for external/manual-API profile cleanup (default 60000, clamped to 10000..600000).
-  // OpenCode-session cleanup keeps a separate longer timeout (300000). Node HTTP idle timeout
-  // is derived as max(this, opencode cleanup) + 30000 so the server never undercuts the provider call.
-  // "userProfileCleanupTimeoutMs": 180000,
-
-  // Enable LLM validation of existing preferences against recent behavior.
-  // When enabled, each analysis round checks if top-5 preferences still match recent prompts.
-  // Experimental — disabled by default.
-  "userProfileValidationEnabled": false,
-
-  // ============================================
-  // Search Settings
-  // ============================================
-  
-  // Minimum similarity score (0-1) for memory search results
-  "similarityThreshold": 0.6,
-
-  // Maximum number of memories to return in search results
-  "maxMemories": 10,
-
-  // ============================================
-  // Advanced Settings
-  // ============================================
-  
-  // Inject user profile into AI context (preferences, patterns, workflows)
-  "injectProfile": true,
-
-  // Chat message capture and injection behavior
+  "memory": { "defaultScope": "project" },
   "chatMessage": {
-    // How auto-injected memories are picked for the prompt context.
-    // "relevant" (default) embeds the user message and runs vector search.
-    // "both" prefers relevant, then fills remaining slots with newest-N.
+    "enabled": true,
     "recall": "relevant",
-    // Scope for auto-recall. "default" follows memory.defaultScope above.
-    // "recallScope": "default",
-    // Optional similarity floor for relevant recall (else similarityThreshold).
-    // "similarityThreshold": 0.6,
-
-    // Skip prompt text injected by the host or by other OpenCode plugins
-    // (system reminders, orchestration directives, background-task
-    // notifications) so it is never stored as if the user had typed it.
-    // Disable only if you deliberately want that content memorized.
-    "filterInjectedPrompts": true,
-
-    // Capture prompts from orchestrator child sessions (sessions with a parentID,
-    // e.g. OpenCode task/subagent children). Their "user" messages are written
-    // by the parent agent, not by you, so default false means they are not
-    // stored, auto-captured, used for profile learning, or given memory
-    // context. Enable only if you deliberately want those prompts memorized.
-    "captureChildSessions": false
-
-    // Extra markers identifying injected blocks. These are ADDED to the
-    // built-in list, never replace it.
-    // "injectionMarkers": ["<my-plugin-banner>"]
+    "maxMemories": 3
   },
+  "compaction": { "enabled": true, "memoryLimit": 10 },
 
-  // Opt-in background consolidation: merge/update/supersede related memories
-  // via the configured LLM and soft-delete superseded rows into trash.
-  // "enabled" gates only the scheduler; the Dream button / POST /api/v2/dreaming/run
-  // still work when false (manual-only mode).
-  "dreaming": {
-    "enabled": false,
-    "intervalHours": 24,
-    "maxGroupsPerRun": 5,
-    "trashRetentionDays": 30,
-    // Related (not only near-duplicate) grouping floor; independent of
-    // deduplicationSimilarityThreshold (default 0.9).
-    "relatedThreshold": 0.75,
-    // Also effective when memory.defaultScope is "all-projects".
-    "crossProject": false
-  }
+  // Background consolidation is opt-in. Manual runs remain available.
+  "dreaming": { "enabled": false, "intervalHours": 24 },
+
+  "injectProfile": true,
+  "userProfileInjectPreferences": 5,
+  "userProfileInjectPatterns": 5,
+  "userProfileInjectWorkflows": 3
 }
 `;
 
@@ -1318,7 +884,7 @@ export function normalizeUpdateOnCaptureMaxCandidates(value: unknown): number {
 }
 
 export function normalizeDreamingRelatedThreshold(value: unknown): number {
-  return normalizeSimilarityUnitInterval(value, 0.75);
+  return normalizeSimilarityUnitInterval(value, DREAMING_RELATED_THRESHOLD);
 }
 
 /**
@@ -1348,7 +914,7 @@ export function normalizeInjectionMarkers(value: string[] | undefined): string[]
   return merged;
 }
 
-function buildConfig(fileConfig: OpenCodeMemConfig) {
+function buildConfig(fileConfig: FileConfig) {
   const memoryProviders = normalizeMemoryProviders(fileConfig.memoryProviders);
   setMemoryProviderUserRegistry(memoryProviders);
   const configuredMemoryProvider: AIProviderType = fileConfig.memoryProvider ?? "openai-chat";
@@ -1418,6 +984,7 @@ function buildConfig(fileConfig: OpenCodeMemConfig) {
   }
 
   return {
+    ...resolveTuning(fileConfig),
     storagePath: expandPath(fileConfig.storagePath ?? DEFAULTS.storagePath),
     memoryBackend,
     markdownPath,
@@ -1445,11 +1012,6 @@ function buildConfig(fileConfig: OpenCodeMemConfig) {
     injectProfile: fileConfig.injectProfile ?? DEFAULTS.injectProfile,
     containerTagPrefix: fileConfig.containerTagPrefix ?? DEFAULTS.containerTagPrefix,
     autoCaptureEnabled: fileConfig.autoCaptureEnabled ?? DEFAULTS.autoCaptureEnabled,
-    autoCaptureMaxIterations:
-      fileConfig.autoCaptureMaxIterations ?? DEFAULTS.autoCaptureMaxIterations,
-    autoCaptureIterationTimeout:
-      fileConfig.autoCaptureIterationTimeout ?? DEFAULTS.autoCaptureIterationTimeout,
-    autoCaptureMaxRetries: fileConfig.autoCaptureMaxRetries ?? DEFAULTS.autoCaptureMaxRetries,
     autoCaptureMaxContextBytes,
     autoCaptureLanguage: fileConfig.autoCaptureLanguage,
     autoCaptureIdleDelayMs: normalizeAutoCaptureIdleDelayMs(fileConfig.autoCaptureIdleDelayMs),
@@ -1513,29 +1075,6 @@ function buildConfig(fileConfig: OpenCodeMemConfig) {
       fileConfig.userProfileInjectPatterns ?? DEFAULTS.userProfileInjectPatterns,
     userProfileInjectWorkflows:
       fileConfig.userProfileInjectWorkflows ?? DEFAULTS.userProfileInjectWorkflows,
-    userProfileConfidenceDecayDays:
-      fileConfig.userProfileConfidenceDecayDays ?? DEFAULTS.userProfileConfidenceDecayDays,
-    userProfileChangelogRetentionCount:
-      fileConfig.userProfileChangelogRetentionCount ?? DEFAULTS.userProfileChangelogRetentionCount,
-    userProfileEmbeddingThresholdSameCat:
-      fileConfig.userProfileEmbeddingThresholdSameCat ??
-      DEFAULTS.userProfileEmbeddingThresholdSameCat,
-    userProfileEmbeddingThresholdSameCatWeak:
-      fileConfig.userProfileEmbeddingThresholdSameCatWeak ??
-      DEFAULTS.userProfileEmbeddingThresholdSameCatWeak,
-    userProfileEmbeddingThresholdCrossCat:
-      fileConfig.userProfileEmbeddingThresholdCrossCat ??
-      DEFAULTS.userProfileEmbeddingThresholdCrossCat,
-    userProfileEmbeddingThresholdCrossCatWeak:
-      fileConfig.userProfileEmbeddingThresholdCrossCatWeak ??
-      DEFAULTS.userProfileEmbeddingThresholdCrossCatWeak,
-    userProfileCentroidDriftThreshold:
-      fileConfig.userProfileCentroidDriftThreshold ?? DEFAULTS.userProfileCentroidDriftThreshold,
-    userProfileEmbeddingMinDescriptionLength:
-      fileConfig.userProfileEmbeddingMinDescriptionLength ??
-      DEFAULTS.userProfileEmbeddingMinDescriptionLength,
-    userProfileMinEvidenceForRetention:
-      fileConfig.userProfileMinEvidenceForRetention ?? DEFAULTS.userProfileMinEvidenceForRetention,
     userProfileAutoCleanupEnabled:
       fileConfig.userProfileAutoCleanupEnabled ?? DEFAULTS.userProfileAutoCleanupEnabled,
     userProfileAutoCleanupInterval,
@@ -1711,7 +1250,7 @@ export function initConfig(directory: string, options?: { onlyIfChanged?: boolea
   const projectOverrides = { ...projectConfig };
   delete projectOverrides.autoCleanupEnabled;
   delete projectOverrides.autoCleanupRetentionDays;
-  const merged: OpenCodeMemConfig = {
+  const merged: FileConfig = {
     ...globalConfig,
     ...projectOverrides,
     ...(globalConfig.memory || projectOverrides.memory

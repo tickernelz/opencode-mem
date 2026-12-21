@@ -64,7 +64,7 @@ interface WorkerResult {
 
 interface WorkerProc {
   result: Promise<WorkerResult>;
-  kill: (signal?: number | string) => void;
+  kill: Bun.Subprocess["kill"];
   exited: Promise<number>;
 }
 
@@ -105,7 +105,7 @@ function spawnWorker(
   })();
   return {
     result,
-    kill: (signal?: number | string) => proc.kill(signal ?? ("SIGKILL" as const)),
+    kill: (signal = "SIGKILL") => proc.kill(signal),
     exited: proc.exited,
   };
 }

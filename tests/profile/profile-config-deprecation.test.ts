@@ -21,7 +21,7 @@ afterEach(() => {
   for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-function loadProfileConfig(settings?: Record<string, number>) {
+function loadProfileConfig(settings?: Record<string, unknown>) {
   const home = mkdtempSync(join(tmpdir(), "opencode-mem-profile-config-"));
   tempDirs.push(home);
   const configDir = join(home, ".config", "opencode");
@@ -64,7 +64,7 @@ console.log(JSON.stringify({ config: CONFIG, context: await getUserProfileContex
   });
   if (result.exitCode !== 0) throw new Error(result.stderr.toString());
   const output = JSON.parse(result.stdout.toString().trim().split("\n").at(-1)!) as {
-    config: Record<string, number>;
+    config: Record<string, unknown>;
     context: string;
   };
   return { ...output, file: readFileSync(configPath, "utf8") };
@@ -100,6 +100,50 @@ describe("profile configuration", () => {
     );
     for (const key of removedKeys) expect(example).not.toHaveProperty(key);
     expect(example).toMatchObject(injectionDefaults);
+    const { file, config } = loadProfileConfig();
+    const starter = JSON.parse(stripJsoncComments(file));
+    expect(example).toMatchObject(starter);
+    const tuning = {
+      userProfileConfidenceDecayDays: 30,
+      userProfileChangelogRetentionCount: 5,
+      userProfileEmbeddingThresholdSameCat: 0.8,
+      userProfileEmbeddingThresholdSameCatWeak: 0.5,
+      userProfileEmbeddingThresholdCrossCat: 0.9,
+      userProfileEmbeddingThresholdCrossCatWeak: 0.8,
+      userProfileCentroidDriftThreshold: 0.65,
+      userProfileEmbeddingMinDescriptionLength: 5,
+      userProfileMinEvidenceForRetention: 3,
+      autoCaptureMaxIterations: 5,
+      autoCaptureMaxRetries: 3,
+      autoCaptureIterationTimeout: 30000,
+    };
+    expect(config).toMatchObject({ ...tuning, dreaming: { relatedThreshold: 0.75 } });
+    for (const key of [
+      ...Object.keys(tuning),
+      "dreaming.relatedThreshold",
+      "embeddingUseTaskPrefixes",
+    ]) {
+      expect(example).not.toHaveProperty(key);
+      expect(starter).not.toHaveProperty(key);
+    }
+  });
+
+  it("honors tuning overrides omitted from the starter without rewriting them", () => {
+    const settings = {
+      userProfileEmbeddingThresholdSameCat: 0.85,
+      userProfileChangelogRetentionCount: 9,
+      maxVectorsPerShard: 12000,
+      autoCaptureMaxIterations: 7,
+      autoCaptureMaxRetries: 2,
+      autoCaptureIterationTimeout: 65000,
+      userProfileConfidenceDecayDays: 42,
+      userProfileMinEvidenceForRetention: 0,
+      dreaming: { relatedThreshold: 0.63 },
+      embeddingUseTaskPrefixes: false,
+    };
+    const { config, file } = loadProfileConfig(settings);
+    expect(config).toMatchObject(settings);
+    expect(file).toBe(JSON.stringify(settings));
   });
 
   it("ignores removed keys in existing config files without rewriting them", () => {

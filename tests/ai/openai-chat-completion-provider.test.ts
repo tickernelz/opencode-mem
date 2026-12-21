@@ -53,14 +53,14 @@ class TestableOpenAIChatCompletionProvider extends OpenAIChatCompletionProvider 
 
 function makeProvider(config: Record<string, unknown> = {}) {
   return new OpenAIChatCompletionProvider(
-    { model: "gpt-4o-mini", apiKey: "test-key", ...config },
+    { model: "gpt-4o-mini", apiUrl: "", apiKey: "test-key", ...config },
     new FakeSessionManager() as any
   );
 }
 
 function makeTestableProvider(config: Record<string, unknown> = {}) {
   return new TestableOpenAIChatCompletionProvider(
-    { model: "gpt-4o-mini", apiKey: "test-key", ...config },
+    { model: "gpt-4o-mini", apiUrl: "", apiKey: "test-key", ...config },
     new FakeSessionManager() as any
   );
 }
@@ -733,15 +733,7 @@ describe("OpenAIChatCompletionProvider", () => {
           json: async () => ({}),
         } as Response;
       }
-      return {
-        ok: true,
-        status: 200,
-        statusText: "OK",
-        text: async () => sse,
-        json: async () => {
-          throw new Error("streaming response has no JSON body");
-        },
-      } as Response;
+      return new Response(sse, { headers: { "Content-Type": "text/event-stream" } });
     }) as typeof fetch;
 
     const result = await makeProvider({ apiUrl: "https://api.example.com/v1" }).executeToolCall(

@@ -1,3 +1,4 @@
+import { CAPTURE_DEFAULTS } from "./constants.js";
 import type { MemPluginInput } from "../host/mem-host.js";
 import { randomUUID } from "node:crypto";
 import { memoryClient } from "../memory/client.js";
@@ -98,7 +99,7 @@ async function runAutoCapture(
     return;
   }
 
-  const maxRetries = CONFIG.autoCaptureMaxRetries ?? 3;
+  const maxRetries = CONFIG.autoCaptureMaxRetries ?? CAPTURE_DEFAULTS.autoCaptureMaxRetries;
   const host = { unavailable: false };
   for (const prompt of prompts) {
     if (
@@ -942,14 +943,11 @@ async function persistAutoCaptureMemory(
   }
 
   const scope = CONFIG.memory.defaultScope === "all-projects" ? "all-projects" : "project";
-  // Over-fetch before pin-filtering so pinned hits don't starve the candidate list.
-  const searchLimit = Math.min(
-    20,
-    Math.max(CONFIG.updateOnCaptureMaxCandidates * 3, CONFIG.updateOnCaptureMaxCandidates + 5)
-  );
+  // Exclude pinned rows before shard limits, then recheck before mutation.
   const search = await memoryClient.searchMemories(summaryWithTags, containerTag, scope, {
     similarityThreshold: CONFIG.updateOnCaptureSimilarityThreshold,
-    limit: searchLimit,
+    limit: CONFIG.updateOnCaptureMaxCandidates,
+    excludePinned: true,
   });
 
   const rawCandidates: UpdateOnCaptureCandidate[] = (search.success ? search.results : []).map(

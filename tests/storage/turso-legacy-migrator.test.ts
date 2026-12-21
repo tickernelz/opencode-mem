@@ -60,6 +60,47 @@ describe("turso legacy migrator", () => {
     return dbPath;
   }
 
+  migrationTest("rejects DiskANN shards without replacing them from an older backup", async () => {
+    baseDir = mkdtempSync(join(tmpdir(), "turso-diskann-"));
+    const dir = join(baseDir, "projects");
+    mkdirSync(dir);
+    const path = await createLegacyShard(dir, "project_a1b2c3d4e5f67890_shard_0.db", []);
+    // Reproduce the legacy schema parser error without shipping a second database engine.
+    // Replace an equal-length padded column reference in the empty index's stored SQL.
+    const expression = "libsql_vector_idx(vector)";
+    const column = "vector".padEnd(expression.length);
+    const db = new Database(path);
+    db.exec(`CREATE INDEX memories_vector_idx ON memories(${column})`);
+    db.close();
+    const original = readFileSync(path);
+    const offset = original.indexOf(column);
+    expect(offset).toBeGreaterThan(0);
+    original.write(expression, offset);
+    writeFileSync(path, original);
+    const backup = `${path}.legacy.bak`;
+    writeFileSync(backup, "older backup");
+
+    const { CONFIG } = await import("../../src/config.js");
+    const previous = {
+      storagePath: CONFIG.storagePath,
+      databaseEncryptionEnabled: CONFIG.databaseEncryptionEnabled,
+      databaseEncryptionKey: CONFIG.databaseEncryptionKey,
+    };
+    try {
+      CONFIG.storagePath = baseDir;
+      CONFIG.databaseEncryptionEnabled = false;
+      CONFIG.databaseEncryptionKey = undefined;
+      const { runLegacyTursoMigration } =
+        await import("../../src/storage/turso/legacy-migrator.js");
+      await expect(runLegacyTursoMigration()).rejects.toThrow(/opencode-mem@3\.1\.1/);
+      expect(readFileSync(path)).toEqual(original);
+      expect(readFileSync(backup, "utf8")).toBe("older backup");
+      expect(existsSync(join(baseDir, ".turso-migrated"))).toBe(false);
+    } finally {
+      Object.assign(CONFIG, previous);
+    }
+  });
+
   migrationTest("migrates legacy shard and writes sidecar plus global marker", async () => {
     baseDir = mkdtempSync(join(tmpdir(), "turso-migrate-"));
     const projectsDir = join(baseDir, "projects");

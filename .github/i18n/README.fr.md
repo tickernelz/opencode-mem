@@ -15,7 +15,7 @@ Un système de mémoire persistante pour les agents de codage IA, qui permet de 
 
 ## Fonctionnalités principales
 
-- **Base de données locale :** Turso/libSQL embarqué avec recherche vectorielle native, stocké sous `storagePath`. Pas de base vectorielle séparée.
+- **Base de données locale :** Turso embarqué avec recherche vectorielle native, stocké sous `storagePath`. Pas de base vectorielle séparée.
 - **Extraction intelligente de mémoires à partir des prompts (auto-capture) :** quand une session devient inactive, une requête IA en arrière-plan transforme le travail technique en mémoires de projet persistantes.
 - **Rappel automatique :** les mémoires pertinentes et le profil utilisateur sont injectés dans le contexte du modèle (`chatMessage`).
 - **Apprentissage du profil utilisateur :** un résumé trans-projets de vos préférences, schémas et flux de travail.
@@ -62,13 +62,13 @@ opencode-mem ne nécessite **pas** de GPU. Les embeddings locaux tournent sur CP
 | --- | --- |
 | **Embeddings locaux** (`Xenova/nomic-embed-text-v1` par défaut) | Environ **0,5–2 Go de RAM** pendant que le modèle est chargé, selon l'identifiant Hugging Face choisi. Le premier usage télécharge le modèle ; le cache disque se trouve sous `{storagePath}/.cache` (par défaut `~/.opencode-mem/data/.cache`) et représente souvent **des centaines de Mo à ~1–2 Go** par modèle. |
 | **Embeddings distants** (`embeddingApiUrl` + `embeddingApiKey`) | RAM ML locale négligeable — seulement la surcharge plugin + Turso. |
-| **Base de données / plugin** | Turso/libSQL sur disque sous `storagePath`. La taille croît avec le nombre de mémoires stockées, pas avec la mémoire GPU. |
+| **Base de données / plugin** | Turso sur disque sous `storagePath`. La taille croît avec le nombre de mémoires stockées, pas avec la mémoire GPU. |
 
 Les limites de plateforme ci-dessus s'appliquent toujours (pas de Mac Intel `darwin/x64` ; utilisez Apple Silicon, Linux, Windows ou un endpoint d'embedding distant). Voir [Choisir / configurer les embeddings](#choisir--configurer-les-embeddings).
 
 ### Migration depuis les anciens shards SQLite
 
-**opencode-mem 3.0 ne migre ni ne détecte les stores legacy libSQL/DiskANN.** Avant de passer à 3.x, lancez une fois la **dernière version 2.x** contre votre `storagePath` existant pour y terminer la conversion moteur et la migration des shards. Les stores 3.x neufs et les stores Turso déjà migrés n'ont pas d'étape de mise à niveau ; le démarrage ne récupère que les remplacements re-embed interrompus, la migration de chiffrement et les swaps de chemin de shard.
+Les anciens index libSQL/DiskANN ne sont plus convertis automatiquement. Fermez toutes les sessions OpenCode, sauvegardez `storagePath` et lancez `opencode-mem@3.1.1` une fois sur ce même chemin. Vérifiez vos mémoires avant la mise à jour. Cette étape est inutile pour les bases Turso neuves ou déjà migrées.
 
 Checklist complète 2.x→3.0 : [docs/MIGRATION-3.0.md](https://github.com/tickernelz/opencode-mem/blob/40ba2ff/docs/MIGRATION-3.0.md).
 
@@ -96,7 +96,7 @@ OpenCode charge aussi automatiquement le compagnon `./tui` du paquet pour que le
 
 Préférez `opencode-mem@3` pour rester sur la ligne 3.x plutôt que `@latest` : OpenCode installe et recharge à chaud les plugins écrits `name@latest` (et les plages semver) au démarrage et environ toutes les 24 h, y compris d'un major à l'autre (`2.x` → `3.0`). Ce chemin hôte **ne lit pas** `autoUpdate` dans `opencode-mem.jsonc`. Restez en 2.x avec `opencode-mem@2` ou `opencode-mem@latest-2`. Une version exacte (p. ex. `opencode-mem@3.0.4`) n'est pas installée automatiquement par OpenCode.
 
-À part, avec `autoUpdate: true` (défaut) sous un wrapper OpenCode `@latest` / plage, le plugin vide ce cache pour une release npm **du même major** et demande un redémarrage. Ce réglage ne maintient pas `@latest` sur un ancien major. Les pins exacts comme `opencode-mem@3.0.4` ne sont pas non plus vidés par le plugin. Les stores legacy migrent au premier démarrage 3.0.1+ — voir [docs/MIGRATION-3.0.md](https://github.com/tickernelz/opencode-mem/blob/40ba2ff/docs/MIGRATION-3.0.md).
+À part, avec `autoUpdate: true` (défaut) sous un wrapper OpenCode `@latest` / plage, le plugin vide ce cache pour une release npm **du même major** et demande un redémarrage. Ce réglage ne maintient pas `@latest` sur un ancien major. Les pins exacts comme `opencode-mem@3.0.4` ne sont pas non plus vidés par le plugin. Pour DiskANN, utilisez d’abord `opencode-mem@3.1.1` — voir [docs/MIGRATION-3.0.md](https://github.com/tickernelz/opencode-mem/blob/40ba2ff/docs/MIGRATION-3.0.md).
 
 ### Contexte mémoire automatique sur OpenCode v2
 
@@ -231,7 +231,7 @@ Configurez dans `~/.config/opencode/opencode-mem.jsonc` :
 
 **Windows :** `%USERPROFILE%\.config\opencode\opencode-mem.jsonc` (même répertoire `.config\opencode` que ci-dessus — pas AppData). Le stockage par défaut se résout en `%USERPROFILE%\.opencode-mem\data` (la forme `~` se déploie aussi vers votre home utilisateur sur Windows).
 
-Le plugin crée un gabarit entièrement commenté à ce chemin au premier démarrage. Pour chaque réglage et commentaire, voir [`opencode-mem.example.jsonc`](../../opencode-mem.example.jsonc).
+Au premier démarrage, le plugin crée une configuration minimale. Pour les options avancées, voir [`opencode-mem.example.jsonc`](../../opencode-mem.example.jsonc).
 
 Options de premier niveau couramment ajustées :
 
@@ -536,7 +536,7 @@ Dépannage :
 - Les ajouts d'auto-capture utilisent un identifiant stable par projet/prompt pour que le rejeu séquentiel crash/redémarrage réutilise la mémoire antérieure, y compris les enregistrements supprimés doucement, au lieu de l'insérer ou de la ressusciter. Cela ne revendique pas une sémantique distribuée exactement-une-fois pour les opérations optionnelles de mise à jour/remplacement sémantiques ni pour chaque entrelacement de crash multi-processus.
 - Si l'auto-capture rapporte qu'un fournisseur n'est pas connecté, confirmez le nom du fournisseur avec `opencode providers list` et configurez d'abord ce fournisseur dans opencode.
 - Si un proxy ou un fournisseur personnalisé renvoie du texte brut au lieu d'une sortie structurée/par outil, choisissez un autre modèle/fournisseur ou utilisez l'un des modes de fournisseur manuels ci-dessus.
-- Pour les modèles qui rejettent `temperature`, ajoutez `"memoryTemperature": false` avec la configuration API manuelle.
+- `openai-chat`: Pour les modèles qui rejettent `temperature`, ajoutez `"memoryTemperature": false` avec la configuration API manuelle.
 - Pour les modèles qui rejettent les appels d'outils forcés (`tool_choice: "required"`, p. ex. certains modes de réflexion), ajoutez `"forceToolChoice": false` avec `openai-chat`.
 - Pour `opencodeProvider` / `opencodeModel` (p. ex. DeepSeek V4 thinking), OpenCode envoie toujours un `tool_choice` forcé pour la sortie structurée. opencode-mem désactive la réflexion sur l'agent interne `opencode-mem-structured` (et la ré-applique dans `chat.params` après fusion de variante) pour que l'auto-capture et l'apprentissage du profil puissent aboutir. Votre agent de chat interactif est inchangé. Si la capture échoue encore avec une erreur de réflexion/`tool_choice`, choisissez un modèle sans réflexion pour `opencodeModel` ou configurez un repli manuel complet (`memoryModel` + `memoryApiUrl`).
 - **`opencode-claude-auth` / Claude Code :** l'auto-capture utilise OpenCode avec votre fournisseur `anthropic` authentifié. Le `format: json_schema` forcé boucle souvent avec Claude-auth, si bien qu'opencode-mem utilise un chemin **texte-JSON** préservant l'authentification pour `opencodeProvider: "anthropic"` (pas d'outils `StructuredOutput` forcés ; la réponse est analysée avec Zod). Un watchdog d'étape interrompt toujours les sessions internes emballées après 2 étapes. Si la capture échoue encore, configurez un repli manuel complet à clé API Anthropic (`memoryProvider: "anthropic"` + `memoryModel` + `memoryApiUrl` + `memoryApiKey`) — l'OAuth Claude Pro/Max ne peut pas être réutilisé hors d'OpenCode.

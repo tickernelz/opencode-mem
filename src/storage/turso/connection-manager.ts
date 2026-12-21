@@ -85,8 +85,17 @@ export function isTursoMultiProcessLockError(error: unknown): boolean {
   return LOCK_ERROR_RE.test(message);
 }
 
+export class LegacyDiskAnnError extends Error {}
+
 export function wrapTursoOpenError(dbPath: string, error: unknown): Error {
   const message = error instanceof Error ? error.message : String(error);
+  if (/\blibsql_vector_idx\s*\(/i.test(message)) {
+    return new LegacyDiskAnnError(
+      `Cannot open legacy libSQL/DiskANN database ${dbPath}. Back up storagePath, ` +
+        `run opencode-mem@3.1.1 once with the same storagePath to migrate, then upgrade.`,
+      { cause: error }
+    );
+  }
   if (isTursoMultiProcessLockError(error)) {
     const platformHint =
       process.platform === "win32"
@@ -411,18 +420,20 @@ export class TursoConnectionManager {
             // ignore close errors during cleanup
           }
         }
-        if (encryption) {
-          const message = error instanceof Error ? error.message : String(error);
-          if (isTursoMultiProcessLockError(error)) {
-            throw wrapTursoOpenError(dbPath, error);
-          }
+        const openError = wrapTursoOpenError(dbPath, error);
+        if (
+          encryption &&
+          !(openError instanceof LegacyDiskAnnError) &&
+          !isTursoMultiProcessLockError(error)
+        ) {
+          const message = openError.message;
           throw new Error(
             `Failed to open encrypted database ${dbPath}: ${message}. ` +
               `Check databaseEncryptionKey / cipher, or remove encryption config for plaintext shards.`,
             { cause: error }
           );
         }
-        throw wrapTursoOpenError(dbPath, error);
+        throw openError;
       }
     })();
 

@@ -1,3 +1,4 @@
+import { PROFILE_DEFAULTS } from "../constants.js";
 import { join } from "node:path";
 import { closeSync, openSync, readFileSync, renameSync, unlinkSync, writeSync } from "node:fs";
 import { randomUUID } from "node:crypto";
@@ -580,10 +581,12 @@ export class UserProfileManager {
       this.syncConfidence(item as any);
       if ((item as any).confidence !== oldConf) hasChanges = true;
 
-      const age = now - ((item as any).lastSeen || now);
+      const age = now - (item.lastSeen ?? now);
       const ageDays = age / (24 * 60 * 60 * 1000);
       const staleDays = CONFIG.userProfileStaleDays ?? 2;
-      const minEvidence = CONFIG.userProfileMinEvidenceForRetention ?? 3;
+      const minEvidence =
+        CONFIG.userProfileMinEvidenceForRetention ??
+        PROFILE_DEFAULTS.userProfileMinEvidenceForRetention;
       const evidenceCount = Array.isArray((item as any).evidence)
         ? (item as any).evidence.length
         : 0;
@@ -675,6 +678,7 @@ export class UserProfileManager {
     this.beginColdBufferRound();
 
     const merged: UserProfileData = {
+      ...(existing?.learning_paths ? { learning_paths: existing.learning_paths } : {}),
       preferences: this.ensureArray(existing?.preferences),
       patterns: this.ensureArray(existing?.patterns),
       workflows: this.ensureArray(existing?.workflows),
@@ -1453,14 +1457,18 @@ export class UserProfileManager {
     const alpha = item.alpha ?? 1;
     const beta = item.beta ?? 1;
     const betaMean = alpha / (alpha + beta);
-    const decayThreshold = CONFIG.userProfileConfidenceDecayDays * 24 * 60 * 60 * 1000;
+    const days = CONFIG.userProfileConfidenceDecayDays;
+    const decayThreshold =
+      (Number.isFinite(days) && days > 0 ? days : PROFILE_DEFAULTS.userProfileConfidenceDecayDays) *
+      86400000;
     const freq = item.frequency || 1;
     const halfLife = decayThreshold * (1 + Math.log2(1 + freq));
-    const age = Date.now() - (item.lastSeen || Date.now());
+    const now = Date.now();
+    const age = now - (item.lastSeen ?? now);
     const ageMs = Math.max(0, age - decayThreshold);
     const timeFactor = Math.exp((-Math.LN2 * ageMs) / halfLife);
-    const matchTime = item.lastMatchTime || item.lastSeen || Date.now();
-    const matchAge = (Date.now() - matchTime) / (24 * 60 * 60 * 1000);
+    const matchTime = item.lastMatchTime ?? item.lastSeen ?? now;
+    const matchAge = (now - matchTime) / (24 * 60 * 60 * 1000);
     const trendMultiplier = 0.8 + 0.2 * Math.exp(-matchAge / 30);
     item.confidence = betaMean * Math.min(timeFactor, trendMultiplier);
   }

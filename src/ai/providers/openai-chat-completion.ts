@@ -1,3 +1,4 @@
+import { CAPTURE_DEFAULTS } from "../../capture/constants.js";
 import {
   BaseAIProvider,
   type ProviderConfig,
@@ -369,8 +370,9 @@ export class OpenAIChatCompletionProvider extends BaseAIProvider {
     messages.push({ role: "user", content: userPrompt });
 
     let iterations = 0;
-    const maxIterations = this.config.maxIterations ?? 5;
-    const iterationTimeout = this.config.iterationTimeout ?? 30000;
+    const maxIterations = this.config.maxIterations ?? CAPTURE_DEFAULTS.autoCaptureMaxIterations;
+    const iterationTimeout =
+      this.config.iterationTimeout ?? CAPTURE_DEFAULTS.autoCaptureIterationTimeout;
     let lastErrorMessage = "";
 
     while (iterations < maxIterations) {

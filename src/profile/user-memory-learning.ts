@@ -6,6 +6,7 @@ import { userPromptManager } from "./user-prompt/user-prompt-manager.js";
 import type { UserPrompt } from "./user-prompt/user-prompt-manager.js";
 import { userProfileManager } from "./user-profile/user-profile-manager.js";
 import { sortProfileItems } from "../shared/utils/profile.js";
+import { truncateToMaxBytes, utf8ByteLength } from "../shared/utils/context-limit.js";
 import type { UserProfile, UserProfileData } from "./user-profile/types.js";
 import { loadOpencodeProvider } from "../ai/opencode-provider-loader.js";
 import { bearerAuthHeader } from "../ai/local-endpoint.js";
@@ -397,7 +398,7 @@ function buildUserAnalysisContext(
   existingProfile: UserProfile | null,
   validationPrompt?: string
 ): string {
-  const base = `# User Profile Analysis
+  const header = `# User Profile Analysis
 
 Analyze ${prompts.length} user prompts to ${existingProfile ? "update" : "create"} the user profile.
 ${existingProfile ? `The merge system will automatically connect your observations to existing profile entries — you only need to describe what you see in these recent prompts.` : `Create a new user profile from scratch based on the prompts below.`}
@@ -405,7 +406,8 @@ ${existingProfile ? `The merge system will automatically connect your observatio
 ${existingProfile ? buildCategorySummary(JSON.parse(existingProfile.profileData)) : ""}
 ## Recent Prompts
 
-${prompts.map((p, i) => `${i + 1}. ${p.content}`).join("\n\n")}
+`;
+  const guidelines = `
 
 ## Analysis Guidelines
 
@@ -451,15 +453,38 @@ CRITICAL: Only output observations grounded in the RECENT PROMPTS above. Write d
 - "User analyzes problems and verifies solutions" (too abstract — not a concrete step sequence)
 - "User writes code and tests it" (too generic — covers everything)`;
 
-  const maxBytes = CONFIG.userProfileMaxContextBytes ?? 32768;
-  const truncate = (s: string) =>
-    s.length > maxBytes
-      ? s.substring(0, maxBytes) + "\n[... context truncated to userProfileMaxContextBytes ...]"
-      : s;
-  if (validationPrompt) {
-    return truncate(base + "\n\n" + validationPrompt);
+  const footer = validationPrompt ? guidelines + "\n\n" + validationPrompt : guidelines;
+  const limit = CONFIG.userProfileMaxContextBytes ?? 32768;
+  const marker = "\n[... context truncated to userProfileMaxContextBytes ...]\n";
+  const entries = prompts.map(({ content }, i) => `${i + 1}. ${content}`);
+  const sizes = entries.map(utf8ByteLength);
+  const separators = Math.max(0, entries.length - 1) * 2;
+  const promptBytes = sizes.reduce((sum, size) => sum + size, separators);
+  const headerBytes = utf8ByteLength(header);
+  const footerBytes = utf8ByteLength(footer);
+  if (headerBytes + promptBytes + footerBytes <= limit)
+    return header + entries.join("\n\n") + footer;
+
+  // Every prompt is marked processed. Reserve room for evidence even if the profile alone overflows.
+  const scaffold = Math.min(
+    headerBytes + footerBytes,
+    limit - Math.min(promptBytes, Math.floor(limit / 2))
+  );
+  const head = truncateToMaxBytes(
+    header,
+    Math.max(scaffold - footerBytes, Math.floor(scaffold / 2)),
+    marker
+  );
+  const tail = truncateToMaxBytes(footer, scaffold - utf8ByteLength(head), marker);
+  let remaining = limit - utf8ByteLength(head) - utf8ByteLength(tail) - separators;
+  // Fit short prompts first, then share the remaining bytes among long ones in original order.
+  const order = entries.map((_, i) => i).sort((a, b) => sizes[a]! - sizes[b]!);
+  for (const [rank, index] of order.entries()) {
+    const share = Math.floor(remaining / (order.length - rank));
+    entries[index] = truncateToMaxBytes(entries[index]!, share, marker);
+    remaining -= utf8ByteLength(entries[index]!);
   }
-  return truncate(base);
+  return truncateToMaxBytes(head + entries.join("\n\n") + tail, limit, marker);
 }
 
 /** Upper bound for LLM-inferred preference confidence (0–1 scale). */

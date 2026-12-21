@@ -62,6 +62,20 @@ jobs:
       - name: Run test suite
         run: bun test
 
+      - name: Verify remote-only installation without local inference packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          bun scripts/pack-remote.mjs
+          remote_dir="$RUNNER_TEMP/opencode-mem-remote-smoke"
+          mkdir "$remote_dir"
+          mv opencode-mem-remote.tgz "$remote_dir/"
+          cp scripts/remote-embedding-smoke.mjs "$remote_dir/"
+          cd "$remote_dir"
+          echo '{"name":"remote-smoke","private":true}' > package.json
+          bun add ./opencode-mem-remote.tgz
+          bun remote-embedding-smoke.mjs
+
       - name: Pack and install published package shape
         shell: bash
         run: |

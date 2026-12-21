@@ -1,7 +1,8 @@
 import { CONFIG } from "../config.js";
 import { memoryClient, type MemoryScope } from "./client.js";
 import { log } from "../shared/logger.js";
-import type { SearchResult } from "../storage/turso/types.js";
+import { cosineSimilarity } from "../shared/utils/math.js";
+import { RECALL_VECTOR_LIMIT, type SearchResult } from "../storage/turso/types.js";
 
 export type RecallMode = "relevant" | "both";
 export type RecallScopeSetting = "project" | "all-projects" | "default";
@@ -29,11 +30,11 @@ export function resolveRecallScope(
   return recallScope;
 }
 
-export function applyProjectBoost(
-  results: RecallMemory[],
+export function applyProjectBoost<T extends RecallMemory>(
+  results: T[],
   currentContainerTag: string,
   boost = PROJECT_BOOST
-): RecallMemory[] {
+): T[] {
   return results
     .map((r) => ({
       ...r,
@@ -48,10 +49,10 @@ export function applyProjectBoost(
     .sort((a, b) => (b.similarity ?? -Infinity) - (a.similarity ?? -Infinity));
 }
 
-export function filterRecallResults(
-  results: RecallMemory[],
+export function filterRecallResults<T extends RecallMemory>(
+  results: T[],
   filters: { excludeSessionId?: string; createdAfter?: number }
-): RecallMemory[] {
+): T[] {
   return results.filter((r) => {
     if (filters.excludeSessionId) {
       if (r.sessionId === filters.excludeSessionId) return false;
@@ -70,20 +71,81 @@ export function mergeBoth(
   maxMemories: number
 ): RecallMemory[] {
   const seen = new Set<string>();
+  const texts = new Set<string>();
   const out: RecallMemory[] = [];
-  for (const r of relevant) {
+  for (const r of [...relevant, ...recent]) {
     if (out.length >= maxMemories) break;
-    if (seen.has(r.id)) continue;
+    const text = r.memory.trim();
+    if (seen.has(r.id) || texts.has(text)) continue;
     seen.add(r.id);
-    out.push(r);
-  }
-  for (const r of recent) {
-    if (out.length >= maxMemories) break;
-    if (seen.has(r.id)) continue;
-    seen.add(r.id);
+    texts.add(text);
     out.push(r);
   }
   return out;
+}
+
+// Recency only breaks close contests after the storage relevance threshold.
+// A pinned decision keeps its full bonus even when it hasn't changed recently.
+function freshness(hit: SearchResult, now: number): number {
+  if (Number(hit.isPinned) === 1) return 0.05;
+  const time = hit.updatedAt ?? hit.createdAt;
+  if (!time || !Number.isFinite(time) || time > now) return 0;
+  return 0.05 * 2 ** (-(now - time) / (30 * 86400000));
+}
+
+/** Incremental maximal marginal relevance; the reported retrieval score stays intact. */
+export function selectRecallHits(
+  hits: SearchResult[],
+  limit: number,
+  now = Date.now()
+): SearchResult[] {
+  const pool = hits.slice(0, RECALL_VECTOR_LIMIT).map((hit) => ({
+    hit,
+    relevance: hit.similarity + freshness(hit, now),
+    redundancy: 0,
+  }));
+  const selected: SearchResult[] = [];
+  const seen = new Set<string>();
+  const texts = new Set<string>();
+  while (pool.length && selected.length < limit) {
+    let best = -1;
+    let bestScore = -Infinity;
+    for (const [i, candidate] of pool.entries()) {
+      const score = 0.8 * candidate.relevance - 0.2 * candidate.redundancy;
+      if (score > bestScore) {
+        bestScore = score;
+        best = i;
+      }
+    }
+    if (best < 0) break;
+    const { hit } = pool.splice(best, 1)[0]!;
+    const text = hit.memory.trim();
+    if (seen.has(hit.id) || texts.has(text)) continue;
+    seen.add(hit.id);
+    texts.add(text);
+    selected.push(hit);
+    if (!hit.recallVector || selected.length >= limit) continue;
+    for (const candidate of pool) {
+      const vector = candidate.hit.recallVector;
+      if (!vector) continue;
+      const similarity = cosineSimilarity(hit.recallVector, vector);
+      // Hits already share a query topic. Penalize only strong pairwise overlap,
+      // scaling cosine 0.8..1 to 0..1 so paraphrases lose to complementary facts.
+      if (Number.isFinite(similarity)) {
+        candidate.redundancy = Math.max(candidate.redundancy, (similarity - 0.8) * 5);
+      }
+    }
+  }
+  // Preserve larger user limits without quadratic work outside the vector pool.
+  for (const hit of hits.slice(RECALL_VECTOR_LIMIT)) {
+    if (selected.length >= limit) break;
+    const text = hit.memory.trim();
+    if (seen.has(hit.id) || texts.has(text)) continue;
+    seen.add(hit.id);
+    texts.add(text);
+    selected.push(hit);
+  }
+  return selected;
 }
 
 function searchResultToRecall(r: SearchResult): RecallMemory {
@@ -94,12 +156,9 @@ function searchResultToRecall(r: SearchResult): RecallMemory {
     selection: "semantic",
     createdAt: r.createdAt,
     projectName: r.projectName,
-    containerTag: (r as { containerTag?: string }).containerTag,
+    containerTag: r.containerTag,
     metadata: r.metadata,
-    sessionId:
-      typeof (r as { sessionId?: string }).sessionId === "string"
-        ? (r as { sessionId?: string }).sessionId
-        : undefined,
+    sessionId: r.sessionId,
   };
 }
 
@@ -147,45 +206,47 @@ export async function loadRecallMemories(opts: LoadRecallOptions): Promise<Recal
     excludeSessionId: opts.excludeCurrentSession ? opts.sessionID : undefined,
     createdAfter: opts.maxAgeDays ? Date.now() - opts.maxAgeDays * 86400000 : undefined,
   };
-  const listFilters = {
-    excludeSessionId: filters.excludeSessionId,
-    createdAfter: filters.createdAfter,
-  };
 
   const mode = opts.recall;
 
   const loadRecent = async (): Promise<RecallMemory[]> => {
-    const listResult = await memoryClient.listMemories(
-      opts.containerTag,
-      opts.maxMemories,
-      scope,
-      listFilters
-    );
-    if (!listResult.success) return [];
-    return listResult.memories.map(listRowToRecall);
+    try {
+      const listResult = await memoryClient.listMemories(
+        opts.containerTag,
+        opts.maxMemories,
+        scope,
+        filters
+      );
+      if (!listResult.success) return [];
+      return mergeBoth([], listResult.memories.map(listRowToRecall), opts.maxMemories);
+    } catch {
+      log("memory recall: recent listing failed", { sessionID: opts.sessionID });
+      return [];
+    }
   };
 
   const loadRelevant = async (): Promise<RecallMemory[] | null> => {
     const query = opts.queryText!.trim();
-    // Over-fetch so session/age filters and project boost can still fill the slot budget.
+    // Leave room for project, freshness and diversity reranking.
     const fetchLimit = Math.max(opts.maxMemories * 3, opts.maxMemories);
     let searchRes;
     try {
       searchRes = await memoryClient.searchMemories(query, opts.containerTag, scope, {
         limit: fetchLimit,
         similarityThreshold: opts.similarityThreshold,
+        chatRecall: true,
+        ...filters,
       });
     } catch {
       return null;
     }
     // Partial-shard warnings remain successful searches, even with no matches.
     if (!searchRes.success) return null;
-    let results = searchRes.results.map(searchResultToRecall);
-    results = filterRecallResults(results, filters);
+    let results = filterRecallResults(searchRes.results, filters);
     if (scope === "all-projects") {
       results = applyProjectBoost(results, opts.containerTag);
     }
-    return results.slice(0, opts.maxMemories);
+    return selectRecallHits(results, opts.maxMemories).map(searchResultToRecall);
   };
 
   if (opts.maxMemories <= 0) return [];
@@ -206,12 +267,7 @@ export async function loadRecallMemories(opts: LoadRecallOptions): Promise<Recal
       requested: mode,
     });
     // Return directly so both mode never repeats a short or failed recent load.
-    try {
-      return await loadRecent();
-    } catch {
-      log("memory recall: recent fallback failed", { sessionID: opts.sessionID });
-      return [];
-    }
+    return loadRecent();
   }
 
   if (mode === "relevant") return relevant;

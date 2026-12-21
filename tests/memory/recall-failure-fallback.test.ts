@@ -58,6 +58,8 @@ describe("semantic recall failure fallback", () => {
   it("preserves successful both fill and full-budget behavior", () => {
     expect(ids("bothEmpty")).toEqual(["recent"]);
     expect(ids("bothSuccess")).toEqual(["semantic", "recent"]);
+    expect(ids("bothFillThrown")).toEqual(["semantic"]);
+    expect(ids("missingQueryThrown")).toEqual([]);
     expect(ids("full")).toEqual(["semantic"]);
     expect(result.full.calls.list).toHaveLength(0);
   });
@@ -72,7 +74,13 @@ describe("semantic recall failure fallback", () => {
       "query",
       "project",
       "project",
-      { limit: 9, similarityThreshold: 0.6 },
+      {
+        limit: 9,
+        similarityThreshold: 0.6,
+        chatRecall: true,
+        excludeSessionId: "session",
+        createdAfter: Date.UTC(2026, 9, 31),
+      },
     ]);
     expect(result.failed.calls.list[0]).toEqual([
       "project",

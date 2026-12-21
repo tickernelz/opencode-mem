@@ -58,7 +58,10 @@ describe("groupMemories", () => {
   });
 
   test("keeps an ordinary bidirectional pair in either input order", () => {
-    const items = [memory("mem_1", "prompt_1"), prompt("prompt_1", "mem_1")];
+    const items: [MemoryItem, MemoryItem] = [
+      memory("mem_1", "prompt_1"),
+      prompt("prompt_1", "mem_1"),
+    ];
     for (const order of permutations(items)) {
       expect(expectPartition(order)).toEqual([
         { isPair: true, memory: items[0], prompt: items[1] },
@@ -79,7 +82,7 @@ describe("groupMemories", () => {
   });
 
   test("pairs a prompt backlink even when a memory without promptId appears first", () => {
-    const items = [memory("mem_1"), prompt("prompt_1", "mem_1")];
+    const items: [MemoryItem, MemoryItem] = [memory("mem_1"), prompt("prompt_1", "mem_1")];
     for (const order of permutations(items)) {
       expect(expectPartition(order)).toEqual([
         { isPair: true, memory: items[0], prompt: items[1] },
@@ -88,7 +91,7 @@ describe("groupMemories", () => {
   });
 
   test("pairs a memory forward link even when an unlinked prompt appears first", () => {
-    const items = [memory("mem_1", "prompt_1"), prompt("prompt_1")];
+    const items: [MemoryItem, MemoryItem] = [memory("mem_1", "prompt_1"), prompt("prompt_1")];
     for (const order of permutations(items)) {
       expect(expectPartition(order)).toEqual([
         { isPair: true, memory: items[0], prompt: items[1] },

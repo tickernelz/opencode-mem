@@ -15,7 +15,7 @@ Een persistent geheugensysteem voor AI-codingagents dat langetermijncontextbehou
 
 ## Kernfuncties
 
-- **Lokale database:** ingebedde Turso/libSQL met native vectorzoekopdrachten, opgeslagen onder `storagePath`. Geen aparte vectordatabase.
+- **Lokale database:** ingebedde Turso met native vectorzoekopdrachten, opgeslagen onder `storagePath`. Geen aparte vectordatabase.
 - **Intelligente promptgebaseerde geheugenextractie (auto-capture):** wanneer een sessie inactief wordt, zet een AI-verzoek op de achtergrond het technische werk om in persistente projectherinneringen.
 - **Automatisch ophalen:** relevante herinneringen en het gebruikersprofiel worden in de context van het model geïnjecteerd (`chatMessage`).
 - **Automatisch leren van gebruikersprofielen:** een projectoverstijgende samenvatting van je voorkeuren, patronen en workflows.
@@ -54,13 +54,13 @@ opencode-mem vereist **geen** GPU. Lokale embeddings draaien op de CPU via `@hug
 | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | **Lokale embeddings** (standaard `Xenova/nomic-embed-text-v1`) | Ongeveer **0,5–2 GB RAM** terwijl het model geladen is, afhankelijk van de Hugging Face-id die je kiest. Bij eerste gebruik wordt het model gedownload; de schijfcache staat onder `{storagePath}/.cache` (standaard `~/.opencode-mem/data/.cache`) en is vaak **honderden MB tot ~1–2 GB** per model. |
 | **Remote embeddings** (`embeddingApiUrl` + `embeddingApiKey`)  | Verwaarloosbare lokale ML-RAM — alleen plugin- + Turso-overhead.                                                                                                                                                                                                                                       |
-| **Database / plugin**                                          | Turso/libSQL op schijf onder `storagePath`. De grootte groeit met het aantal opgeslagen herinneringen, niet met GPU-geheugen.                                                                                                                                                                          |
+| **Database / plugin**                                          | Turso op schijf onder `storagePath`. De grootte groeit met het aantal opgeslagen herinneringen, niet met GPU-geheugen.                                                                                                                                                                          |
 
 Bovenstaande platformbeperkingen blijven gelden (geen Intel Mac `darwin/x64`; gebruik Apple Silicon, Linux, Windows of een remote embedding-endpoint). Zie [Embeddings kiezen / configureren](#embeddings-kiezen--configureren).
 
 ### Upgraden vanaf legacy SQLite-shards
 
-**opencode-mem 3.0 migreert of detecteert geen legacy libSQL/DiskANN-stores.** Start vóór een upgrade naar 3.x één keer de **nieuwste 2.x**-release tegen je bestaande `storagePath`, zodat engineconversie en shard-migratie daar afronden. Verse 3.x-stores en al gemigreerde Turso-stores hebben geen upgradestap nodig; bij opstarten herstelt de plugin alleen onderbroken re-embed-swaps, encryption-migratie en shard-pad-swaps.
+Oude libSQL/DiskANN-indexen worden niet meer automatisch geconverteerd. Sluit alle OpenCode-sessies, maak een back-up van `storagePath` en start `opencode-mem@3.1.1` één keer met hetzelfde pad. Controleer je herinneringen vóór de upgrade. Nieuwe of al gemigreerde Turso-databases hebben deze stap niet nodig.
 
 Volledige 2.x→3.0-checklist: [docs/MIGRATION-3.0.md](https://github.com/tickernelz/opencode-mem/blob/40ba2ff/docs/MIGRATION-3.0.md).
 
@@ -101,8 +101,7 @@ Blijf op 2.x met `opencode-mem@2` of `opencode-mem@latest-2`. Een exacte versie
 Apart wist de plugin bij `autoUpdate: true` (standaard) onder een OpenCode-
 `@latest`-/range-wrapper de cache bij een nieuwere **same-major**-release en
 vraagt om herstart. Die schakelaar houdt `@latest` niet op een oudere major.
-Exacte wrappers zoals `opencode-mem@3.0.4` wist de plugin ook niet. Legacy-
-stores migreren bij de eerste 3.0.1+-boot — zie
+Exacte wrappers zoals `opencode-mem@3.0.4` wist de plugin ook niet. Gebruik voor DiskANN eerst `opencode-mem@3.1.1` — zie
 [docs/MIGRATION-3.0.md](https://github.com/tickernelz/opencode-mem/blob/40ba2ff/docs/MIGRATION-3.0.md).
 
 ### Automatische geheugencontext op OpenCode v2
@@ -238,7 +237,7 @@ Configureer op `~/.config/opencode/opencode-mem.jsonc`:
 
 **Windows:** `%USERPROFILE%\.config\opencode\opencode-mem.jsonc` (zelfde `.config\opencode`-directory als hierboven — niet AppData). Standaardopslag lost op naar `%USERPROFILE%\.opencode-mem\data` (de `~`-vorm expandt ook op Windows naar je gebruikershome).
 
-De plugin maakt bij de eerste start een volledig becommentarieerd template op dit pad. Voor elke instelling en commentaar, zie [`opencode-mem.example.jsonc`](../../opencode-mem.example.jsonc).
+Bij de eerste start maakt de plugin een korte configuratie aan. Zie voor meer opties [`opencode-mem.example.jsonc`](../../opencode-mem.example.jsonc).
 
 Vaak aangepaste opties op het hoogste niveau:
 
@@ -645,7 +644,7 @@ Probleemoplossing:
   semantische update/supersede-operaties of elke multi-process crash-interleaving.
 - Als auto-capture meldt dat een provider niet verbonden is, bevestig de providernaam met `opencode providers list` en configureer die provider eerst in opencode.
 - Als een proxy of custom provider platte tekst teruggeeft in plaats van structured/tool-output, kies een ander model/provider of gebruik een van de handmatige providermodi hierboven.
-- Voor modellen die `temperature` weigeren, voeg `"memoryTemperature": false` toe bij handmatige API-configuratie.
+- `openai-chat`: Voor modellen die `temperature` weigeren, voeg `"memoryTemperature": false` toe bij handmatige API-configuratie.
 - Voor modellen die geforceerde tool calls weigeren (`tool_choice: "required"`, bijv. sommige thinking-modi), voeg `"forceToolChoice": false` toe bij `openai-chat`.
 - Voor `opencodeProvider` / `opencodeModel` (bijv. DeepSeek V4 thinking) stuurt OpenCode nog steeds geforceerde `tool_choice` voor structured output. opencode-mem schakelt thinking uit op de interne `opencode-mem-structured`-agent (en past dat opnieuw toe in `chat.params` na variant-merge) zodat auto-capture en profiel-leren kunnen voltooien. Je interactieve chatagent blijft ongewijzigd. Als capture nog steeds faalt met een thinking/`tool_choice`-fout, kies een non-thinking model voor `opencodeModel` of configureer een complete handmatige fallback (`memoryModel` + `memoryApiUrl`).
 - **`opencode-claude-auth` / Claude Code:** auto-capture gebruikt OpenCode met je geauthenticeerde `anthropic`-provider. Geforceerde `format: json_schema` loopt vaak vast met Claude-auth, dus opencode-mem gebruikt een auth-behoudend **text-JSON**-pad voor `opencodeProvider: "anthropic"` (geen geforceerde `StructuredOutput`-tools; antwoord wordt met Zod geparsed). Een step-watchdog breekt runaway interne sessies nog steeds af na 2 stappen. Als capture nog steeds faalt, configureer een complete handmatige Anthropic API-key-fallback (`memoryProvider: "anthropic"` + `memoryModel` + `memoryApiUrl` + `memoryApiKey`) — Claude Pro/Max OAuth kan niet buiten OpenCode worden hergebruikt.

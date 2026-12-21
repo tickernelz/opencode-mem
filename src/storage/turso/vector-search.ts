@@ -2,11 +2,20 @@ import { tursoConnectionManager } from "./connection-manager.js";
 import { tursoShardManager } from "./shard-manager.js";
 import { isIdxDeleteMismatchError } from "./error-classifiers.js";
 import { log } from "../../shared/logger.js";
-import type { MemoryListFilters, MemoryRecord, SearchResult, ShardInfo } from "./types.js";
+import {
+  RECALL_VECTOR_LIMIT,
+  type MemoryListFilters,
+  type MemorySearchOptions,
+  type MemoryRecord,
+  type SearchResult,
+  type ShardInfo,
+} from "./types.js";
 import {
   distanceToSimilarity,
   escapeLikePattern,
+  parseExtractedVector,
   parseSessionIdFromMetadata,
+  tokenizeChatQuery,
   tokenizeQueryText,
   vectorToJson,
 } from "./vector-utils.js";
@@ -15,6 +24,26 @@ import type { TursoDb, TursoTx } from "./turso-db.js";
 /** Active (non-trashed) rows. Legacy DBs without deleted_at treat NULL as active. */
 export const ACTIVE_MEMORY_SQL = `(deleted_at IS NULL)`;
 export const ACTIVE_MEMORY_ALIAS_SQL = `(m.deleted_at IS NULL)`;
+
+function memoryFilter(containerTag: string, filters: MemoryListFilters = {}) {
+  const conditions = [ACTIVE_MEMORY_ALIAS_SQL];
+  const args: Array<string | number> = [];
+  if (containerTag !== "") {
+    conditions.push("m.container_tag = ?");
+    args.push(containerTag);
+  }
+  if (filters.excludePinned) conditions.push("COALESCE(m.is_pinned, 0) = 0");
+  if (filters.excludeSessionId !== undefined) {
+    // Indexed session_id only (schema v2+ backfill). Null/empty stays eligible.
+    conditions.push("NULLIF(m.session_id, '') IS NOT ?");
+    args.push(filters.excludeSessionId);
+  }
+  if (filters.createdAfter !== undefined) {
+    conditions.push("m.created_at > ?");
+    args.push(filters.createdAfter);
+  }
+  return { sql: conditions.join(" AND "), args };
+}
 
 function parseMetadata(value: unknown): Record<string, unknown> | undefined {
   if (!value || typeof value !== "string") return undefined;
@@ -106,7 +135,8 @@ export class TursoVectorSearch {
     queryVector: Float32Array,
     containerTag: string,
     limit: number,
-    queryText?: string
+    queryText?: string,
+    options: MemorySearchOptions = {}
   ): Promise<SearchResult[]> {
     const db = await tursoConnectionManager.getConnection(shard.dbPath);
     await this.prepareShardDb(db);
@@ -115,9 +145,27 @@ export class TursoVectorSearch {
     // content+tags+keyword candidates can merge before hybrid re-rank.
     const k = Math.max(limit * 2, 32);
 
-    const contentResults = await this.exactScanKind(db, queryJson, k, containerTag, "vector");
-    const tagsResults = await this.exactScanKind(db, queryJson, k, containerTag, "tags_vector");
-    const keywordScores = await this.keywordScores(db, queryText, containerTag, k);
+    const filter = memoryFilter(containerTag, options);
+    const queryWords = options.chatRecall
+      ? tokenizeChatQuery(queryText)
+      : tokenizeQueryText(queryText);
+    const contentResults = await this.exactScanKind(
+      db,
+      queryJson,
+      k,
+      containerTag,
+      "vector",
+      options
+    );
+    const tagsResults = await this.exactScanKind(
+      db,
+      queryJson,
+      k,
+      containerTag,
+      "tags_vector",
+      options
+    );
+    const keywordScores = await this.keywordScores(db, queryWords, filter, k);
 
     const candidateIds = new Set<string>();
     for (const result of contentResults) candidateIds.add(result.id);
@@ -130,34 +178,20 @@ export class TursoVectorSearch {
     const contentDist = new Map(contentResults.map((result) => [result.id, result.dist]));
     const tagsDist = new Map(tagsResults.map((result) => [result.id, result.dist]));
     const missingDistanceIds = ids.filter((id) => !contentDist.has(id) || !tagsDist.has(id));
-    const extraDistances = await this.distancesForIds(
-      db,
-      queryJson,
-      missingDistanceIds,
-      containerTag
-    );
+    const extraDistances = await this.distancesForIds(db, queryJson, missingDistanceIds, filter);
 
     const placeholders = ids.map(() => "?").join(",");
     const rows = await db.all(
-      containerTag === ""
-        ? `
+      `
       SELECT id, content, tags, type, created_at, updated_at, metadata, container_tag,
              display_name, user_name, user_email, project_path, project_name,
              git_repo_url, is_pinned, session_id
-      FROM memories
-      WHERE id IN (${placeholders}) AND ${ACTIVE_MEMORY_SQL}
-    `
-        : `
-      SELECT id, content, tags, type, created_at, updated_at, metadata, container_tag,
-             display_name, user_name, user_email, project_path, project_name,
-             git_repo_url, is_pinned, session_id
-      FROM memories
-      WHERE id IN (${placeholders}) AND container_tag = ? AND ${ACTIVE_MEMORY_SQL}
+      FROM memories m
+      WHERE id IN (${placeholders}) AND ${filter.sql}
     `,
-      containerTag === "" ? ids : [...ids, containerTag]
+      [...ids, ...filter.args]
     );
 
-    const queryWords = tokenizeQueryText(queryText);
     const hasKeyword = queryWords.length > 0;
 
     const hydratedResults = rows.map((row: Record<string, unknown>) => {
@@ -187,11 +221,17 @@ export class TursoVectorSearch {
 
       const keywordSim = keywordScores.get(String(row.id)) ?? 0;
       const finalTagsSim = Math.max(tagsSim, exactMatchBoost);
-      const vectorSimilarity = contentSim * 0.6 + finalTagsSim * 0.4;
+      // A missing tag vector is not evidence against a content match. A measured
+      // zero, unlike a missing vector, still participates in the normal blend.
+      const contentOnly = options.chatRecall && tagsDistance == null;
+      const vectorSimilarity = contentOnly ? contentSim : contentSim * 0.6 + finalTagsSim * 0.4;
       // With query text: blend vector + keyword so keyword hits boost recall,
       // while never penalizing pure semantic matches when keywordSim is 0 (#524).
+      const hybridSimilarity = contentOnly
+        ? contentSim * 0.8 + Math.max(keywordSim, exactMatchBoost) * 0.2
+        : contentSim * 0.5 + finalTagsSim * 0.3 + keywordSim * 0.2;
       const similarity = hasKeyword
-        ? Math.max(vectorSimilarity, contentSim * 0.5 + finalTagsSim * 0.3 + keywordSim * 0.2)
+        ? Math.max(vectorSimilarity, hybridSimilarity)
         : vectorSimilarity;
 
       return {
@@ -226,11 +266,10 @@ export class TursoVectorSearch {
    */
   private async keywordScores(
     db: TursoDb,
-    queryText: string | undefined,
-    containerTag: string,
+    tokens: string[],
+    filter: ReturnType<typeof memoryFilter>,
     limit: number
   ): Promise<Map<string, number>> {
-    const tokens = tokenizeQueryText(queryText);
     if (tokens.length === 0) return new Map();
 
     const selects: string[] = [];
@@ -239,28 +278,15 @@ export class TursoVectorSearch {
       const token = tokens[index];
       if (!token) continue;
       const pattern = `%${escapeLikePattern(token)}%`;
-      if (containerTag === "") {
-        selects.push(`
-          SELECT id, ${index} AS token_index FROM (
-            SELECT id FROM memories
-            WHERE ${ACTIVE_MEMORY_SQL}
-              AND (content LIKE ? ESCAPE '\\' OR IFNULL(tags, '') LIKE ? ESCAPE '\\')
-            LIMIT ?
-          )
-        `);
-        args.push(pattern, pattern, limit);
-      } else {
-        selects.push(`
-          SELECT id, ${index} AS token_index FROM (
-            SELECT id FROM memories
-            WHERE container_tag = ?
-              AND ${ACTIVE_MEMORY_SQL}
-              AND (content LIKE ? ESCAPE '\\' OR IFNULL(tags, '') LIKE ? ESCAPE '\\')
-            LIMIT ?
-          )
-        `);
-        args.push(containerTag, pattern, pattern, limit);
-      }
+      selects.push(`
+        SELECT id, ${index} AS token_index FROM (
+          SELECT id FROM memories m
+          WHERE ${filter.sql}
+            AND (content LIKE ? ESCAPE '\\' OR IFNULL(tags, '') LIKE ? ESCAPE '\\')
+          LIMIT ?
+        )
+      `);
+      args.push(...filter.args, pattern, pattern, limit);
     }
 
     if (selects.length === 0) return new Map();
@@ -285,35 +311,23 @@ export class TursoVectorSearch {
     db: TursoDb,
     queryJson: string,
     ids: string[],
-    containerTag: string
+    filter: ReturnType<typeof memoryFilter>
   ): Promise<Map<string, { contentDist: number | null; tagsDist: number | null }>> {
     const distances = new Map<string, { contentDist: number | null; tagsDist: number | null }>();
     if (ids.length === 0) return distances;
 
     const placeholders = ids.map(() => "?").join(",");
     const rows = await db.all(
-      containerTag === ""
-        ? `
-        SELECT id,
-               vector_distance_cos(vector, vector32(?)) AS content_dist,
-               CASE WHEN tags_vector IS NOT NULL
-                 THEN vector_distance_cos(tags_vector, vector32(?))
-                 ELSE NULL END AS tags_dist
-        FROM memories
-        WHERE id IN (${placeholders}) AND ${ACTIVE_MEMORY_SQL}
       `
-        : `
         SELECT id,
                vector_distance_cos(vector, vector32(?)) AS content_dist,
                CASE WHEN tags_vector IS NOT NULL
                  THEN vector_distance_cos(tags_vector, vector32(?))
                  ELSE NULL END AS tags_dist
-        FROM memories
-        WHERE id IN (${placeholders}) AND container_tag = ? AND ${ACTIVE_MEMORY_SQL}
+        FROM memories m
+        WHERE id IN (${placeholders}) AND ${filter.sql}
       `,
-      containerTag === ""
-        ? [queryJson, queryJson, ...ids]
-        : [queryJson, queryJson, ...ids, containerTag]
+      [queryJson, queryJson, ...ids, ...filter.args]
     );
 
     for (const row of rows) {
@@ -330,26 +344,19 @@ export class TursoVectorSearch {
     queryJson: string,
     k: number,
     containerTag: string,
-    columnName: string
+    columnName: "vector" | "tags_vector",
+    options: MemoryListFilters = {}
   ): Promise<Array<{ id: string; dist: number }>> {
+    const filter = memoryFilter(containerTag, options);
     const rows = await db.all(
-      containerTag === ""
-        ? `
-        SELECT m.id AS id, vector_distance_cos(m.${columnName}, vector32(?)) AS dist
-        FROM memories m
-        WHERE m.${columnName} IS NOT NULL AND ${ACTIVE_MEMORY_ALIAS_SQL}
-        ORDER BY dist ASC
-        LIMIT ?
       `
-        : `
         SELECT m.id AS id, vector_distance_cos(m.${columnName}, vector32(?)) AS dist
         FROM memories m
-        WHERE m.${columnName} IS NOT NULL AND m.container_tag = ?
-          AND ${ACTIVE_MEMORY_ALIAS_SQL}
+        WHERE m.${columnName} IS NOT NULL AND ${filter.sql}
         ORDER BY dist ASC
         LIMIT ?
       `,
-      containerTag === "" ? [queryJson, k] : [queryJson, containerTag, k]
+      [queryJson, ...filter.args, k]
     );
 
     return rows.map((row) => ({
@@ -364,13 +371,21 @@ export class TursoVectorSearch {
     containerTag: string,
     limit: number,
     similarityThreshold: number,
-    queryText?: string
+    queryText?: string,
+    options: MemorySearchOptions = {}
   ): Promise<{ results: SearchResult[]; warnings: string[] }> {
     const shardErrors: Array<{ shardId: number; error: string }> = [];
 
     const shardPromises = shards.map(async (shard) => {
       try {
-        return await this.searchInShard(shard, queryVector, containerTag, limit, queryText);
+        return await this.searchInShard(
+          shard,
+          queryVector,
+          containerTag,
+          limit,
+          queryText,
+          options
+        );
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         log("Shard search error", { shardId: shard.id, error: message });
@@ -405,12 +420,38 @@ export class TursoVectorSearch {
 
     const allResults = resultsArray.flat();
     allResults.sort((a, b) => b.similarity - a.similarity);
-    return {
-      results: allResults
-        .filter((result) => result.similarity >= similarityThreshold)
-        .slice(0, limit),
-      warnings,
-    };
+    const results = allResults
+      .filter((result) => result.similarity >= similarityThreshold)
+      .slice(0, limit);
+    // Fetch vectors only for global finalists, never the full keyword candidate pool.
+    if (options.chatRecall && results.length > 1) {
+      const finalists = new Set(results.slice(0, RECALL_VECTOR_LIMIT));
+      const filter = memoryFilter(containerTag, options);
+      await Promise.all(
+        resultsArray.map(async (rows, index) => {
+          const selected = rows.filter((row) => finalists.has(row));
+          if (!selected.length) return;
+          try {
+            const db = await tursoConnectionManager.getConnection(shards[index]!.dbPath);
+            const ids = selected.map((row) => row.id);
+            const vectors = await db.all(
+              `SELECT id, vector_extract(vector) AS embedding FROM memories m
+             WHERE id IN (${ids.map(() => "?").join(",")}) AND ${filter.sql}`,
+              [...ids, ...filter.args]
+            );
+            for (const row of vectors) {
+              const hit = selected.find((result) => result.id === row.id);
+              const vector = parseExtractedVector(row.embedding);
+              if (hit && vector) hit.recallVector = vector;
+            }
+          } catch {
+            // Diversity is optional: keep successful search hits if a shard closes meanwhile.
+            log("memory recall: vector reranking unavailable", { shardId: shards[index]!.id });
+          }
+        })
+      );
+    }
+    return { results, warnings };
   }
 
   /**
@@ -423,21 +464,36 @@ export class TursoVectorSearch {
   async deleteVector(
     db: TursoDb,
     memoryId: string,
-    { preservePinned = false }: { preservePinned?: boolean } = {}
+    {
+      preservePinned = false,
+      updatedBefore,
+      duplicateOf,
+    }: { preservePinned?: boolean; updatedBefore?: number; duplicateOf?: string } = {}
   ): Promise<boolean> {
+    // Re-check maintenance eligibility on the write, not just on the earlier scan.
+    let where = "id = ?";
+    const args: (string | number)[] = [memoryId];
+    if (preservePinned) where += " AND COALESCE(is_pinned, 0) = 0 AND deleted_at IS NULL";
+    if (updatedBefore !== undefined) {
+      where += " AND updated_at < ? AND deleted_at IS NULL";
+      args.push(updatedBefore);
+    }
+    if (duplicateOf !== undefined) {
+      where += ` AND EXISTS (SELECT 1 FROM memories AS kept WHERE kept.id = ? AND kept.deleted_at IS NULL
+        AND kept.content = memories.content AND kept.container_tag = memories.container_tag)`;
+      args.push(duplicateOf);
+    }
+    const guarded = preservePinned || updatedBefore !== undefined || duplicateOf !== undefined;
     try {
-      const deleted = await db.run(
-        `DELETE FROM memories WHERE id = ? AND (? = 0 OR COALESCE(is_pinned, 0) = 0)`,
-        [memoryId, Number(preservePinned)]
-      );
-      return !preservePinned || deleted > 0;
+      const deleted = await db.run(`DELETE FROM memories WHERE ${where}`, args);
+      return !guarded || deleted > 0;
     } catch (error) {
       if (!isIdxDeleteMismatchError(error)) throw error;
       // IdxDelete with the row still present means the DELETE rolled back.
       const remaining = await db.get(`SELECT id, deleted_at FROM memories WHERE id = ?`, [
         memoryId,
       ]);
-      if (!remaining) return !preservePinned;
+      if (!remaining) return !guarded;
 
       // Quarantine active rows so age-based cleanup stops re-hitting the same key.
       if (remaining.deleted_at == null) {
@@ -445,8 +501,8 @@ export class TursoVectorSearch {
         try {
           const quarantined = await db.run(
             `UPDATE memories SET deleted_at = ?, updated_at = ?
-             WHERE id = ? AND deleted_at IS NULL AND (? = 0 OR COALESCE(is_pinned, 0) = 0)`,
-            [now, now, memoryId, Number(preservePinned)]
+             WHERE ${where} AND deleted_at IS NULL`,
+            [now, now, ...args]
           );
           if (quarantined > 0) {
             log("deleteVector: IdxDelete quarantined active row via soft-delete", {
@@ -470,7 +526,12 @@ export class TursoVectorSearch {
   async softDeleteVector(
     db: TursoDb,
     memoryId: string,
-    metaPatch?: Record<string, unknown>
+    metaPatch?: Record<string, unknown>,
+    {
+      preservePinned = false,
+      expectedUpdatedAt,
+      deletedAt = Date.now(),
+    }: { preservePinned?: boolean; expectedUpdatedAt?: number; deletedAt?: number } = {}
   ): Promise<boolean> {
     await this.prepareShardDb(db);
     const existing = await this.getMemoryById(db, memoryId, { includeDeleted: false });
@@ -478,8 +539,16 @@ export class TursoVectorSearch {
     const meta = parseMetadata(existing.metadata) || {};
     if (metaPatch) Object.assign(meta, metaPatch);
     const changes = await db.run(
-      `UPDATE memories SET deleted_at = ?, metadata = ?, updated_at = ? WHERE id = ? AND ${ACTIVE_MEMORY_SQL}`,
-      [Date.now(), JSON.stringify(meta), Date.now(), memoryId]
+      `UPDATE memories SET deleted_at = ?, metadata = ?, updated_at = ? WHERE id = ? AND ${ACTIVE_MEMORY_SQL}
+         AND updated_at = ? AND (? = 0 OR COALESCE(is_pinned, 0) = 0)`,
+      [
+        deletedAt,
+        JSON.stringify(meta),
+        deletedAt,
+        memoryId,
+        expectedUpdatedAt ?? Number(existing.updated_at),
+        Number(preservePinned),
+      ]
     );
     return changes > 0;
   }
@@ -487,7 +556,8 @@ export class TursoVectorSearch {
   async patchMemoryMetadata(
     db: TursoDb,
     memoryId: string,
-    metaPatch: Record<string, unknown>
+    metaPatch: Record<string, unknown>,
+    { preservePinned = false }: { preservePinned?: boolean } = {}
   ): Promise<boolean> {
     await this.prepareShardDb(db);
     const existing = await this.getMemoryById(db, memoryId, { includeDeleted: false });
@@ -495,8 +565,15 @@ export class TursoVectorSearch {
     const meta = parseMetadata(existing.metadata) || {};
     Object.assign(meta, metaPatch);
     const changes = await db.run(
-      `UPDATE memories SET metadata = ?, updated_at = ? WHERE id = ? AND ${ACTIVE_MEMORY_SQL}`,
-      [JSON.stringify(meta), Date.now(), memoryId]
+      `UPDATE memories SET metadata = ?, updated_at = ? WHERE id = ? AND ${ACTIVE_MEMORY_SQL}
+         AND updated_at = ? AND (? = 0 OR COALESCE(is_pinned, 0) = 0)`,
+      [
+        JSON.stringify(meta),
+        Math.max(Date.now(), Number(existing.updated_at) + 1),
+        memoryId,
+        Number(existing.updated_at),
+        Number(preservePinned),
+      ]
     );
     return changes > 0;
   }
@@ -533,7 +610,7 @@ export class TursoVectorSearch {
     for (const row of rows) {
       const id = String(row.id);
       try {
-        if (await this.deleteVector(db, id)) {
+        if (await db.run("DELETE FROM memories WHERE id = ? AND deleted_at < ?", [id, cutoffMs])) {
           purged.push(id);
         }
       } catch (error) {
@@ -570,30 +647,15 @@ export class TursoVectorSearch {
     filters: MemoryListFilters = {}
   ): Promise<Record<string, unknown>[]> {
     await this.prepareShardDb(db);
-    const conditions: string[] = [ACTIVE_MEMORY_SQL];
-    const args: Array<string | number> = [];
-    if (containerTag !== "") {
-      conditions.push("container_tag = ?");
-      args.push(containerTag);
-    }
-    if (filters.excludeSessionId !== undefined) {
-      // Indexed session_id only (schema v2+ backfill). Null/empty stays eligible.
-      conditions.push(`NULLIF(session_id, '') IS NOT ?`);
-      args.push(filters.excludeSessionId);
-    }
-    if (filters.createdAfter !== undefined) {
-      conditions.push("created_at > ?");
-      args.push(filters.createdAfter);
-    }
-    args.push(limit);
+    const filter = memoryFilter(containerTag, filters);
     return db.all(
       `
-      SELECT * FROM memories
-      WHERE ${conditions.join(" AND ")}
+      SELECT * FROM memories m
+      WHERE ${filter.sql}
       ORDER BY is_pinned DESC, created_at DESC
       LIMIT ?
     `,
-      args
+      [...filter.args, limit]
     );
   }
 
@@ -632,16 +694,21 @@ export class TursoVectorSearch {
     return db.get(`SELECT * FROM memories WHERE id = ? AND ${ACTIVE_MEMORY_SQL}`, [memoryId]);
   }
 
-  async getMemoriesBySessionID(db: TursoDb, sessionID: string): Promise<Record<string, unknown>[]> {
+  async getMemoriesBySessionID(
+    db: TursoDb,
+    sessionID: string,
+    limit = -1
+  ): Promise<Record<string, unknown>[]> {
     await this.prepareShardDb(db);
     const rows = await db.all(
       `
-      SELECT * FROM memories
+      SELECT id, content, tags, metadata, container_tag, display_name, user_name, user_email,
+             project_path, project_name, git_repo_url, created_at FROM memories
       WHERE ${ACTIVE_MEMORY_SQL}
         AND session_id = ?
-      ORDER BY created_at DESC
+      ORDER BY created_at DESC, id ASC LIMIT ?
     `,
-      [sessionID]
+      [sessionID, limit]
     );
 
     return rows.map((row) => ({

@@ -15,7 +15,7 @@
 
 ## 核心功能
 
-- **本地数据库：** 内嵌 Turso/libSQL 与原生向量搜索，存储于 `storagePath` 下。无需单独的向量数据库。
+- **本地数据库：** 内嵌 Turso 与原生向量搜索，存储于 `storagePath` 下。无需单独的向量数据库。
 - **基于提示的智能记忆提取 (auto-capture)：** 当会话进入空闲状态时，后台 AI 请求会将技术工作转化为持久化项目记忆。
 - **自动召回：** 相关记忆和用户画像会被注入到模型上下文中（`chatMessage`）。
 - **自动用户画像学习：** 跨项目汇总你的偏好、模式和工作流程。
@@ -54,13 +54,13 @@ opencode-mem **不**需要 GPU。本地嵌入通过 `@huggingface/transformers` 
 | ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **本地嵌入**（默认 `Xenova/nomic-embed-text-v1`）     | 模型加载期间约 **0.5–2 GB RAM**，取决于所选 Hugging Face id。首次使用会下载模型；磁盘缓存在 `{storagePath}/.cache`（默认 `~/.opencode-mem/data/.cache`），每个模型通常为 **数百 MB 至约 1–2 GB**。 |
 | **远程嵌入**（`embeddingApiUrl` + `embeddingApiKey`） | 本地 ML RAM 可忽略不计 — 仅有插件 + Turso 开销。                                                                                                                                                   |
-| **数据库 / 插件**                                     | Turso/libSQL 存储在 `storagePath` 下的磁盘上。体积随存储的记忆数量增长，与 GPU 内存无关。                                                                                                          |
+| **数据库 / 插件**                                     | Turso 存储在 `storagePath` 下的磁盘上。体积随存储的记忆数量增长，与 GPU 内存无关。                                                                                                          |
 
 上述平台限制仍适用（不支持 Intel Mac `darwin/x64`；请使用 Apple Silicon、Linux、Windows，或远程嵌入端点）。参见[选择 / 配置嵌入模型](#选择--配置嵌入模型)。
 
 ### 从旧版 SQLite 分片升级
 
-**opencode-mem 3.0 不会迁移或检测旧版 libSQL/DiskANN 存储。** 升级到 3.x 之前，请先用**最新 2.x** 对现有 `storagePath` 启动一次，以便在那里完成引擎转换与分片迁移。全新的 3.x 存储以及已迁移的 Turso 存储无需升级步骤；启动时仅恢复中断的重新嵌入交换、加密迁移与分片路径交换。
+旧版 libSQL/DiskANN 索引不再自动转换。请关闭所有 OpenCode 会话，备份 `storagePath`，然后使用相同路径运行一次 `opencode-mem@3.1.1`。确认记忆可用后再升级。新建或已迁移的 Turso 数据库无需此步骤。
 
 完整 2.x→3.0 清单：[docs/MIGRATION-3.0.md](https://github.com/tickernelz/opencode-mem/blob/40ba2ff/docs/MIGRATION-3.0.md)。
 
@@ -101,7 +101,7 @@ OpenCode 自动拉取。
 另外，当插件装在 OpenCode 的 `@latest` / 范围包装下且 `autoUpdate: true`
 （默认）时，插件会在有更新的**同主版本** npm 发布时清除该缓存并提示重启。
 该开关不会把 `@latest` 钉在旧主版本上。精确包装如 `opencode-mem@3.0.4`
-也不会被插件清除。旧存储会在首次 3.0.1+ 启动时迁移——见
+也不会被插件清除。DiskANN 用户请先使用 `opencode-mem@3.1.1`——见
 [docs/MIGRATION-3.0.md](https://github.com/tickernelz/opencode-mem/blob/40ba2ff/docs/MIGRATION-3.0.md)。
 
 ### OpenCode v2 上的自动记忆上下文
@@ -236,7 +236,7 @@ memory({ mode: "import", inputPath: "./memories.json" });
 
 **Windows：** `%USERPROFILE%\.config\opencode\opencode-mem.jsonc`（与上述相同的 `.config\opencode` 目录 — 不是 AppData）。默认存储解析为 `%USERPROFILE%\.opencode-mem\data`（`~` 形式在 Windows 上也会展开为你的用户主目录）。
 
-插件在首次启动时会在此路径创建完整的注释模板。有关每项设置与注释，参见 [`opencode-mem.example.jsonc`](../../opencode-mem.example.jsonc)。
+插件首次启动时会创建精简配置文件。更多选项参见 [`opencode-mem.example.jsonc`](../../opencode-mem.example.jsonc)。
 
 常用的顶层选项：
 
@@ -582,7 +582,7 @@ memory({ mode: "import", inputPath: "./memories.json" });
 - 自动捕获新增使用稳定的按项目/提示 ID，因此顺序的崩溃/重启重放会复用先前的记忆（包括软删除的记录），而不是插入或复活它。这并不声称对可选的语义更新/取代操作或所有多进程崩溃交错提供分布式恰好一次语义。
 - 若自动捕获报告提供商未连接，请用 `opencode providers list` 确认提供商名称，并先在 opencode 中配置该提供商。
 - 若代理或自定义提供商返回纯文本而非结构化/工具输出，请选择另一模型/提供商，或使用上方手动提供商模式之一。
-- 对于拒绝 `temperature` 的模型，在使用手动 API 配置时添加 `"memoryTemperature": false`。
+- `openai-chat`: 对于拒绝 `temperature` 的模型，在使用手动 API 配置时添加 `"memoryTemperature": false`。
 - 对于拒绝强制工具调用（`tool_choice: "required"`，例如某些思考模式）的模型，在使用 `openai-chat` 时添加 `"forceToolChoice": false`。
 - 对于 `opencodeProvider` / `opencodeModel`（例如 DeepSeek V4 thinking），OpenCode 仍会为结构化输出发送强制的 `tool_choice`。opencode-mem 在内部 `opencode-mem-structured` 代理上禁用思考（并在变体合并后在 `chat.params` 中重新应用），以便自动捕获与画像学习可以完成。你的交互式聊天代理不变。若捕获仍因 thinking/`tool_choice` 错误失败，请为 `opencodeModel` 选择非思考模型，或配置完整的手动回退（`memoryModel` + `memoryApiUrl`）。
 - **`opencode-claude-auth` / Claude Code：** 自动捕获使用带有你已认证 `anthropic` 提供商的 OpenCode。强制的 `format: json_schema` 常与 Claude-auth 循环，因此 opencode-mem 对 `opencodeProvider: "anthropic"` 使用保留认证的 **text-JSON** 路径（无强制 `StructuredOutput` 工具；用 Zod 解析回复）。步骤看门狗仍会在 2 步后中止失控的内部会话。若捕获仍失败，请配置完整的手动 Anthropic API 密钥回退（`memoryProvider: "anthropic"` + `memoryModel` + `memoryApiUrl` + `memoryApiKey`）— Claude Pro/Max OAuth 无法在 OpenCode 外重用。

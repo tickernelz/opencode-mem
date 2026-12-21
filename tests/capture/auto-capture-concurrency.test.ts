@@ -189,7 +189,8 @@ console.log(JSON.stringify({ captureSIDs, armedCount }));
 `);
 
     expect([r.exitCode, r.stderr]).toEqual([0, ""]);
-    const queries = r.parsed.captureSIDs.filter((s) => s.endsWith(":query"));
+    const captureSIDs: string[] = r.parsed.captureSIDs;
+    const queries = captureSIDs.filter((s) => s.endsWith(":query"));
     expect(queries.filter((s) => s.startsWith("sess-A"))).toHaveLength(1);
     expect(queries.filter((s) => s.startsWith("sess-B"))).toHaveLength(1);
     // two distinct sessions => two independent timers armed before flush
@@ -212,7 +213,8 @@ console.log(JSON.stringify({ captureSIDs, armedCount }));
 `);
 
     expect([r.exitCode, r.stderr]).toEqual([0, ""]);
-    const queries = r.parsed.captureSIDs.filter((s) => s.startsWith("sess-X:"));
+    const captureSIDs: string[] = r.parsed.captureSIDs;
+    const queries = captureSIDs.filter((s) => s.startsWith("sess-X:"));
     expect(queries).toHaveLength(1);
     expect(r.parsed.armedCount).toBe(1);
   }, 30_000);

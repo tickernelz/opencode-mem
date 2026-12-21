@@ -154,10 +154,10 @@ describe("fetchRemoteEmbeddingWithRetry", () => {
 
   it("preserves the request shape: base url, bearer auth, prefixed input, model", async () => {
     let seen: { url: string; auth: string | undefined; body: any } | null = null;
-    const fetchImpl = async (url: unknown, init?: { headers?: Record<string, string> }) => {
+    const fetchImpl = async (url: unknown, init?: RequestInit) => {
       seen = {
         url: String(url),
-        auth: init?.headers?.["Authorization"],
+        auth: new Headers(init?.headers).get("Authorization") ?? undefined,
         body: JSON.parse(String(init?.body)),
       };
       return jsonResponse(200);

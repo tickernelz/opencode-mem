@@ -47,7 +47,7 @@ export function setLanguage(lang: Lang) {
 }
 
 export function cycleLanguage(): Lang {
-  const next = LANGS[(LANGS.indexOf(getLanguage()) + 1) % LANGS.length];
+  const next = LANGS[(LANGS.indexOf(getLanguage()) + 1) % LANGS.length] ?? "en";
   setLanguage(next);
   return next;
 }

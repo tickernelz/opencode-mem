@@ -31,11 +31,21 @@ export interface MemoryRecord {
 }
 
 export interface MemoryListFilters {
+  excludePinned?: boolean;
   excludeSessionId?: string;
   createdAfter?: number;
 }
 
+/** Bound additional vector reads and pairwise comparisons for chat recall. */
+export const RECALL_VECTOR_LIMIT = 48;
+
+export interface MemorySearchOptions extends MemoryListFilters {
+  chatRecall?: boolean;
+}
+
 export interface SearchResult {
+  /** Internal chat reranking only; never included in the injected context. */
+  recallVector?: Float32Array;
   id: string;
   memory: string;
   similarity: number;

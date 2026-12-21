@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { afterEach, describe, expect, it } from "bun:test";
 import {
   copyFileSync,
@@ -151,6 +152,7 @@ describe("shard path migration", () => {
       allRows.push(...(await tursoVectorSearch.getAllMemories(db)));
     }
     expect(allRows).toHaveLength(2);
+    assert.ok(target.projectPath);
     for (const row of allRows) {
       expect(String(row.container_tag)).toBe(target.tag);
       expect(String(row.project_path)).toBe(target.projectPath);
@@ -336,7 +338,7 @@ describe("shard path migration", () => {
         const targetHash = target.tag.split("_").pop()!;
         let successorPath = "";
         tursoShardManager.reassignShardScope = async function (...args) {
-          await reassign.apply(this, args);
+          const reassigned = await reassign.apply(this, args);
           successorPath = args[2];
           writeFileSync(
             join(CONFIG.storagePath, ".turso-operation.lock"),
@@ -361,6 +363,7 @@ describe("shard path migration", () => {
               await import("../../src/storage/turso/operation-lock.js");
             heartbeatTursoLock(join(CONFIG.storagePath, ".turso-operation.lock"), "former-owner");
           }
+          return reassigned;
         };
         try {
           const { shardPathMigrationService } =

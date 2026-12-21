@@ -10,9 +10,16 @@ import { basename, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { CONFIG } from "../../config.js";
 import { log } from "../../shared/logger.js";
-import { tursoConnectionManager } from "./connection-manager.js";
+import { connect } from "@tursodatabase/database";
+import {
+  buildConnectOptions,
+  LegacyDiskAnnError,
+  resolveDatabaseEncryption,
+  tursoConnectionManager,
+  wrapTursoOpenError,
+} from "./connection-manager.js";
 import { tursoShardManager } from "./shard-manager.js";
-import { runTursoEngineMigration } from "./engine-migrator.js";
+
 import { heartbeatTursoLock, readLiveTursoLock, releaseTursoLock } from "./operation-lock.js";
 import {
   withSqliteFileLockRetry,
@@ -193,7 +200,8 @@ async function isShardMigrationComplete(dbPath: string): Promise<boolean> {
     // inserts and deletes must not invalidate that historical migration fact.
     // Sidecar alone is not enough — still require native, readable vectors.
     return isTursoVectorShardReady(db);
-  } catch {
+  } catch (error) {
+    if (error instanceof LegacyDiskAnnError) throw error;
     return false;
   }
 }
@@ -258,7 +266,9 @@ async function shouldRestoreFromBackup(dbPath: string): Promise<boolean> {
     if (sidecar?.status === "pending") {
       return true;
     }
-  } catch {
+  } catch (error) {
+    // An unsupported index does not mean the active shard is corrupt.
+    if (error instanceof LegacyDiskAnnError) throw error;
     return true;
   }
 
@@ -619,17 +629,29 @@ async function reconcileShardRegistry(): Promise<void> {
   }
 }
 
+// A writable Turso open can change the SQLite journal header before rejecting a DiskANN index.
+async function checkLegacyIndexes(path: string): Promise<void> {
+  const options = buildConnectOptions(resolveDatabaseEncryption());
+  try {
+    const db = await connect(path, { ...options, readonly: true });
+    try {
+      await db.all("SELECT 1");
+    } finally {
+      await db.close();
+    }
+  } catch (error) {
+    const wrapped = wrapTursoOpenError(path, error);
+    if (wrapped instanceof LegacyDiskAnnError) throw wrapped;
+    // Leave lock, encryption and WAL recovery to the normal connection manager.
+  }
+}
+
 export async function runLegacyTursoMigration(): Promise<void> {
   if (!existsSync(CONFIG.storagePath)) {
     mkdirSync(CONFIG.storagePath, { recursive: true });
   }
 
   await recoverInterruptedReembedSwaps();
-
-  // Recovery may put a libSQL shard back at its active path. Convert DiskANN
-  // indexes before any legacy verification opens it with the Turso engine,
-  // and before taking the legacy lock that would block the engine migration.
-  await runTursoEngineMigration();
 
   const marker = readMarker(CONFIG.storagePath);
   if (marker && (await allShardsComplete())) {
@@ -643,12 +665,14 @@ export async function runLegacyTursoMigration(): Promise<void> {
 
   try {
     heartbeatMigrationLock();
-    const dbFiles = ["metadata.db", "user-prompts.db", "user-profiles.db", "ai-sessions.db"];
-    for (const file of dbFiles) {
-      const path = join(CONFIG.storagePath, file);
-      if (!existsSync(path)) continue;
-      await tursoConnectionManager.getConnection(path);
+    const dbFiles = ["metadata.db", "user-prompts.db", "user-profiles.db", "ai-sessions.db"]
+      .map((file) => join(CONFIG.storagePath, file))
+      .filter((path) => existsSync(path));
+    for (const path of [...dbFiles, ...listAllShardDbPaths()]) {
+      heartbeatMigrationLock();
+      await checkLegacyIndexes(path);
     }
+    for (const path of dbFiles) await tursoConnectionManager.getConnection(path);
 
     const migratedShards: MigrationMarker["shards"] = [];
 

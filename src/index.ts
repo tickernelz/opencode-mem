@@ -4,6 +4,7 @@ import { isSessionExecutionTerminal } from "./host/mem-host-client.js";
 import { memoryClient } from "./memory/client.js";
 import { formatContextForPrompt } from "./memory/context.js";
 import { loadRecallMemoriesForSession } from "./memory/memory-recall.js";
+import { buildRecallQuery } from "./memory/recall-query.js";
 import { buildMemoryProvenanceSuffix } from "./memory/memory-provenance.js";
 import { getTags } from "./memory/tags.js";
 import { stripPrivateContent, isFullyPrivate, sanitizeMemoryContent } from "./memory/privacy.js";
@@ -864,17 +865,21 @@ export async function startMemoryRuntime(ctx: MemoryRuntimeHost): Promise<Memory
       if (oldest !== undefined) latestAuthoredPrompts.delete(oldest);
     }
     if (!(await canUseStorage())) return false;
-    latestAuthoredPrompts.set(sessionID, userMessage.trim());
+    latestAuthoredPrompts.set(sessionID, sanitizeMemoryContent(userMessage).trim());
     await userPromptManager.savePrompt(sessionID, messageID, directory, userMessage);
     return true;
   };
 
   const loadMemoryContext = async (sessionID: string): Promise<string> => {
     initConfig(directory, { onlyIfChanged: true });
-    const queryText =
-      (await userPromptManager.getLatestPromptTextForSession(sessionID)) ??
-      latestAuthoredPrompts.get(sessionID) ??
-      null;
+    const latest = await userPromptManager
+      .getLatestPromptTextForSession(sessionID)
+      .catch(() => null);
+    const queryText = await buildRecallQuery(
+      latest ?? latestAuthoredPrompts.get(sessionID) ?? null,
+      () => userPromptManager.getPreviousPromptTextsForSession(sessionID),
+      CONFIG.chatMessage.injectionMarkers
+    );
     const memories = await loadRecallMemoriesForSession(tags.project.tag, sessionID, queryText);
 
     // Still format an empty project-memory payload so injectProfile can emit

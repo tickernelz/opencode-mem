@@ -17,10 +17,10 @@ afterAll(() => {
   process.env.USERPROFILE = originalUserProfile;
 });
 
-function makeService(): { service: any; disposed: string[] } {
+function makeService() {
   const disposed: string[] = [];
   const service = new EmbeddingService();
-  service.pipe = Object.assign(async () => ({ data: new Float32Array([1, 2, 3]) }), {
+  service["pipe"] = Object.assign(async () => ({ data: new Float32Array([1, 2, 3]) }), {
     dispose: async () => {
       disposed.push("dispose");
     },
@@ -52,7 +52,7 @@ describe("EmbeddingService idle release", () => {
 
       expect(disposed).toEqual(["dispose"]);
       expect(service.isWarmedUp).toBe(false);
-      expect(service.pipe).toBeNull();
+      expect(service["pipe"]).toBeNull();
     });
   });
 
@@ -75,7 +75,7 @@ describe("EmbeddingService idle release", () => {
       const gate = new Promise<void>((resolve) => {
         release = resolve;
       });
-      service.pipe = Object.assign(
+      service["pipe"] = Object.assign(
         async () => {
           await gate;
           return { data: new Float32Array([1]) };
@@ -97,7 +97,7 @@ describe("EmbeddingService idle release", () => {
       // Release happens without a second dispose() call, even with the timer off.
       expect(disposed).toEqual(["dispose"]);
       expect(service.isWarmedUp).toBe(false);
-      expect(service.pipe).toBeNull();
+      expect(service["pipe"]).toBeNull();
     });
   });
 });

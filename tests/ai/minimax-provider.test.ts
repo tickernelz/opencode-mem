@@ -121,13 +121,10 @@ describe("MiniMaxProvider", () => {
   });
 
   it("records the minimax session provider tag", async () => {
-    globalThis.fetch = (async () =>
-      ({
-        ok: false,
-        status: 401,
-        statusText: "Unauthorized",
-        text: async () => "login fail",
-      }) as Response) as typeof fetch;
+    globalThis.fetch = Object.assign(
+      async () => new Response("login fail", { status: 401, statusText: "Unauthorized" }),
+      { preconnect: originalFetch.preconnect }
+    );
 
     const { provider, sessionManager } = makeProvider();
     await provider.executeToolCall("system", "user", toolSchema, "session-id");
@@ -185,16 +182,13 @@ describe("MiniMaxProvider", () => {
     expect(Array.isArray(capturedBody?.tools)).toBe(true);
   });
 
-  it("keeps the recommended Flash model aligned in config templates", () => {
-    const template = readFileSync(new URL("../../src/config.ts", import.meta.url), "utf8");
+  it("documents the recommended Flash model in the extended example", () => {
     const example = readFileSync(
       new URL("../../opencode-mem.example.jsonc", import.meta.url),
       "utf8"
     );
     const modelPattern = /\/\/ MiniMax \(Anthropic[\s\S]*?"memoryModel": "([^"]+)"/;
-    const memoryModel = template.match(modelPattern)?.[1];
-    expect(memoryModel).toBe("MiniMax-M3.1-Flash");
-    expect(example.match(modelPattern)?.[1]).toBe(memoryModel);
+    expect(example.match(modelPattern)?.[1]).toBe("MiniMax-M3.1-Flash");
   });
 
   for (const apiUrl of [

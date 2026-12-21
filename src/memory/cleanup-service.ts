@@ -83,9 +83,7 @@ export class CleanupService {
       const linkedMemoryIds = new Set(promptCleanupResult.linkedMemoryIds);
       const protectedMemoryIds = new Set([...pinnedMemoryIds, ...linkedMemoryIds]);
 
-      let totalDeleted = 0;
-      let userDeleted = 0;
-      let projectDeleted = 0;
+      const deletedByScope = { user: 0, project: 0 };
       const linkedMemoriesDeleted = 0;
       let pinnedSkipped = 0;
 
@@ -107,7 +105,7 @@ export class CleanupService {
         try {
           oldMemories = await db.all(
             `
-          SELECT id, container_tag, is_pinned FROM memories
+          SELECT id, is_pinned FROM memories
           WHERE updated_at < ? AND deleted_at IS NULL
         `,
             [cutoffTime]
@@ -132,19 +130,16 @@ export class CleanupService {
               continue;
             }
 
-            const hardDeleted = await tursoVectorSearch.deleteVector(db, String(memory.id));
+            const hardDeleted = await tursoVectorSearch.deleteVector(db, String(memory.id), {
+              preservePinned: true,
+              updatedBefore: cutoffTime,
+            });
             if (!hardDeleted) {
               // IdxDelete quarantine (soft-delete) — do not count as hard-deleted.
               continue;
             }
+            deletedByScope[shard.scope]++;
             await tursoShardManager.decrementVectorCount(shard.id);
-            totalDeleted++;
-
-            if (String(memory.container_tag).includes("_user_")) {
-              userDeleted++;
-            } else if (String(memory.container_tag).includes("_project_")) {
-              projectDeleted++;
-            }
           } catch (error) {
             log("Cleanup: delete error", { memoryId: memory.id, error: String(error) });
           }
@@ -154,9 +149,9 @@ export class CleanupService {
         const trashCutoff = Date.now() - CONFIG.dreaming.trashRetentionDays * 24 * 60 * 60 * 1000;
         try {
           const purged = await tursoVectorSearch.purgeDeletedBefore(db, trashCutoff);
+          deletedByScope[shard.scope] += purged.length;
           for (const _id of purged) {
             await tursoShardManager.decrementVectorCount(shard.id);
-            totalDeleted++;
           }
           if (purged.length > 0) {
             log("Cleanup: purged trash", { count: purged.length, shardId: shard.id });
@@ -165,8 +160,6 @@ export class CleanupService {
           log("Cleanup: trash purge error", { shardId: shard.id, error: String(error) });
         }
       }
-
-      const promptsDeleted = promptCleanupResult.deleted - linkedMemoryIds.size;
 
       if (!vacuumUnsupported) {
         try {
@@ -194,10 +187,10 @@ export class CleanupService {
       }
 
       return {
-        deletedCount: totalDeleted,
-        userCount: userDeleted,
-        projectCount: projectDeleted,
-        promptsDeleted,
+        deletedCount: deletedByScope.user + deletedByScope.project,
+        userCount: deletedByScope.user,
+        projectCount: deletedByScope.project,
+        promptsDeleted: promptCleanupResult.deleted,
         linkedMemoriesDeleted,
         pinnedMemoriesSkipped: pinnedSkipped,
         aiSessionsDeleted,

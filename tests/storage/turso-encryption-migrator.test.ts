@@ -177,7 +177,7 @@ describe("turso encryption migrator", () => {
     expect(JSON.parse(readFileSync(lockPath, "utf-8")).pid).toBe(2147483647);
     const plain = await connect(dbPath, { experimental: ["encryption"] });
     try {
-      expect(await plain.prepare("SELECT content FROM memories").all()).toEqual([
+      expect(await plain.all("SELECT content FROM memories")).toEqual([
         { content: "encrypt me" },
         { content: "encrypt me" },
       ]);
@@ -191,7 +191,7 @@ describe("turso encryption migrator", () => {
       encryption: { cipher: "aes256gcm", hexkey },
     });
     try {
-      expect(await encrypted.prepare("SELECT id FROM memories").all()).toHaveLength(2);
+      expect(await encrypted.all("SELECT id FROM memories")).toHaveLength(2);
     } finally {
       await encrypted.close();
     }
@@ -224,9 +224,7 @@ describe("turso encryption migrator", () => {
       experimental: ["encryption"],
     });
     try {
-      const row = await encrypted
-        .prepare("SELECT id, content FROM memories WHERE id = ?")
-        .get("mem_plain");
+      const row = await encrypted.get("SELECT id, content FROM memories WHERE id = ?", "mem_plain");
       expect(row?.content).toBe("encrypt me");
     } finally {
       await encrypted.close();
@@ -238,7 +236,7 @@ describe("turso encryption migrator", () => {
       experimental: ["encryption"],
     });
     try {
-      const shard = await meta.prepare("SELECT scope_hash FROM shards").get();
+      const shard = await meta.get("SELECT scope_hash FROM shards");
       expect(shard?.scope_hash).toBe("a1b2c3d4e5f67890");
     } finally {
       await meta.close();
@@ -369,16 +367,18 @@ describe("turso encryption migrator", () => {
       experimental: ["encryption"],
     });
     try {
-      const version = await encrypted.prepare("PRAGMA user_version").get();
+      const version = await encrypted.get("PRAGMA user_version");
       expect(Number((version as { user_version?: number })?.user_version ?? 0)).toBe(3);
-      const active = await encrypted
-        .prepare("SELECT session_id, deleted_at FROM memories WHERE id = ?")
-        .get("mem_active");
+      const active = await encrypted.get(
+        "SELECT session_id, deleted_at FROM memories WHERE id = ?",
+        "mem_active"
+      );
       expect(active?.session_id).toBe("ses_1");
       expect(active?.deleted_at).toBeNull();
-      const trash = await encrypted
-        .prepare("SELECT session_id, deleted_at FROM memories WHERE id = ?")
-        .get("mem_trash");
+      const trash = await encrypted.get(
+        "SELECT session_id, deleted_at FROM memories WHERE id = ?",
+        "mem_trash"
+      );
       expect(trash?.session_id).toBe("ses_2");
       expect(Number(trash?.deleted_at)).toBe(now - 1000);
     } finally {
@@ -410,7 +410,7 @@ describe("turso encryption migrator", () => {
     expect(existsSync(stagedPath)).toBe(false);
     const plain = await connect(dbPath, { experimental: ["encryption"] });
     try {
-      const row = await plain.prepare("SELECT id FROM memories WHERE id = ?").get("mem_plain");
+      const row = await plain.get("SELECT id FROM memories WHERE id = ?", "mem_plain");
       expect(row?.id).toBe("mem_plain");
     } finally {
       await plain.close();

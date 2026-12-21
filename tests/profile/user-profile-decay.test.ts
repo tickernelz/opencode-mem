@@ -30,6 +30,42 @@ describe("user profile decay (#237)", () => {
     }
   });
 
+  it("treats the Unix epoch as a real timestamp for retention and confidence", async () => {
+    const { mgr, CONFIG } = await makeManager();
+    CONFIG.userProfileStaleDays = 2;
+    CONFIG.userProfileMinEvidenceForRetention = 3;
+    const item = {
+      category: "style",
+      description: "old preference",
+      confidence: 0.8,
+      frequency: 1,
+      lastSeen: 0,
+      evidence: ["a", "b", "c"],
+    };
+    const { data } = mgr.decayInMemory({
+      preferences: [item, { ...item, evidence: [] }],
+      patterns: [],
+      workflows: [],
+    });
+    expect(data.preferences[0]?.confidence).toBeLessThan(0.01);
+    expect(data.preferences).toHaveLength(1);
+  });
+
+  it("keeps confidence finite for invalid legacy half-lives", async () => {
+    const { mgr, CONFIG } = await makeManager();
+    const original = CONFIG.userProfileConfidenceDecayDays;
+    try {
+      for (const days of [0, -1, NaN]) {
+        CONFIG.userProfileConfidenceDecayDays = days;
+        const item = { alpha: 3, beta: 1, confidence: 0, lastSeen: Date.now() };
+        mgr.syncConfidence(item);
+        expect(item.confidence).toBeCloseTo(0.75);
+      }
+    } finally {
+      CONFIG.userProfileConfidenceDecayDays = original;
+    }
+  });
+
   it("removes stale items below minEvidence after staleDays", async () => {
     const { mgr, CONFIG } = await makeManager();
     CONFIG.userProfileStaleDays = 2;
@@ -42,6 +78,7 @@ describe("user profile decay (#237)", () => {
           category: "style",
           description: "stale low evidence",
           confidence: 0.4,
+          frequency: 1,
           evidence: ["once"],
           lastSeen: now - 3 * DAY_MS,
           alpha: 5,
@@ -68,6 +105,7 @@ describe("user profile decay (#237)", () => {
           category: "style",
           description: "well evidenced",
           confidence: 0.6,
+          frequency: 3,
           evidence: ["a", "b", "c"],
           lastSeen: now - 10 * DAY_MS,
           alpha: 5,
@@ -94,6 +132,7 @@ describe("user profile decay (#237)", () => {
           category: "style",
           description: "fresh",
           confidence: 0.3,
+          frequency: 1,
           evidence: ["once"],
           lastSeen: now - 1 * DAY_MS,
           alpha: 1,
@@ -119,6 +158,7 @@ describe("user profile decay (#237)", () => {
           category: "style",
           description: "custom threshold",
           confidence: 0.4,
+          frequency: 4,
           evidence: ["a", "b", "c", "d"],
           lastSeen: now - 2 * DAY_MS,
           alpha: 10,

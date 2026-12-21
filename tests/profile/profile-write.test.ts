@@ -4,6 +4,7 @@
  * by testing the underlying manager directly (no live plugin context needed).
  */
 import { describe, it, expect, beforeEach, afterEach } from "bun:test";
+import { ok } from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -100,7 +101,8 @@ describe("UserProfileManager – explicit preference writes", () => {
       3
     );
 
-    const existingProfile = await mgr.getActiveProfile(userId)!;
+    const existingProfile = await mgr.getActiveProfile(userId);
+    ok(existingProfile);
     const existingData = JSON.parse(existingProfile.profileData);
 
     const newPref = {
@@ -120,7 +122,8 @@ describe("UserProfileManager – explicit preference writes", () => {
       "Explicit preference added: Always use numbered lists"
     );
 
-    const updated = await mgr.getActiveProfile(userId)!;
+    const updated = await mgr.getActiveProfile(userId);
+    ok(updated);
     const updatedData = JSON.parse(updated.profileData);
 
     expect(updatedData.preferences).toHaveLength(2);
@@ -158,14 +161,16 @@ describe("UserProfileManager – explicit preference writes", () => {
     );
 
     // Write the same preference again (simulates calling profile+content twice)
-    const p1 = await mgr.getActiveProfile(userId)!;
+    const p1 = await mgr.getActiveProfile(userId);
+    ok(p1);
     const d1 = JSON.parse(p1.profileData);
     const merged = await mgr.mergeProfileData(d1, {
       preferences: [{ ...pref, lastSeen: Date.now() }],
     });
     await mgr.updateProfile(p1.id, merged, 0, "Explicit preference added: Prefer short answers");
 
-    const p2 = await mgr.getActiveProfile(userId)!;
+    const p2 = await mgr.getActiveProfile(userId);
+    ok(p2);
     const d2 = JSON.parse(p2.profileData);
     // Still only one entry (deduplicated by category+description)
     expect(d2.preferences.filter((p: any) => p.description === description)).toHaveLength(1);
@@ -199,7 +204,8 @@ describe("UserProfileManager – explicit preference writes", () => {
       0
     );
 
-    const p = await mgr.getActiveProfile(userId)!;
+    const p = await mgr.getActiveProfile(userId);
+    ok(p);
     const d = JSON.parse(p.profileData);
     const merged = await mgr.mergeProfileData(d, {
       preferences: [
@@ -217,6 +223,7 @@ describe("UserProfileManager – explicit preference writes", () => {
 
     const changelogs = await mgr.getProfileChangelogs(p.id);
     const last = changelogs[0];
+    ok(last);
     expect(last.changeSummary).toBe(summary);
     expect(last.changeType).toBe("update");
   });

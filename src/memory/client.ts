@@ -17,7 +17,11 @@ import {
 import { CONFIG } from "../config.js";
 import { log, serializeError } from "../shared/logger.js";
 import type { MemoryType } from "../types/index.js";
-import type { MemoryListFilters, MemoryRecord } from "../storage/turso/types.js";
+import type {
+  MemoryListFilters,
+  MemoryRecord,
+  MemorySearchOptions,
+} from "../storage/turso/types.js";
 import { isMarkdownBackend, writeMemoryMarkdownFile } from "../storage/markdown/backend.js";
 import { pluginMemoryRelPath } from "../storage/markdown/vault.js";
 import { readCaptureMetadata } from "../storage/markdown/document.js";
@@ -132,7 +136,7 @@ export class LocalMemoryClient {
     query: string,
     containerTag: string,
     scope: MemoryScope = "project",
-    options: { limit?: number; similarityThreshold?: number } = {}
+    options: MemorySearchOptions & { limit?: number; similarityThreshold?: number } = {}
   ) {
     try {
       await this.initialize();
@@ -158,7 +162,8 @@ export class LocalMemoryClient {
         scope === "all-projects" ? "" : containerTag,
         limit,
         similarityThreshold,
-        query
+        query,
+        options
       );
 
       return {
@@ -193,7 +198,8 @@ export class LocalMemoryClient {
       projectName?: string;
       gitRepoUrl?: string;
       [key: string]: unknown;
-    }
+    },
+    options?: { reportReplay?: boolean }
   ) {
     let phase: "embed" | "embed_tags" | "write" = "embed";
     try {
@@ -233,7 +239,12 @@ export class LocalMemoryClient {
               "SELECT id FROM memories WHERE id = ? AND container_tag = ? LIMIT 1",
               [replayId, containerTag]
             );
-            if (existing) return { success: true as const, id: replayId };
+            if (existing)
+              return {
+                success: true as const,
+                id: replayId,
+                ...(options?.reportReplay ? { replayed: true } : {}),
+              };
           }
         }
         const shard = await tursoShardManager.getWriteShard(scope, hash);
@@ -361,69 +372,54 @@ export class LocalMemoryClient {
       }
 
       const db = await tursoConnectionManager.getConnection(foundShard.dbPath);
-      const updatedAt = Date.now();
+      const previous = Number(existingMemory.updated_at);
+      const updatedAt = Math.max(Date.now(), previous + 1);
       const memoryType =
         data.type || (existingMemory.type ? String(existingMemory.type) : undefined);
       const containerTag = String(existingMemory.container_tag);
       const existingMeta = safeJSONParse(existingMemory.metadata) || {};
       if (data.metadataPatch) Object.assign(existingMeta, data.metadataPatch);
 
-      if (isMarkdownBackend()) {
-        writeMemoryMarkdownFile({
-          id,
-          content: newContent,
-          type: memoryType,
-          tags,
-          containerTag,
-          createdAt: Number(existingMemory.created_at),
-          updatedAt,
-          source: typeof existingMeta.source === "string" ? existingMeta.source : "api",
-          title: existingMemory.display_name ? String(existingMemory.display_name) : undefined,
-          ...readCaptureMetadata(existingMeta),
-        });
-        existingMeta.markdownRelPath = pluginMemoryRelPath(id);
-      }
-
+      const markdown = isMarkdownBackend();
+      if (markdown) existingMeta.markdownRelPath = pluginMemoryRelPath(id);
       const metadataJson = JSON.stringify(existingMeta);
-      const isPinned = Number(existingMemory.is_pinned ?? 0) === 1 ? 1 : 0;
-      const deletedAt =
-        existingMemory.deleted_at == null || existingMemory.deleted_at === undefined
-          ? null
-          : Number(existingMemory.deleted_at);
-
+      // Embedding may take seconds. Never resurrect a trashed row or overwrite a newer edit.
       await db.transaction("write", async (tx) => {
-        await tx.execute({ sql: `DELETE FROM memories WHERE id = ?`, args: [id] });
-        await tx.execute({
-          sql: `
-        INSERT INTO memories (
-          id, content, vector, tags_vector, container_tag, tags, type, created_at, updated_at,
-          metadata, session_id, display_name, user_name, user_email, project_path, project_name, git_repo_url,
-          is_pinned, deleted_at
-        ) VALUES (?, ?, vector32(?), ${tagsVector ? "vector32(?)" : "NULL"}, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `,
-          args: [
-            id,
+        const changed = await tx.run(
+          "UPDATE memories SET content = ?, vector = vector32(?), tags_vector = " +
+            (tagsVector ? "vector32(?)" : "NULL") +
+            ", tags = ?, type = ?, updated_at = ?, metadata = ?, session_id = ? " +
+            "WHERE id = ? AND deleted_at IS NULL AND updated_at = ? AND (? = 0 OR COALESCE(is_pinned, 0) = 0)",
+          [
             newContent,
             JSON.stringify(Array.from(vector)),
             ...(tagsVector ? [JSON.stringify(Array.from(tagsVector))] : []),
-            containerTag,
-            tags.length > 0 ? tags.join(",") : null,
+            tags.length ? tags.join(",") : null,
             memoryType || null,
-            Number(existingMemory.created_at),
             updatedAt,
             metadataJson,
             parseSessionIdFromMetadata(metadataJson) ??
               (existingMemory.session_id ? String(existingMemory.session_id) : null),
-            existingMemory.display_name ? String(existingMemory.display_name) : null,
-            existingMemory.user_name ? String(existingMemory.user_name) : null,
-            existingMemory.user_email ? String(existingMemory.user_email) : null,
-            existingMemory.project_path ? String(existingMemory.project_path) : null,
-            existingMemory.project_name ? String(existingMemory.project_name) : null,
-            existingMemory.git_repo_url ? String(existingMemory.git_repo_url) : null,
-            isPinned,
-            deletedAt,
-          ],
-        });
+            id,
+            previous,
+            Number(data.metadataPatch?.updatedByCapture === true),
+          ]
+        );
+        if (changed !== 1) throw new Error("Memory changed during update");
+        if (markdown) {
+          writeMemoryMarkdownFile({
+            id,
+            content: newContent,
+            type: memoryType,
+            tags,
+            containerTag,
+            createdAt: Number(existingMemory.created_at),
+            updatedAt,
+            source: typeof existingMeta.source === "string" ? existingMeta.source : "api",
+            title: existingMemory.display_name ? String(existingMemory.display_name) : undefined,
+            ...readCaptureMetadata(existingMeta),
+          });
+        }
       });
 
       return { success: true as const };
@@ -448,7 +444,9 @@ export class LocalMemoryClient {
 
         if (memory) {
           // Soft-delete into trash (recoverable). Hard-purge happens via cleanup.
-          const ok = await tursoVectorSearch.softDeleteVector(db, memoryId, metaPatch);
+          const ok = await tursoVectorSearch.softDeleteVector(db, memoryId, metaPatch, {
+            preservePinned: Boolean(metaPatch?.supersededBy || metaPatch?.supersededRollback),
+          });
           return ok ? { success: true } : { success: false, error: "Memory not found" };
         }
       }
@@ -650,7 +648,7 @@ export class LocalMemoryClient {
 
       for (const shard of shards) {
         const db = await tursoConnectionManager.getConnection(shard.dbPath);
-        const memories = await tursoVectorSearch.getMemoriesBySessionID(db, sessionID);
+        const memories = await tursoVectorSearch.getMemoriesBySessionID(db, sessionID, limit);
         allMemories.push(...memories);
       }
 

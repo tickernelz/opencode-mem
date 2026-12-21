@@ -15,7 +15,7 @@ A persistent memory system for AI coding agents that enables long-term context r
 
 ## Core Features
 
-- **Local database:** embedded Turso/libSQL with native vector search, stored under `storagePath`. No separate vector database.
+- **Local database:** embedded Turso with native vector search, stored under `storagePath`. No separate vector database.
 - **Intelligent prompt-based memory extraction (auto-capture):** when a session goes idle, a background AI request turns the technical work into persistent project memories.
 - **Automatic recall:** relevant memories and the user profile are injected into the model's context (`chatMessage`).
 - **User profile learning:** a cross-project summary of your preferences, patterns and workflows.
@@ -87,13 +87,13 @@ opencode-mem does **not** require a GPU. Local embeddings run on CPU via `@huggi
 | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Local embeddings** (default `Xenova/nomic-embed-text-v1`)   | About **0.5–2 GB RAM** while the model is loaded, depending on the Hugging Face id you pick. First use downloads the model; disk cache lives under `{storagePath}/.cache` (default `~/.opencode-mem/data/.cache`) and is often **hundreds of MB to ~1–2 GB** per model. |
 | **Remote embeddings** (`embeddingApiUrl` + `embeddingApiKey`) | Negligible local ML RAM — only plugin + Turso overhead.                                                                                                                                                                                                                 |
-| **Database / plugin**                                         | Turso/libSQL on disk under `storagePath`. Size grows with how many memories you store, not with GPU memory.                                                                                                                                                             |
+| **Database / plugin**                                         | Turso on disk under `storagePath`. Size grows with how many memories you store, not with GPU memory.                                                                                                                                                                    |
 
 For the supported host platforms, see [Prerequisites](#prerequisites). For the local and remote options, see [Choosing / configuring embeddings](#choosing--configuring-embeddings).
 
 ### Upgrading from legacy SQLite shards
 
-**opencode-mem 3.0.1+ migrates legacy libSQL/DiskANN stores on startup** (same engine + shard conversion as 2.x). Fresh 3.x stores and already-migrated Turso stores skip that work; startup still recovers interrupted re-embed swaps, encryption migration, and shard-path swaps. Stay on the 2.x line with `opencode-mem@latest-2` if you are not ready for 3.x yet.
+**Legacy libSQL/DiskANN indexes are no longer converted automatically.** If your store still uses them, close all OpenCode sessions, back up `storagePath`, and start once with `opencode-mem@3.1.1` pinned to that same storage path. Verify that your memories are accessible before upgrading. Fresh installations and already-converted Turso stores need no extra step. Migration of readable SQLite shards and recovery of interrupted swaps are unchanged.
 
 Full 2.x → 3.0 checklist (config removals, `/api/v2`, exports, Nomic prefixes): [docs/MIGRATION-3.0.md](https://github.com/tickernelz/opencode-mem/blob/40ba2ff/docs/MIGRATION-3.0.md).
 
@@ -139,7 +139,7 @@ wrapper and `autoUpdate: true` in `opencode-mem.jsonc` (default), the plugin
 clears that cached install for a newer **same-major** npm release and asks you
 to restart. That switch does not hold an `@latest` entry on an older major.
 Pinned wrappers like `opencode-mem@3.0.4` are never cleared by the plugin either.
-Legacy stores migrate on first 3.0.1+ boot — see [docs/MIGRATION-3.0.md](https://github.com/tickernelz/opencode-mem/blob/40ba2ff/docs/MIGRATION-3.0.md).
+For legacy DiskANN stores, complete the [upgrade step](#upgrading-from-legacy-sqlite-shards) first. See [docs/MIGRATION-3.0.md](https://github.com/tickernelz/opencode-mem/blob/40ba2ff/docs/MIGRATION-3.0.md).
 
 ### Automatic memory context on OpenCode v2
 
@@ -309,7 +309,12 @@ Configure at `~/.config/opencode/opencode-mem.jsonc`:
 
 **Windows:** `%USERPROFILE%\.config\opencode\opencode-mem.jsonc` (same `.config\opencode` directory as above — not AppData). Default storage resolves to `%USERPROFILE%\.opencode-mem\data` (the `~` form expands to your user home on Windows as well).
 
-The plugin creates a full commented template at this path on first startup. For every setting and comment, see [`opencode-mem.example.jsonc`](opencode-mem.example.jsonc).
+The plugin creates a short starter file on first startup. For advanced settings, see [`opencode-mem.example.jsonc`](opencode-mem.example.jsonc).
+
+In v3, existing profile matching and retention overrides, `dreaming.relatedThreshold`,
+`autoCaptureMaxRetries`, `autoCaptureMaxIterations` and `autoCaptureIterationTimeout`
+still work. New configurations can omit these tuning parameters. The plugin does not
+rewrite existing files.
 
 Commonly tuned top-level options:
 
@@ -321,7 +326,7 @@ Commonly tuned top-level options:
 | `autoCaptureIdleDelayMs` / `autoCaptureIdleResetOnPrompt`             | `10000` / `false`               | Idle wait before that summary runs, and whether returning to the session drops a pending run.                                       |
 | `similarityThreshold` / `maxMemories`                                 | `0.6` / `10`                    | Minimum similarity score and maximum number of results for memory search.                                                           |
 | `injectProfile`                                                       | `true`                          | Inject the user profile (preferences, patterns, workflows) into the AI context.                                                     |
-| `deduplicationEnabled` / `deduplicationSimilarityThreshold`           | `true` / `0.9`                  | Detect and remove duplicate memories. Pinned memories are kept.                                                                     |
+| `deduplicationEnabled` / `deduplicationSimilarityThreshold`           | `true` / `0.9`                  | Allow manual duplicate removal in the Web UI or API. Pinned memories are kept.                                                      |
 | `autoCleanupEnabled` / `autoCleanupRetentionDays`                     | `true` / `30`                   | At most once a day, delete prompts older than, and memories not updated within, the retention window. Pinned memories are kept.     |
 | `showAutoCaptureToasts` / `showUserProfileToasts` / `showErrorToasts` | `true`                          | Toasts for auto-capture, profile updates and errors.                                                                                |
 | `autoUpdate`                                                          | `true`                          | Clear OpenCode's cached install for a newer same-major npm release (does not stop OpenCode from following `@latest` across majors). |
@@ -370,8 +375,22 @@ These settings live under the `chatMessage` key in `~/.config/opencode/opencode-
 | `injectionMarkers`                                     | built-ins        | Extra markers identifying injected blocks; added to the built-in list, never replacing it.                                                                                                                                                                                                             |
 | `captureChildSessions`                                 | `false`          | Capture prompts from orchestrator child sessions (sessions with a `parentID`, e.g. OpenCode task/subagent children). Their "user" messages are written by the parent agent, not by you, so by default they are not stored, auto-captured, used for profile learning, or given injected memory context. |
 
-Session and age exclusions are applied before the injected memory limit, so excluded
-memories do not consume slots that could hold eligible memories. Setting
+Chat recall applies session and age exclusions before each candidate limit. For short
+follow-ups such as “go ahead” or “dann mach das so”, it can include up to 512 characters
+from the closest substantive prompt among the previous four in the same session.
+This text is part of the single search query, including when using remote embeddings.
+
+Chat search recognizes technical identifiers and uses the content score directly when
+there is no tag vector. After the similarity cutoff, a small freshness bonus (30-day
+half-life; pinned items retain the full bonus) and maximal marginal relevance favor
+recent, complementary evidence. Diversity uses stored vectors, not extra model calls.
+Exact duplicate text is included only once. Manual search and update-on-capture keep
+their original scoring. Run `bun run bench:recall` for a synthetic local comparison
+with fixed vectors, excluding model and network latency.
+
+The rendered chat context is capped at 16 KiB UTF-8 including markup, with up to 4 KiB
+each for the profile and each memory. Long blocks retain their beginning and end.
+These limits do not truncate stored data. Setting
 `chatMessage.maxMemories` to `0` disables project-memory injection while still allowing
 the user profile to be injected when enabled.
 
@@ -380,8 +399,8 @@ Recent selections (including fallback and recent fill in `both`) have no
 numeric score. Semantic selections carry a finite `retrieval_score` when available;
 this is a ranking signal that can include the current-project boost, not a probability
 of relevance or factual correctness. Missing or invalid scores are omitted. This
-replaces the former `relevance="...%"` prompt attribute without changing memory
-selection, ordering, content, or provenance. Compaction retains its existing format.
+replaces the former `relevance="...%"` prompt attribute. Freshness and diversity affect
+order, not the displayed score. Compaction retains its existing format.
 
 When semantic recall fails (for example, embedding is unavailable), `relevant` and
 `both` fall back to the existing recent listing with the same scope, count, session,
@@ -396,7 +415,8 @@ Opt-in path that keeps memories current as facts change. When `updateOnCaptureEn
 `true`, auto-capture embeds the new summary, searches for similar memories above
 `updateOnCaptureSimilarityThreshold` (default `0.75`), and asks the capture model to
 choose `add`, `update` (rewrite in place), or `supersede` (save new + soft-delete old into
-trash). Pinned memories are skipped. Default is off so existing installs keep add-only
+trash). Pinned memories are excluded before the candidate limit. If a replacement is
+already present on replay, a failed supersede does not roll it back. Default is off so existing installs keep add-only
 behavior.
 
 ```jsonc
@@ -412,8 +432,8 @@ lower recall `similarityThreshold` if matches feel too strict.
 
 ### Dreaming (optional memory consolidation)
 
-Opt-in background pass that finds **related** memories (via `dreaming.relatedThreshold`,
-default `0.75`, independent of `deduplicationSimilarityThreshold`), asks the configured
+Opt-in background pass that finds **related** memories (similarity floor `0.75` by
+default, independent of `deduplicationSimilarityThreshold`), asks the configured
 `opencodeProvider` / `opencodeModel` (with `memoryModel` / `memoryApiUrl` as fallback,
 same channel order as auto-capture) to `merge`, `update`, `supersede`, `keep`, or `flag`
 contradictions, and soft-deletes superseded rows into recoverable trash. Pinned memories
@@ -425,6 +445,11 @@ work when it is false (manual-only mode). Soft-deleted rows are hard-purged afte
 `dreaming.trashRetentionDays` during normal cleanup. The web UI also exposes **Trash**
 (restore).
 
+Dreaming requires a valid keep ID and explicit drop IDs for rewrites. It prepares the
+embeddings before moving any entries to trash. If the rewrite fails, it attempts to
+restore only unchanged rows it moved itself. Cross-shard operations are not atomic;
+a process interruption may still require restoring entries from Trash.
+
 ### Choosing / configuring embeddings
 
 Embeddings power similarity search for memories and the user profile. Configure them in the same file (`~/.config/opencode/opencode-mem.jsonc`). There is **no MLX backend** — local embeddings use `@huggingface/transformers` with ONNX, not Apple MLX.
@@ -433,7 +458,21 @@ Embeddings power similarity search for memories and the user profile. Configure 
 
 **Remote (OpenAI-compatible):** set both `embeddingApiUrl` and `embeddingApiKey`. The plugin then calls `{embeddingApiUrl}/embeddings` with a Bearer token. `embeddingApiKey` accepts the same secret formats as `memoryApiKey` (`literal`, `env://…`, `file://…`).
 
-**Docker / remote-only install size (#525):** `@huggingface/transformers` and `onnxruntime-node` are `optionalDependencies` (still installed by default for local embeddings). Setting `embeddingApiUrl` alone does **not** shrink `node_modules`. After a normal install, prune the unused local stack (~740 MB including transitive `onnxruntime-web`):
+**Docker / remote-only install size (#525):** For a remote-only deployment, build a private tarball from a checkout in a separate build stage. The build stage still needs the normal development dependencies. The runtime install below never requests Transformers or ONNX, but retains Turso's platform bindings.
+
+```bash
+# Build stage, from the repository root
+bun install --frozen-lockfile
+bun install --cwd web --frozen-lockfile
+bun run pack:remote
+
+# Runtime stage, in a clean project with the tarball copied in
+bun add ./opencode-mem-remote.tgz
+```
+
+Point OpenCode's `plugins` at the absolute path to the installed `node_modules/opencode-mem` directory, not the registry specifier. Set both `embeddingApiUrl` and `embeddingApiKey` at runtime. Embedding inputs go to that endpoint. Rebuild the tarball to upgrade, or switch to the standard package for local embeddings.
+
+**Standard registry installs:** `@huggingface/transformers` and `onnxruntime-node` are `optionalDependencies` (still installed by default for local embeddings). Setting `embeddingApiUrl` alone does **not** shrink `node_modules`. In a dedicated remote-only install you can instead prune the unused local stack (~740 MB including transitive `onnxruntime-web`):
 
 ```bash
 rm -rf node_modules/@huggingface/transformers \
@@ -755,7 +794,7 @@ Troubleshooting:
   semantic update/supersede operations or every multi-process crash interleaving.
 - If auto-capture reports that a provider is not connected, confirm the provider name with `opencode providers list` and configure that provider in opencode first.
 - If a proxy or custom provider returns plain text instead of structured/tool output, choose another model/provider or use one of the manual provider modes above.
-- For models that reject `temperature`, add `"memoryTemperature": false` when using manual API configuration.
+- `openai-chat`: For models that reject `temperature`, add `"memoryTemperature": false` when using manual API configuration.
 - For models that reject forced tool calls (`tool_choice: "required"`, e.g. some thinking modes), add `"forceToolChoice": false` when using the `openai-chat` protocol.
 - For `opencodeProvider` / `opencodeModel` (e.g. DeepSeek V4 thinking), OpenCode still sends forced `tool_choice` for structured output. opencode-mem disables thinking on the internal `opencode-mem-structured` agent (and re-applies that in `chat.params` after variant merge) so auto-capture and profile learning can complete. Your interactive chat agent is unchanged. If capture still fails with a thinking/`tool_choice` error, pick a non-thinking model for `opencodeModel` or configure a complete manual fallback (`memoryModel` + `memoryApiUrl`).
 - **`opencode-claude-auth` / Claude Code:** auto-capture uses OpenCode with your authenticated `anthropic` provider. Forced `format: json_schema` often loops with Claude-auth, so opencode-mem uses an auth-preserving **text-JSON** path for `opencodeProvider: "anthropic"` (no forced `StructuredOutput` tools; reply is parsed with Zod). A step watchdog still aborts runaway internal sessions after 2 steps. If capture still fails, configure a complete manual Anthropic API-key fallback (`memoryProvider: "anthropic"` + `memoryModel` + `memoryApiUrl` + `memoryApiKey`) — Claude Pro/Max OAuth cannot be reused outside OpenCode.

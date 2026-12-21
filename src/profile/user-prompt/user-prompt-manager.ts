@@ -1,3 +1,4 @@
+import { CAPTURE_DEFAULTS } from "../../capture/constants.js";
 import { join } from "node:path";
 import { tursoConnectionManager } from "../../storage/turso/connection-manager.js";
 import { isIdxDeleteMismatchError } from "../../storage/turso/error-classifiers.js";
@@ -238,7 +239,7 @@ export class UserPromptManager {
       WHERE p.captured = 0 AND p.capture_attempts < ? AND REPLACE(p.project_path, '\\', '/') = ?
         AND e.ready = 1 AND e.updated_at > ? ORDER BY p.session_id`,
       [
-        CONFIG.autoCaptureMaxRetries ?? 3,
+        CONFIG.autoCaptureMaxRetries ?? CAPTURE_DEFAULTS.autoCaptureMaxRetries,
         projectPath.replace(/\\/g, "/"),
         Date.now() - CAPTURE_EVIDENCE_TTL,
       ]
@@ -280,7 +281,7 @@ export class UserPromptManager {
 
   async getLastUncapturedPrompt(sessionId: string): Promise<UserPrompt | null> {
     const db = await this.ready();
-    const maxRetries = CONFIG.autoCaptureMaxRetries ?? 3;
+    const maxRetries = CONFIG.autoCaptureMaxRetries ?? CAPTURE_DEFAULTS.autoCaptureMaxRetries;
     const row = await db.get(
       `
       SELECT * FROM user_prompts
@@ -310,9 +311,21 @@ export class UserPromptManager {
     return text.length > 0 ? text : null;
   }
 
+  async getPreviousPromptTextsForSession(sessionId: string): Promise<string[]> {
+    const db = await this.ready();
+    const rows = await db.all(
+      `SELECT content FROM user_prompts
+       WHERE session_id = ?
+       ORDER BY created_at DESC, rowid DESC
+       LIMIT 4 OFFSET 1`,
+      [sessionId]
+    );
+    return rows.map((row) => String(row.content ?? ""));
+  }
+
   async getUncapturedPromptsForSession(sessionId: string): Promise<UserPrompt[]> {
     const db = await this.ready();
-    const maxRetries = CONFIG.autoCaptureMaxRetries ?? 3;
+    const maxRetries = CONFIG.autoCaptureMaxRetries ?? CAPTURE_DEFAULTS.autoCaptureMaxRetries;
     const rows = await db.all(
       `
       SELECT * FROM user_prompts
@@ -367,7 +380,7 @@ export class UserPromptManager {
 
   async countUncapturedPrompts(): Promise<number> {
     const db = await this.ready();
-    const maxRetries = CONFIG.autoCaptureMaxRetries ?? 3;
+    const maxRetries = CONFIG.autoCaptureMaxRetries ?? CAPTURE_DEFAULTS.autoCaptureMaxRetries;
     const row = await db.get(
       `SELECT COUNT(*) as count FROM user_prompts WHERE captured = 0 AND capture_attempts < ?`,
       [maxRetries]
@@ -377,7 +390,7 @@ export class UserPromptManager {
 
   async getUncapturedPrompts(limit: number): Promise<UserPrompt[]> {
     const db = await this.ready();
-    const maxRetries = CONFIG.autoCaptureMaxRetries ?? 3;
+    const maxRetries = CONFIG.autoCaptureMaxRetries ?? CAPTURE_DEFAULTS.autoCaptureMaxRetries;
     const rows = await db.all(
       `
       SELECT * FROM user_prompts

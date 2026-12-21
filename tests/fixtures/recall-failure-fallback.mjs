@@ -91,6 +91,8 @@ const scenarios = {
   bothMissingQuery: { recall: "both", queryText: " ", search: "throw" },
   bothEmpty: { recall: "both", search: "empty" },
   bothSuccess: { recall: "both" },
+  bothFillThrown: { recall: "both", list: "throw" },
+  missingQueryThrown: { queryText: null, list: "throw" },
   full: { recall: "both", maxMemories: 1 },
   zero: { maxMemories: 0, search: "throw" },
   zeroBoth: { recall: "both", maxMemories: 0, search: "throw" },

@@ -61,7 +61,7 @@ describe("encryption at rest", () => {
       encryption: { cipher: "aes256gcm", hexkey },
       experimental: ["encryption"],
     });
-    const rows = await reopened.prepare("SELECT x FROM t").all();
+    const rows = await reopened.all("SELECT x FROM t");
     expect(rows[0]?.x).toBe(42);
     await reopened.close();
   });

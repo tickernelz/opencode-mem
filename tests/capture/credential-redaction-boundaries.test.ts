@@ -270,14 +270,14 @@ console.log(JSON.stringify({prompt, unchanged: candidate.content.endsWith(secret
       const result = scenario(`
 const embeddings = [], writes = [], files = [];
 const existing = {id: "old", content: "Historical auth setup " + secret, tags: secret,
-  container_tag: "opencode_project_abcdef1234567890", created_at: 1, metadata: "{}"};
+  container_tag: "opencode_project_abcdef1234567890", created_at: 1, updated_at: 1, metadata: "{}"};
 mock.module(${url("embedding/embedding.js")}, () => ({embeddingService: {
   warmup: async () => {}, embedWithTimeout: async (text) => {embeddings.push(text); return new Float32Array([1,2,3]);}
 }}));
 mock.module(${url("storage/turso/ready.js")}, () => ({ensureTursoReady: async () => {}}));
 mock.module(${url("storage/turso/shard-manager.js")}, () => ({tursoShardManager: {getAllShards: async () => [{dbPath: "memory"}]}}));
 mock.module(${url("storage/turso/connection-manager.js")}, () => ({tursoConnectionManager: {
-  getConnection: async () => ({transaction: async (_mode, fn) => fn({execute: async (statement) => {writes.push(statement);}})})
+  getConnection: async () => ({transaction: async (_mode, fn) => fn({run: async (sql, args) => {writes.push({sql,args}); return 1;}})})
 }}));
 mock.module(${url("storage/turso/vector-search.js")}, () => ({tursoVectorSearch: {getMemoryById: async () => existing}}));
 mock.module(${url("storage/markdown/backend.js")}, () => ({isMarkdownBackend: () => true, writeMemoryMarkdownFile: (memory) => files.push(memory)}));
@@ -288,7 +288,8 @@ console.log(JSON.stringify({result, embeddings, writes, files, unchanged: existi
 `);
       expect(result.result.success).toBe(true);
       expect(result.unchanged).toBe(true);
-      expect(result.writes.length).toBe(2);
+      expect(result.writes).toHaveLength(1);
+      expect(result.writes[0].sql).toContain("UPDATE memories");
       if (provided) {
         expect(JSON.stringify(result)).not.toContain(secret);
         expect(result.files[0].content).toContain("Corrected auth.ts");

@@ -43,7 +43,7 @@ describe("i18n translations", () => {
       for (const key of enKeys) {
         const text = (translations[lang] as Record<string, string>)[key];
         expect(typeof text).toBe("string");
-        expect(text.trim().length).toBeGreaterThan(0);
+        expect(text?.trim().length).toBeGreaterThan(0);
       }
     }
   });

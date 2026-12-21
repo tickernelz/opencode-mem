@@ -12,6 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { tursoConnectionManager } from "../../src/storage/turso/connection-manager.js";
+import { observation, pref } from "./cold-buffer-fixtures.js";
 
 // Cross-process cold-buffer safety: two real, independent UserProfileManager
 // instances over one shared storagePath simulate peer learning processes. All
@@ -49,7 +50,6 @@ const warmEmbed = {
 } as any;
 
 const empty = () => ({ preferences: [], patterns: [], workflows: [] });
-const pref = (description: string) => ({ category: "style", description });
 const readDisk = () => JSON.parse(readFileSync(coldBufferFile, "utf-8"));
 const descs = (bucket: any) => bucket.preferences.map((p: any) => p.description);
 
@@ -455,8 +455,8 @@ describe("cold buffer cross-process safety", () => {
       empty(),
       {
         preferences: [pref("pref observation")],
-        patterns: [{ category: "style", description: "pattern observation" }],
-        workflows: [{ category: "style", description: "workflow observation" }],
+        patterns: [{ category: "style", ...observation("pattern observation") }],
+        workflows: [{ ...observation("workflow observation"), steps: [] }],
       },
       coldEmbed,
       "profile_MULTI"
