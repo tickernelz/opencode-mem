@@ -112,7 +112,8 @@ export class NativeGit {
 
   constructor(
     dir: string,
-    private readonly remote: string
+    private readonly remote: string,
+    private readonly sshKeyPath = ""
   ) {
     if (!dir || !isAbsolute(dir)) throw new Error("Expected absolute Git cache path");
     this.dir = resolve(dir);
@@ -175,6 +176,33 @@ export class NativeGit {
       SSH_AUTH_SOCK: process.env.SSH_AUTH_SOCK,
       SSH_ASKPASS_REQUIRE: "never",
     };
+    if (
+      this.sshKeyPath &&
+      /^(ssh:\/\/|git@)/.test(this.remote) &&
+      ["ls-remote", "fetch", "push"].includes(args[0]!)
+    ) {
+      const path = this.sshKeyPath;
+      try {
+        if (
+          !isAbsolute(path) ||
+          /^[/\\]{2}|\p{Cc}|%|\$\{/u.test(path) ||
+          (process.platform === "win32" && !/^[a-z]:[/\\]/i.test(path)) ||
+          !statSync(path).isFile()
+        ) {
+          throw new Error();
+        }
+        accessSync(path, constants.R_OK);
+      } catch {
+        return Promise.reject(
+          new Error(
+            "backup.git.sshKeyPath must point to a readable private key (absolute or ~/ path)"
+          )
+        );
+      }
+      // Git evaluates GIT_SSH_COMMAND in a shell. Keep the path out of shell source.
+      env.OPENCODE_MEM_SSH_KEY = path;
+      env.GIT_SSH_COMMAND += ' -o IdentitiesOnly=yes -i "$OPENCODE_MEM_SSH_KEY"';
+    }
     return new Promise((resolve, reject) => {
       const child = execFile(
         command.executable,

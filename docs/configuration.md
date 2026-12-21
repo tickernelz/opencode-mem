@@ -41,6 +41,7 @@ These are the defaults. To schedule local snapshots, change `enabled` to `true`.
     "git": {
       "mode": "backup",
       "remote": "",
+      "sshKeyPath": "",
       "branch": "main",
       "syncOnStartup": true,
       "autoApprove": false,

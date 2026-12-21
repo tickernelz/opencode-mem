@@ -21,6 +21,7 @@
     "git": {
       "mode": "backup", // backup | sync
       "remote": "",
+      "sshKeyPath": "", // Optional private key path, e.g. ~/.ssh/opencode-mem (empty: default SSH identities)
       "branch": "main",
       "syncOnStartup": true,
       // Skip initial manual preview only for an empty remote or clean bootstrap of an empty sync device.

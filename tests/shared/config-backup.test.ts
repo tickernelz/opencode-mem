@@ -38,6 +38,7 @@ describe("global backup policy", () => {
       git: {
         mode: "backup",
         remote: "",
+        sshKeyPath: "",
         branch: "main",
         syncOnStartup: true,
         autoApprove: false,
@@ -62,7 +63,7 @@ describe("global backup policy", () => {
       backup: {
         enabled: false,
         local: { path: "/workspace" },
-        git: { remote: "bad" },
+        git: { remote: "bad", sshKeyPath: "~/project-key" },
         include: { prompts: true },
         exclude: { tags: [] },
       },
@@ -72,7 +73,7 @@ describe("global backup policy", () => {
       enabled: true,
       provider: "git",
       local: { path: "~/archives" },
-      git: { mode: "sync", remote: " trusted ", syncOnStartup: false },
+      git: { mode: "sync", remote: " trusted ", sshKeyPath: "~/.ssh/backup", syncOnStartup: false },
       exclude: { tags: [" a ", "a", 3, ""] },
     };
     reload({ storagePath: "~/global", backup });
@@ -80,7 +81,11 @@ describe("global backup policy", () => {
     expect(CONFIG.backup).toMatchObject({
       enabled: true,
       local: { path: join(homedir(), "archives") },
-      git: { remote: "trusted", syncOnStartup: false },
+      git: {
+        remote: "trusted",
+        sshKeyPath: join(homedir(), ".ssh", "backup"),
+        syncOnStartup: false,
+      },
       include: { prompts: false },
       exclude: { tags: ["a"] },
     });

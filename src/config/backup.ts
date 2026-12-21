@@ -33,6 +33,7 @@ export function normalizeBackup(input: OpenCodeMemConfig["backup"]): BackupConfi
     git: {
       mode: git?.mode === "sync" ? "sync" : "backup",
       remote: text(git?.remote),
+      sshKeyPath: expandPath(text(git?.sshKeyPath)),
       branch: text(git?.branch) || "main",
       syncOnStartup: git?.syncOnStartup !== false,
       autoApprove:

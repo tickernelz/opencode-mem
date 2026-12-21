@@ -11,7 +11,8 @@ export class GitStore {
   constructor(
     dir: string,
     private readonly remote: string,
-    branch: string
+    branch: string,
+    sshKeyPath?: string
   ) {
     if (
       !branch
@@ -26,7 +27,7 @@ export class GitStore {
     )
       throw new Error("Invalid Git branch");
     this.ref = `refs/heads/${branch}`;
-    this.git = new NativeGit(dir, remote);
+    this.git = new NativeGit(dir, remote, sshKeyPath);
   }
 
   private load(sha: string) {

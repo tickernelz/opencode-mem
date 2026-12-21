@@ -11,6 +11,7 @@ export interface BackupConfig {
   git: {
     mode: "backup" | "sync";
     remote: string;
+    sshKeyPath: string;
     branch: string;
     syncOnStartup: boolean;
     /** Skip initial preview only for an empty remote or clean bootstrap of an empty sync device. */

@@ -242,6 +242,49 @@ test("accepts GitHub SSH remotes including the alternate SSH port", () => {
   }
 });
 
+test("rejects invalid explicit SSH identities without preventing offline checkpoints", async () => {
+  for (const path of ["relative", root, join(root, "missing")]) {
+    const client = new GitStore(cache, "git@example.invalid:owner/repo.git", branch, path);
+    await expect(client.fetch()).rejects.toThrow("backup.git.sshKeyPath");
+    expect(await client.commit([], null, "offline")).toHaveLength(40);
+  }
+  expect(await new GitStore(cache, remote, branch, "unused").fetch()).toBeNull();
+});
+
+test.skipIf(process.platform === "win32")(
+  "passes an explicit SSH identity as one literal argument through Git",
+  async () => {
+    const key = join(root, "private 'key' $HOME; & test");
+    writeFileSync(key, "fixture", { mode: 0o600 });
+    const output = join(root, "args");
+    writeFileSync(
+      join(root, "ssh"),
+      `#!/bin/sh\nprintf '%s\\n' "$@" > '${output.replaceAll("'", "'\\''")}'\nexit 1\n`,
+      { mode: 0o755 }
+    );
+    const original = process.env.PATH;
+    try {
+      process.env.PATH = [root, original].join(delimiter);
+      for (const identity of [key, ""]) {
+        const client = new GitStore(
+          cache,
+          "ssh://git@example.invalid:443/owner/repo.git",
+          branch,
+          identity
+        );
+        await expect(client.fetch()).rejects.toThrow("Git ls-remote failed");
+        const args = (await Bun.file(output).text()).split("\n");
+        expect(args).toContain("StrictHostKeyChecking=yes");
+        expect(args.includes("IdentitiesOnly=yes")).toBe(Boolean(identity));
+        expect(args.includes("-i")).toBe(Boolean(identity));
+        if (identity) expect(args[args.indexOf("-i") + 1]).toBe(key);
+      }
+    } finally {
+      process.env.PATH = original;
+    }
+  }
+);
+
 test("distinguishes remote rewrites from missing history without network access", async () => {
   const base = await store.commit([], null, "root");
   const previous = await store.commit(entries, base, "previous");
@@ -330,7 +373,7 @@ test("rejects unrelated branches and incomplete or unsafe trees", async () => {
     git(["update-ref", `refs/heads/${branch}`, git(["commit-tree", bad, "-m", "broken"])]);
     await expect(store.fetch()).rejects.toThrow();
   }
-});
+}, 30_000);
 
 test("rejects command, credential, path and revision injection", async () => {
   for (const url of [

@@ -34,7 +34,8 @@ export type Context = {
   apply: (from: Inventory, to: Inventory) => Promise<void>;
 };
 export function store({ config, dir }: Context) {
-  return new GitStore(join(dir, "git"), config.git.remote, config.git.branch);
+  const { remote, branch, sshKeyPath } = config.git;
+  return new GitStore(join(dir, "git"), remote, branch, sshKeyPath);
 }
 
 export async function plan(ctx: Context, local: Inventory, git = store(ctx)) {

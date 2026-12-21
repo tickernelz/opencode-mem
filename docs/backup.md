@@ -20,7 +20,7 @@ Configure backups only in the [global JSONC file](configuration.md#backup--sync-
 ## Private GitHub or another Git remote
 
 1. Create a dedicated, private, empty repository without a README. Check visibility yourself: Git does not report it. Do not use the project repo, `storagePath` or an existing Markdown vault. The service stores a manifest and one JSON file per entry, never a live database. Do not edit the branch or rewrite its history.
-2. Install Git outside the project on a trusted `PATH`. Use an SSH agent reachable through `SSH_AUTH_SOCK` with a write-enabled repository deploy key. Independently verify the host key before adding it to `known_hosts`. SSH uses batch mode, strict host checking and no config aliases or agent forwarding. GitHub also supports `ssh://git@ssh.github.com:443/OWNER/REPOSITORY.git`. HTTPS cannot prompt or use global credential helpers. Never embed credentials in URLs. A dedicated absolute local bare repository also works.
+2. Install Git outside the project on a trusted `PATH`. Add the **public** key to the repository as a deploy key with write access. For SSH remotes, set `backup.git.sshKeyPath` to the corresponding **private key file** on this device (absolute path or `~/`, not the `.pub` file). Never paste key contents into JSON. Leave the field empty or omit it to use the usual SSH identities and agent. With a path set, SSH uses `IdentitiesOnly=yes`; an unencrypted key works without an agent. For a passphrase-protected key, load it into an agent reachable via `SSH_AUTH_SOCK` before launching OpenCode. Independently verify the host key before adding it to `known_hosts`. SSH uses batch mode, strict host checking and no config aliases or agent forwarding. GitHub also supports `ssh://git@ssh.github.com:443/OWNER/REPOSITORY.git`. HTTPS cannot prompt or use global credential helpers. Never embed credentials in URLs. A dedicated absolute local bare repository also works.
 3. Set `~/.config/opencode/opencode-mem.jsonc` and restart OpenCode:
 
 ```jsonc
@@ -32,6 +32,7 @@ Configure backups only in the [global JSONC file](configuration.md#backup--sync-
     "git": {
       "mode": "sync",
       "remote": "git@github.com:YOUR_ACCOUNT/private-backup.git",
+      "sshKeyPath": "~/.ssh/opencode-mem",
       "branch": "main",
       "autoApprove": false,
       "syncOnStartup": true,
