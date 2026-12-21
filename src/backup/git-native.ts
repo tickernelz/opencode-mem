@@ -1,9 +1,12 @@
 import { execFile } from "node:child_process";
 import { accessSync, constants, existsSync, realpathSync, statSync } from "node:fs";
 import { lstat, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
-import { devNull } from "node:os";
+
 import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
+// Git for Windows understands /dev/null, including in upload-pack's shell.
+// Node's Windows device path is neither a Git config path nor shell-safe.
+const devNull = "/dev/null";
 const marker = "opencode-mem-cache-v1";
 const maxBytes = 128 * 1024 * 1024;
 

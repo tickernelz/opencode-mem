@@ -48,9 +48,13 @@ mock.module(u("memory/tags"), () => ({
 }));
 mock.module(u("memory/client"), () => ({
   memoryClient: {
+    ensureStorageReady: async () => {},
     warmup: async () => {},
     isReady: async () => true,
-    close: async () => {},
+    close: async () => {
+      const { releasePluginTurso } = await import(u("storage/turso/lifecycle"));
+      await releasePluginTurso();
+    },
     listMemories: async () => ({ success: true, memories: [] }),
     addMemory: async () => {
       counters.persist++;
@@ -79,7 +83,6 @@ mock.module(u("ai/opencode-provider-loader"), () => ({
   }),
 }));
 const { userPromptManager: mgr } = await import(u("profile/user-prompt/user-prompt-manager"));
-const { tursoConnectionManager } = await import(u("storage/turso/connection-manager"));
 
 mock.module(u("shared/auto-update"), () => ({ startAutoUpdate: () => {} }));
 mock.module(u("server/web-server"), () => ({
@@ -130,6 +133,8 @@ const ctx = {
   },
 };
 let runtime = await startMemoryRuntime(ctx);
+// Direct manager calls bypass the host's storage gate. Never race the startup probe.
+await runtime.storageReady;
 const emit = (type, properties) => runtime.handleEvent({ event: { type, properties } });
 const id = await mgr.savePrompt("s", "u", project, "Fix synthetic regression");
 let armedCount,
@@ -152,10 +157,10 @@ try {
   gone = true;
   if (scenario.restart) {
     await runtime.dispose();
-    await tursoConnectionManager.closeAll();
-    mgr.reset();
+
     getsBeforeRestart = hostGets;
     runtime = await startMemoryRuntime(ctx);
+    await runtime.storageReady;
     // Startup recovery is intentionally fire-and-forget. Wait for its durable
     // completion rather than bypassing it by calling performAutoCapture.
     for (let i = 0; i < 100 && counters.persist === 0; i++)
@@ -179,6 +184,6 @@ try {
   );
 } finally {
   await runtime.dispose();
-  await tursoConnectionManager.closeAll();
+
   await cleanupTursoTestDirectory(dir);
 }
