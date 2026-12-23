@@ -376,11 +376,16 @@ describe("OpenCode v2 host client", () => {
     await client.session.delete({ sessionID });
   });
 
-  it("maps V1 noReply prompts to V2 synthetic messages", async () => {
+  it("restores memory without resuming and queues only the next user prompt", async () => {
+    const prompts: unknown[] = [];
     let syntheticInput: any;
     const ctx = createContext({
       session: {
         ...createContext().session,
+        prompt: async (input: unknown) => {
+          prompts.push(input);
+          return input;
+        },
         synthetic: async (input: any) => {
           syntheticInput = input;
           return input;
@@ -401,7 +406,17 @@ describe("OpenCode v2 host client", () => {
       text: "restored memory",
       description: "memory context",
       metadata: { source: "memory" },
+      resume: false,
     });
+    expect(prompts).toHaveLength(0);
+
+    await client.session.prompt({
+      path: { id: "ses-1" },
+      body: { parts: [{ type: "text", text: "continue" }] },
+    });
+    expect(prompts).toEqual([
+      expect.objectContaining({ sessionID: "ses-1", text: "continue", delivery: "queue" }),
+    ]);
   });
 
   it("normalizes tool results into Tool.Result shape", () => {
