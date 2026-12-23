@@ -94,9 +94,13 @@ async function upsertFromFile(
     throw new Error("empty markdown body");
   }
 
+  const tags = Array.isArray(fm.tags) ? fm.tags.map((t) => String(t).trim()).filter(Boolean) : [];
   const existingMetadata = parseMetadata(existing?.row.metadata);
   if (existing) {
+    // A note indexed while its list of tags was not read has none in the index.
+    const tagsIndexed = tags.length === 0 || Boolean(existing.row.tags);
     if (
+      tagsIndexed &&
       existingMetadata.markdownContentHash === hash &&
       existingMetadata.markdownRelPath === file.relPath &&
       String(existing.row.content) === content
@@ -105,7 +109,6 @@ async function upsertFromFile(
     }
   }
 
-  const tags = Array.isArray(fm.tags) ? fm.tags.map((t) => String(t).trim()).filter(Boolean) : [];
   const containerTag = await resolveContainerTag(
     typeof fm.containerTag === "string" ? fm.containerTag : undefined
   );

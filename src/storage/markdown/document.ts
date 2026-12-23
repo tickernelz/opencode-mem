@@ -141,9 +141,20 @@ export function parseMemoryMarkdown(raw: string): ParsedMemoryMarkdown {
   const yamlBlock = match[1] ?? "";
   const bodyRaw = match[2] ?? "";
   const frontmatter: MemoryMarkdownFrontmatter = {};
+  // Set while reading the "- item" lines below a bare "tags:", as Obsidian writes them.
+  let blockTags: string[] | undefined;
   for (const line of yamlBlock.split(/\r?\n/)) {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith("#")) continue;
+    if (blockTags) {
+      const item = /^-(?:\s+(.*))?$/.exec(trimmed);
+      if (item) {
+        const tag = (item[1] ?? "").replace(/^["']|["']$/g, "").trim();
+        if (tag) blockTags.push(tag);
+        continue;
+      }
+      blockTags = undefined;
+    }
     const colon = trimmed.indexOf(":");
     if (colon <= 0) continue;
     const key = trimmed.slice(0, colon).trim();
@@ -152,6 +163,7 @@ export function parseMemoryMarkdown(raw: string): ParsedMemoryMarkdown {
 
     if (key === "tags") {
       frontmatter.tags = parseTagsValue(valueRaw);
+      if (!valueRaw) blockTags = frontmatter.tags;
       continue;
     }
     if (key === "createdAt" || key === "updatedAt") {

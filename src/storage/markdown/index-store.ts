@@ -23,7 +23,7 @@ export async function collectMarkdownIndex(id?: string): Promise<MarkdownIndex> 
     await tursoShardManager.ensureShardSchema(db);
     const rows = await db.all(
       `SELECT id, content, metadata, session_id, user_name, user_email,
-      project_path, project_name, git_repo_url, updated_at, is_pinned, deleted_at
+      project_path, project_name, git_repo_url, updated_at, is_pinned, deleted_at, tags
       FROM memories ${id === undefined ? "" : "WHERE id = ?"}`,
       id === undefined ? [] : [id]
     );
@@ -79,6 +79,7 @@ export async function storeMarkdownRecord(index: MarkdownIndex, record: MemoryRe
       project_path: record.projectPath,
       project_name: record.projectName,
       git_repo_url: record.gitRepoUrl,
+      tags: record.tags,
     };
     if (!existing) {
       await tursoVectorSearch.insertVector(db, record);

@@ -93,6 +93,31 @@ Body text here.
     expect(parsed.body).toContain("# Hello");
   });
 
+  it("reads tags written as a YAML list, as Obsidian does", () => {
+    const raw = `---
+tags:
+  - wiki
+  - project/alpha
+  - "two words"
+  - "1.10"
+aliases:
+  - Other Name
+title: Note
+---
+
+Body
+`;
+    for (const text of [raw, raw.replace(/\n/g, "\r\n"), raw.replace(/^ {2}- /gm, "- ")]) {
+      const { frontmatter } = parseMemoryMarkdown(text);
+      expect(frontmatter.tags).toEqual(["wiki", "project/alpha", "two words", "1.10"]);
+      expect(frontmatter.title).toBe("Note");
+    }
+    expect(parseMemoryMarkdown("---\ntags:\ntitle: Note\n---\nBody").frontmatter).toEqual({
+      tags: [],
+      title: "Note",
+    });
+  });
+
   it("treats files without frontmatter as body-only", () => {
     const raw = "Just a plain note.\n\nSecond paragraph.";
     const parsed = parseMemoryMarkdown(raw);
