@@ -401,6 +401,7 @@ describe("OpenCode v2 host client", () => {
       text: "restored memory",
       description: "memory context",
       metadata: { source: "memory" },
+      resume: false,
     });
   });
 

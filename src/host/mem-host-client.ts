@@ -359,6 +359,8 @@ export function createMemHostClient(ctx: Context, toastRpc?: ToastEmitter) {
             text,
             description: "memory context",
             metadata: body.parts?.[0]?.metadata,
+            // Keep restored memory in the inbox so compaction does not start an agent turn.
+            resume: false,
           });
           return { data, response: new Response(null, { status: 200 }) };
         }
