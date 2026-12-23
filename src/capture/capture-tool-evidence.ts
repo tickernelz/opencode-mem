@@ -1,4 +1,4 @@
-import { sanitizeMemoryContent } from "../memory/privacy.js";
+import { sanitizeMemoryContent, stripPrivateContent } from "../memory/privacy.js";
 import { truncateToMaxBytes, utf8ByteLength } from "../shared/utils/context-limit.js";
 
 // Fixed, additive budgets: raising the general capture context limit must not
@@ -49,11 +49,10 @@ export function extractToolOutcome(state: any): Pick<ToolCallInfo, "status" | "o
   }
   if (typeof state?.error === "string") parts.push(state.error);
   else if (typeof state?.error?.message === "string") parts.push(state.error.message);
-  // Bound before sanitizing: multi-megabyte tool logs must not run every
-  // credential regex over the full payload. The kept excerpt is only
-  // MAX_CAPTURE_TOOL_RESULT_BYTES; a 2× pre-bound leaves headroom so a split
-  // UTF-8 / private tag at the cut still fails closed under sanitize.
-  const bounded = truncateToMaxBytes(parts.join("\n"), MAX_CAPTURE_TOOL_RESULT_BYTES * 2, "");
+  // Head/tail truncation can drop a private opener but keep its contents.
+  // Scan tags first, keeping the costlier credential checks bounded on large logs.
+  const redacted = stripPrivateContent(parts.join("\n"));
+  const bounded = truncateToMaxBytes(redacted, MAX_CAPTURE_TOOL_RESULT_BYTES * 2, "");
   const text = sanitizeMemoryContent(bounded);
   return {
     status: knownStatus,
