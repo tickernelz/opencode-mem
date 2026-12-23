@@ -40,8 +40,9 @@ Recognized formats include supported GitHub tokens, OpenAI/Anthropic/OpenRouter/
 shapes, Slack tokens, AWS access key IDs, bearer credentials and PEM private keys, plus
 conservative credential assignments. Replacements retain useful surrounding context. Existing
 `<private>...</private>` protection remains: nested or unclosed regions fail closed. An unclosed
-PEM private-key opener similarly redacts to the end of that text. Sanitization precedes capture
-length limits so a cutoff does not leave part of a recognized credential behind. Plugin diagnostic
+PEM private-key opener similarly redacts to the end of that text. Auto-capture removes private
+regions from joined tool results before shortening them. Credential checks on large tool results
+scan only the first and last 2 KiB of the redacted text before the final 2 KiB excerpt. Plugin diagnostic
 strings use the same sanitizer; matches are never reported separately.
 
 **Limits:** this is best-effort protection for the plugin's memory copies, not OpenCode's original

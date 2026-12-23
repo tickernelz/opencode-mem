@@ -77,6 +77,21 @@ describe("bounded outcome evidence", () => {
       ]).toolCalls
     ).toHaveLength(2);
   });
+  it("redacts private text even when head/tail truncation would discard its opener (#587)", () => {
+    const output =
+      "public start" +
+      "x".repeat(4096) +
+      "<private>" +
+      "y".repeat(4096) +
+      "PRIVATE_MARKER</private>public end";
+    const { toolCalls } = extract([tool("completed", output)]);
+    const context = buildMarkdownContext("Check results", [], toolCalls, null, 65536);
+    for (const text of [toolCalls[0]!.output, context]) {
+      expect(text).not.toContain("PRIVATE_MARKER");
+      expect(text).toContain("public start");
+      expect(text).toContain("public end");
+    }
+  });
   it("redacts entire V2 text results before UTF8 truncation, including split private regions", () => {
     const result = extractToolOutcome({
       status: "completed",
