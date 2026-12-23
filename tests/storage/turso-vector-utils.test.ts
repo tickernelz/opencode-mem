@@ -64,6 +64,21 @@ describe("turso vector utils", () => {
       "mem",
       "跳过捕获的原因是否正常",
     ]);
+    expect(tokenizeQueryText("How does the `useAuth()` hook work?")).toEqual([
+      "how",
+      "does",
+      "the",
+      "useauth",
+      "hook",
+      "work",
+    ]);
+    expect(tokenizeQueryText('"rate limit" (Redis): C++ C#!')).toEqual([
+      "rate",
+      "limit",
+      "redis",
+      "c++",
+      "c#",
+    ]);
     expect(escapeLikePattern("100%_done")).toBe("100\\%\\_done");
     expect(parseSessionIdFromMetadata(JSON.stringify({ sessionID: "s1" }))).toBe("s1");
     expect(parseSessionIdFromMetadata("{bad")).toBeNull();
