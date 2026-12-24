@@ -87,6 +87,28 @@ describe("applyModelOverride", () => {
     expect(next.includes("\n\n")).toBe(false);
   });
 
+  it.each([
+    [`"webServerPort": 5000 // port`, `"webServerPort": 5000, // port`],
+    [`"webServerPort": 5000\n  // note`, `"webServerPort": 5000,\n  // note`],
+    [`"webServerPort": 5000 /* port */`, `"webServerPort": 5000, /* port */`],
+    [`"webServerPort": 5000\n  /* a\n  b */`, `"webServerPort": 5000,\n  /* a\n  b */`],
+    [`"webServerPort": 5000, // port`, `"webServerPort": 5000, // port`],
+    [`"url": "https://example.com/v1" // api`, `"url": "https://example.com/v1", // api`],
+    [`"tags": ["a // b", "/* c"] // tags`, `"tags": ["a // b", "/* c"], // tags`],
+    [`// nothing set yet`, `// nothing set yet`],
+  ])("puts the separating comma outside comments: %j", (body, expected) => {
+    for (const eol of ["\n", "\r\n"]) {
+      const content = `{\n  ${body}\n}\n`.replaceAll("\n", eol);
+      const next = applyModelOverride(content, { providerID: "magpie", modelID: "deepseek-v4" });
+
+      expect(parse(next)).toMatchObject({
+        opencodeProvider: "magpie",
+        opencodeModel: "deepseek-v4",
+      });
+      expect(next).toContain(expected.replaceAll("\n", eol));
+    }
+  });
+
   it("accepts model ids that contain a slash", () => {
     expect(MODEL_ID_PATTERN.test("auto/glm-5.3-flash")).toBe(true);
     expect(MODEL_ID_PATTERN.test("Inherit")).toBe(false);

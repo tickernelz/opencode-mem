@@ -82,37 +82,40 @@ export function applyModelOverride(content: string, override: ModelOverride): st
     inBlockComment = endsInsideBlockComment(line, inBlockComment);
   }
 
+  const text = lines.join(eol);
   const missing = KEYS.filter(([, key]) => !found.has(key));
-  if (missing.length > 0) {
-    let closing = -1;
-    for (let i = lines.length - 1; i >= 0; i--) {
-      if (lines[i]!.trim() === "}") {
-        closing = i;
-        break;
-      }
-    }
-    if (closing === -1) {
-      throw new Error("model-config: target file has no root object");
-    }
+  if (missing.length === 0) return text;
 
-    // The member that becomes second-to-last needs a separating comma.
-    let previous = closing - 1;
-    while (previous >= 0 && lines[previous]!.trim() === "") previous--;
-    if (previous >= 0) {
-      const trimmed = lines[previous]!.trimEnd();
-      if (!trimmed.endsWith(",") && !trimmed.endsWith("{")) {
-        lines[previous] = `${trimmed},`;
-      }
+  let closing = -1;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (lines[i]!.trim() === "}") {
+      closing = i;
+      break;
     }
-
-    const inserted = missing.map(
-      ([field, key]) => `  "${key}": ${JSON.stringify(override[field])},`
-    );
-    inserted[inserted.length - 1] = inserted[inserted.length - 1]!.replace(/,$/, "");
-    lines.splice(closing, 0, ...inserted);
+  }
+  if (closing === -1) {
+    throw new Error("model-config: target file has no root object");
   }
 
-  return lines.join(eol);
+  // The last token outside comments before the closing brace.
+  const insertAt = lines.slice(0, closing).join(eol).length + eol.length;
+  let previous: RegExpExecArray | undefined;
+  for (const token of text
+    .slice(0, insertAt)
+    .matchAll(/"(?:[^"\\]|\\.)*"|\/\/.*|\/\*[\s\S]*?\*\/|\S/g)) {
+    if (!token[0].startsWith("//") && !token[0].startsWith("/*")) previous = token;
+  }
+
+  const inserted = missing
+    .map(([field, key]) => `  "${key}": ${JSON.stringify(override[field])}`)
+    .join(`,${eol}`);
+  let head = text.slice(0, insertAt);
+  // The member that becomes second-to-last needs a separating comma, placed before any comment.
+  if (previous && previous[0] !== "{" && previous[0] !== ",") {
+    const end = previous.index + previous[0].length;
+    head = `${head.slice(0, end)},${head.slice(end)}`;
+  }
+  return `${head}${inserted}${eol}${text.slice(insertAt)}`;
 }
 
 /**
