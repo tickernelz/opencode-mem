@@ -387,14 +387,18 @@ export function createMemHostClient(ctx: Context, toastRpc?: ToastEmitter) {
       delete: async (input: any) => {
         const sessionID = sessionIDFrom(input);
         if (sessionID) {
-          generatedSessions.delete(sessionID);
           try {
             await ctx.session.remove({ sessionID });
+            generatedSessions.delete(sessionID);
           } catch {
             // Best-effort cleanup for real transient capture sessions.
           }
         }
         return { data: true };
+      },
+      /** Deletes transient sessions that are still open. */
+      deleteGenerated: async (): Promise<void> => {
+        for (const sessionID of generatedSessions) await client.session.delete({ sessionID });
       },
     },
   };

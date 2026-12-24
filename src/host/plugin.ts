@@ -125,6 +125,8 @@ const memoryPlugin: Plugin = {
       const detachBackup = attachBackupScheduler(runtime.storageReady);
       return async () => {
         detachBackup();
+        // dispose() waits for in-flight captures, but the host can exit before they finish.
+        await client.session.deleteGenerated();
         await dispose();
       };
     } catch (error) {
