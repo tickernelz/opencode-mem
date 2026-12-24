@@ -109,6 +109,18 @@ describe("applyModelOverride", () => {
     }
   });
 
+  it("finds a closing brace that is followed by comments", () => {
+    const content = `{\n  "webServerPort": 5000\n} // end\n/*\n}\n*/\n`;
+    const next = applyModelOverride(content, { providerID: "magpie", modelID: "deepseek-v4" });
+
+    expect(parse(next)).toEqual({
+      webServerPort: 5000,
+      opencodeProvider: "magpie",
+      opencodeModel: "deepseek-v4",
+    });
+    expect(next).toEndWith("} // end\n/*\n}\n*/\n");
+  });
+
   it("accepts model ids that contain a slash", () => {
     expect(MODEL_ID_PATTERN.test("auto/glm-5.3-flash")).toBe(true);
     expect(MODEL_ID_PATTERN.test("Inherit")).toBe(false);

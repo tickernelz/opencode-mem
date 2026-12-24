@@ -86,24 +86,17 @@ export function applyModelOverride(content: string, override: ModelOverride): st
   const missing = KEYS.filter(([, key]) => !found.has(key));
   if (missing.length === 0) return text;
 
-  let closing = -1;
-  for (let i = lines.length - 1; i >= 0; i--) {
-    if (lines[i]!.trim() === "}") {
-      closing = i;
-      break;
-    }
-  }
-  if (closing === -1) {
-    throw new Error("model-config: target file has no root object");
-  }
-
-  // The last token outside comments before the closing brace.
-  const insertAt = lines.slice(0, closing).join(eol).length + eol.length;
+  // The last two tokens outside comments: the root's closing brace and what it follows.
   let previous: RegExpExecArray | undefined;
-  for (const token of text
-    .slice(0, insertAt)
-    .matchAll(/"(?:[^"\\]|\\.)*"|\/\/.*|\/\*[\s\S]*?\*\/|\S/g)) {
-    if (!token[0].startsWith("//") && !token[0].startsWith("/*")) previous = token;
+  let closing: RegExpExecArray | undefined;
+  for (const token of text.matchAll(/"(?:[^"\\]|\\.)*"|\/\/.*|\/\*[\s\S]*?\*\/|\S/g)) {
+    if (token[0].startsWith("//") || token[0].startsWith("/*")) continue;
+    previous = closing;
+    closing = token;
+  }
+  const insertAt = closing ? text.lastIndexOf("\n", closing.index) + 1 : 0;
+  if (closing?.[0] !== "}" || text.slice(insertAt, closing.index).trim() !== "") {
+    throw new Error("model-config: target file has no root object");
   }
 
   const inserted = missing
