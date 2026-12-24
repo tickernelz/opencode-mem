@@ -343,7 +343,8 @@ export function createMemoryTool(
         case "forget": {
           if (!args.memoryId) return JSON.stringify({ success: false, error: "memoryId required" });
           const delRes = await memoryClient.deleteMemory(args.memoryId);
-          return JSON.stringify({ success: delRes.success, message: `Memory removed` });
+          if (!delRes.success) return JSON.stringify({ success: false, error: delRes.error });
+          return JSON.stringify({ success: true, message: `Memory removed` });
         }
 
         case "list-shards": {
