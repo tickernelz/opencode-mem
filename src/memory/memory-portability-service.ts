@@ -351,6 +351,11 @@ export class MemoryPortabilityService {
 
         await db.transaction("write", async (tx) => {
           for (const item of prepared) {
+            // A forgotten memory stays in the trash under the same id until it is purged.
+            await tx.execute({
+              sql: `DELETE FROM memories WHERE id = ? AND deleted_at IS NOT NULL`,
+              args: [item.record.id],
+            });
             await tursoVectorSearch.insertVectorInTransaction(tx, item.record);
             if (item.isPinned) {
               await tx.execute({

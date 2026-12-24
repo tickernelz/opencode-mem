@@ -151,6 +151,36 @@ describe("memory export/import portability", () => {
     expect(result.rejected?.[0]?.id).toBe("mem_portable");
   });
 
+  it("restores exported memories that are in the trash", async () => {
+    await stubEmbedding();
+    const { hash } = await setupProject();
+    const outputPath = join(baseDir, "memories.json");
+    const { memoryPortabilityService } =
+      await import("../../src/memory/memory-portability-service.js");
+    const { tursoShardManager } = await import("../../src/storage/turso/shard-manager.js");
+    const { tursoConnectionManager } =
+      await import("../../src/storage/turso/connection-manager.js");
+    const { tursoVectorSearch } = await import("../../src/storage/turso/vector-search.js");
+    await memoryPortabilityService.exportMemories({ currentDirectory: projectDir, outputPath });
+
+    const [shard] = await tursoShardManager.getAllShards("project", hash);
+    const db = await tursoConnectionManager.getConnection(shard!.dbPath);
+    expect(await tursoVectorSearch.softDeleteVector(db, "mem_portable")).toBe(true);
+
+    const result = await memoryPortabilityService.importMemories({
+      currentDirectory: projectDir,
+      inputPath: outputPath,
+    });
+    expect(result.success).toBe(true);
+    expect(result.imported).toBe(1);
+
+    const row = await tursoVectorSearch.getMemoryById(db, "mem_portable");
+    expect(String(row!.content)).toBe("portable architecture decision");
+    expect(Number(row!.is_pinned)).toBe(1);
+    expect(await tursoVectorSearch.listDeletedMemories(db, 10)).toHaveLength(0);
+    expect((await tursoShardManager.getActiveShard("project", hash))!.vectorCount).toBe(1);
+  });
+
   it("aborts on ownership loss mid-embedding without importing any records", async () => {
     await stubEmbedding();
     await setupProject();
