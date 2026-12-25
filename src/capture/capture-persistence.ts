@@ -99,6 +99,23 @@ export async function persistAutoCaptureMemory(
   );
 }
 
+/** Rewrites the memory of an earlier capture, unless it was pinned or moved to the trash since. */
+export async function updateCapturedMemory(
+  memoryId: string,
+  summaryWithTags: string,
+  type: string,
+  tags: string[],
+  containerTag: string,
+  metadata: Record<string, unknown>
+): Promise<{ success: boolean; id?: string; error?: string; action: string }> {
+  return applyUpdateOnCaptureDecision(
+    memoryClient as any,
+    { action: "update", targetId: memoryId },
+    { summary: summaryWithTags, type, tags, containerTag, metadata: metadata as any },
+    new Set([memoryId])
+  );
+}
+
 async function decideUpdateOnCapture(
   ctx: MemPluginInput,
   directory: string,

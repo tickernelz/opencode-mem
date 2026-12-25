@@ -237,6 +237,10 @@ not proof that a command, test, or task succeeded: summaries must distinguish pl
 failures, observed results and unverified claims. Useful failure/recovery lessons can be
 remembered; routine command failures need not produce memories.
 
+An answer lasts until your next prompt, so work the agent does after a background command or
+agent reports back belongs to the same memory. If it happens after the capture, the next idle
+summarizes the whole answer again and rewrites that memory.
+
 Tool results are privacy-filtered before truncation, limited to 2 KiB per result and 16 KiB
 for the whole tool-evidence block (or less under a small context budget). Up to 32 calls are
 retained, preserving early and recent attempts and explicitly marking omissions. File
