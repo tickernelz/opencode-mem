@@ -121,6 +121,23 @@ describe("applyModelOverride", () => {
     expect(next).toEndWith("} // end\n/*\n}\n*/\n");
   });
 
+  it("updates only root keys and preserves comments beside the closing brace", () => {
+    const content = `{
+  "nested": {
+    "opencodeModel": "keep"
+  },
+  /* active */ "opencodeProvider": "old" /* note
+  */ } // end`;
+    const next = applyModelOverride(content, { providerID: "magpie", modelID: "new" });
+    expect(parse(next)).toEqual({
+      nested: { opencodeModel: "keep" },
+      opencodeProvider: "magpie",
+      opencodeModel: "new",
+    });
+    expect(next).toContain('/* active */ "opencodeProvider": "magpie", /* note');
+    expect(next).toEndWith("} // end");
+  });
+
   it("accepts model ids that contain a slash", () => {
     expect(MODEL_ID_PATTERN.test("auto/glm-5.3-flash")).toBe(true);
     expect(MODEL_ID_PATTERN.test("Inherit")).toBe(false);
