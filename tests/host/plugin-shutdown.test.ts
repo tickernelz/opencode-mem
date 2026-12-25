@@ -47,13 +47,34 @@ describe("plugin shutdown", () => {
       })
     );
     const finished = await client.session.create();
-    await client.session.create();
+    const aborted = await client.session.create();
+    await client.session.abort({ sessionID: aborted.data.id });
     await client.session.create();
     await client.session.delete({ sessionID: finished.data.id });
 
     await client.session.deleteGenerated();
 
     expect(removed).toEqual(["ses_capture_1", "ses_capture_2", "ses_capture_3"]);
+  });
+
+  it("does not try to remove synthetic fallback IDs on shutdown", async () => {
+    let attempts = 0;
+    const client = createMemHostClient(
+      createContext({
+        session: {
+          create: async () => {
+            throw new Error("unsupported");
+          },
+          remove: async () => {
+            attempts++;
+          },
+        },
+      })
+    );
+    const created = await client.session.create();
+    await client.session.delete({ sessionID: created.data.id });
+    await client.session.deleteGenerated();
+    expect(attempts).toBe(0);
   });
 
   it("retries a failed capture-session delete at shutdown", async () => {

@@ -229,7 +229,7 @@ async function showToastViaRpc(
  * used by the shared opencode-mem implementation.
  */
 export function createMemHostClient(ctx: Context, toastRpc?: ToastEmitter) {
-  const generatedSessions = new Set<string>();
+  const generatedSessions = new Map<string, "real" | "synthetic">();
 
   const client = {
     app: { log: async () => ({ data: true }) },
@@ -278,10 +278,7 @@ export function createMemHostClient(ctx: Context, toastRpc?: ToastEmitter) {
         };
       },
       create: async (input?: { directory?: string }) => {
-        // Prefer a real transient session so providers that abort on the
-        // sessionless Generate API (notably Google/Gemini) can use
-        // session.generate. Fall back to a synthetic id for the same
-        // create/prompt/delete contract when session.create is unavailable.
+        // Gemini may abort sessionless generation. Synthetic IDs are local fallbacks only.
         try {
           const session = await ctx.session.create({
             title: "opencode-mem-capture",
@@ -291,11 +288,11 @@ export function createMemHostClient(ctx: Context, toastRpc?: ToastEmitter) {
             },
           });
           const id = session.id;
-          generatedSessions.add(id);
+          generatedSessions.set(id, "real");
           return { data: { id } };
         } catch {
           const id = randomUUID();
-          generatedSessions.add(id);
+          generatedSessions.set(id, "synthetic");
           return { data: { id } };
         }
       },
@@ -374,10 +371,8 @@ export function createMemHostClient(ctx: Context, toastRpc?: ToastEmitter) {
       },
       abort: async (input: any) => {
         const sessionID = sessionIDFrom(input);
-        if (sessionID && generatedSessions.has(sessionID)) {
-          generatedSessions.delete(sessionID);
-          return { data: true };
-        }
+        // Aborting generation does not remove the host session.
+        if (sessionID && generatedSessions.has(sessionID)) return { data: true };
         if (sessionID) {
           const result = await ctx.session.interrupt({ sessionID });
           return { data: result.interrupted };
@@ -386,7 +381,9 @@ export function createMemHostClient(ctx: Context, toastRpc?: ToastEmitter) {
       },
       delete: async (input: any) => {
         const sessionID = sessionIDFrom(input);
-        if (sessionID) {
+        if (sessionID && generatedSessions.get(sessionID) === "synthetic") {
+          generatedSessions.delete(sessionID);
+        } else if (sessionID) {
           try {
             await ctx.session.remove({ sessionID });
             generatedSessions.delete(sessionID);
@@ -398,7 +395,9 @@ export function createMemHostClient(ctx: Context, toastRpc?: ToastEmitter) {
       },
       /** Deletes transient sessions that are still open. */
       deleteGenerated: async (): Promise<void> => {
-        for (const sessionID of generatedSessions) await client.session.delete({ sessionID });
+        await Promise.all(
+          Array.from(generatedSessions.keys(), (sessionID) => client.session.delete({ sessionID }))
+        );
       },
     },
   };
