@@ -345,8 +345,14 @@ async function capturePrompt(
             );
 
         if (result.success) {
-          await userPromptManager.linkMemoryToPrompt(prompt.id, result.id!);
-          await userPromptManager.markAsCaptured(prompt.id);
+          if (result.action === "skip") {
+            lastCaptures.delete(sessionID);
+            return;
+          }
+          if (!memoryId) {
+            await userPromptManager.linkMemoryToPrompt(prompt.id, result.id!);
+            await userPromptManager.markAsCaptured(prompt.id);
+          }
           claimedPromptId = null;
           // update-on-capture may have rewritten the memory of another prompt: leave that one alone.
           if (answerSize !== undefined && (memoryId || result.action !== "update")) {
@@ -394,7 +400,7 @@ async function capturePrompt(
       } catch (error) {
         host.messages = undefined;
         savedEvidence = null;
-        await userPromptManager.recordFailedAttempt(prompt.id);
+        if (!memoryId) await userPromptManager.recordFailedAttempt(prompt.id);
 
         if (attempt < maxRetries) {
           log(`Auto-capture warning (attempt ${attempt}/${maxRetries})`, {

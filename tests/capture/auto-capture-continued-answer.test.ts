@@ -48,7 +48,7 @@ mock.module(${JSON.stringify(u("src/memory/client.js"))}, () => ({
     // Capture ids are stable, so a second add for the same prompt keeps the stored memory.
     addMemory: async (content, _tag, { promptId }) => {
       const id = "memory-" + promptId;
-      memories[id] ??= { id, content, isPinned: false };
+      memories[id] ??= { id, content, isPinned: false, containerTag: _tag };
       return { success: true, id };
     },
     getMemoryById: async (id) => ({ success: id in memories, memory: memories[id] }),
@@ -184,6 +184,25 @@ await idle();
     expect(requests).toHaveLength(4);
     expect(memories).toEqual({ "memory-row1": "Second" });
     expect(prompts).toEqual([{ content: "Do it", captured: 1, memory: "memory-row1" }]);
+  }, 30_000);
+
+  it("never re-adds a purged memory or edits an ID belonging to another project", () => {
+    for (const change of [
+      'delete memories["memory-row1"]',
+      'memories["memory-row1"].containerTag = "other"',
+    ]) {
+      const { memories } = run(`
+answers.push(feature("First"), feature("Second"));
+ask("Do it");
+say("Working");
+await idle();
+${change};
+notice("a");
+say("Done");
+await idle();
+`);
+      expect(memories).toEqual(change.startsWith("delete") ? {} : { "memory-row1": "First" });
+    }
   }, 30_000);
 
   it("leaves a memory alone that was pinned since", () => {
