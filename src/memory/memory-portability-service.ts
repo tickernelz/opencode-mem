@@ -252,11 +252,26 @@ export class MemoryPortabilityService {
     const rejected: Array<{ id: string; reason: string }> = [];
     const skipped: Array<{ id: string; reason: string }> = [];
 
+    let trashShardId: number | undefined;
     for (const memory of document.memories) {
       for (const shard of targetShards) {
         if (!existsSync(shard.dbPath)) continue;
         const db = await tursoConnectionManager.getConnection(shard.dbPath);
-        const existing = await tursoVectorSearch.getMemoryById(db, memory.id);
+        const existing = await tursoVectorSearch.getMemoryById(db, memory.id, {
+          includeDeleted: true,
+        });
+        if (existing?.deleted_at != null) {
+          // Only the active shard participates in the atomic import transaction.
+          if (!shard.isActive) {
+            rejected.push({
+              id: memory.id,
+              reason: "memory is in the trash on a read-only shard; restore or purge it first",
+            });
+            break;
+          }
+          trashShardId = shard.id;
+          continue;
+        }
         if (existing) {
           rejected.push({
             id: memory.id,
@@ -344,6 +359,9 @@ export class MemoryPortabilityService {
       // refuses writes while our own operation lock is held.
       await tursoShardManager.withScopeWriteLock(scope, hash, async () => {
         let shard = await tursoShardManager.getActiveShard(scope, hash);
+        if (trashShardId !== undefined && trashShardId !== shard?.id) {
+          throw new Error("Target shard changed during import; retry the import");
+        }
         if (!shard) {
           shard = await tursoShardManager.createShard(scope, hash, 0);
         }
@@ -351,6 +369,11 @@ export class MemoryPortabilityService {
 
         await db.transaction("write", async (tx) => {
           for (const item of prepared) {
+            // A forgotten memory stays in the trash under the same id until it is purged.
+            await tx.execute({
+              sql: `DELETE FROM memories WHERE id = ? AND deleted_at IS NOT NULL`,
+              args: [item.record.id],
+            });
             await tursoVectorSearch.insertVectorInTransaction(tx, item.record);
             if (item.isPinned) {
               await tx.execute({
