@@ -58,8 +58,9 @@ describe("auto-capture missing session context", () => {
   it("retains eligibility across unavailable idles and captures once context returns", () => {
     const result = run({ recover: true, priorAttempts: 2 });
     expect(result.first.counters.failed).toBe(0);
+    // The idle after the capture reads the session once more to look for later work.
     expect(result.counters).toMatchObject({
-      fetch: 3,
+      fetch: 4,
       summary: 1,
       persist: 1,
       failed: 0,

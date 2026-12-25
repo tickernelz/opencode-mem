@@ -7,6 +7,7 @@ import {
   MAX_CAPTURE_TOOL_CALLS,
   type ToolCallInfo,
 } from "./capture-tool-evidence.js";
+import { filterInjectedParts } from "./injected-prompt-filter.js";
 
 const MAX_TOOL_INPUT_LENGTH = 100;
 const DEFAULT_AUTO_CAPTURE_MAX_CONTEXT_BYTES = 131072;
@@ -15,23 +16,61 @@ const SUMMARY_REQUEST_OVERHEAD_BYTES = 1024;
 const SUMMARY_OUTPUT_RESERVE_BYTES = 16384;
 const SUMMARY_ANALYSIS_SUFFIX = `Analyze this conversation. If it contains technical work (code, bugs, features, decisions), create a concise summary and relevant tags. If it's non-technical (greetings, casual chat, incomplete requests), return type="skip" with empty summary.`;
 
+/**
+ * Background results, restarts and changed skills reach the transcript as user messages too, and
+ * the assistant goes on with the same request after them. Only a message that the prompt hook
+ * records as a prompt of its own ends the answer to the previous one.
+ */
+function isAuthoredPrompt(message: any): boolean {
+  if (message.info?.role !== "user") return false;
+  const parts = message.parts ?? [];
+  const { filterInjectedPrompts, injectionMarkers } = CONFIG.chatMessage ?? {};
+  const markers = filterInjectedPrompts === false ? [] : injectionMarkers;
+  return parts.length === 0 || filterInjectedParts(parts, markers).length > 0;
+}
+
 function getAIResponseMessages(messages: any[], promptMessageId: string): any[] | null {
   const promptIndex = messages.findIndex((m: any) => m.info?.id === promptMessageId);
   if (promptIndex === -1) return null;
 
   const responseMessages: any[] = [];
   for (const message of messages.slice(promptIndex + 1)) {
-    if (message.info?.role === "user") break;
+    if (isAuthoredPrompt(message)) break;
     responseMessages.push(message);
   }
   return responseMessages;
 }
 
+/** How much the assistant wrote and called. Tool output that the host clears later does not count. */
+function getAnswerSize(window: any[]): number {
+  let size = 0;
+  for (const { info, parts } of window) {
+    if (info?.role !== "assistant" || info.summary || !Array.isArray(parts)) continue;
+    for (const part of parts) {
+      if (part.type === "tool") size += 1;
+      else if (part.type === "text") size += part.text?.length ?? 0;
+    }
+  }
+  return size;
+}
+
+/** A background command or agent reports its result in a notice: evidence like any tool outcome. */
+function asToolResult(message: any): any {
+  const text = message.parts?.[0]?.text;
+  if (message.info?.role !== "user" || !text?.startsWith("<background-result")) return message;
+  const state = { status: "completed", output: text };
+  return {
+    info: { ...message.info, role: "assistant" },
+    parts: [{ type: "tool", id: message.info.id, name: "background result", state }],
+  };
+}
+
 export function getPromptResponse(messages: any[], messageId: string) {
-  const window = getAIResponseMessages(messages, messageId);
-  if (!window?.length) return;
-  const content = extractAIContent(window);
-  if (content.textResponses.length || content.toolCalls.length) return content;
+  const window = getAIResponseMessages(messages, messageId) ?? [];
+  const size = getAnswerSize(window);
+  if (size === 0) return;
+  const content = extractAIContent(window.map(asToolResult));
+  if (content.textResponses.length || content.toolCalls.length) return { ...content, size };
 }
 
 export function extractAIContent(messages: any[]): {

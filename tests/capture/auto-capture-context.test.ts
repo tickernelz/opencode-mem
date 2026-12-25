@@ -5,6 +5,8 @@ import {
   extractAIContent,
   getAutoCaptureMarkdownBudget,
 } from "../../src/capture/auto-capture.js";
+import { getPromptResponse } from "../../src/capture/capture-context.js";
+import { CONFIG } from "../../src/config.js";
 import { utf8ByteLength } from "../../src/shared/utils/context-limit.js";
 
 describe("buildMarkdownContext budgeting (#232)", () => {
@@ -146,5 +148,68 @@ describe("extractAIContent tool calls", () => {
     ]);
 
     expect(toolCalls[0]?.name).toBe("unknown");
+  });
+});
+
+describe("getPromptResponse", () => {
+  const user = (id: string, text: string, synthetic = false) => ({
+    info: { id, role: "user" },
+    parts: [{ type: "text", text, synthetic }],
+  });
+  const assistant = (id: string, text: string) => ({
+    info: { id, role: "assistant" },
+    parts: [{ type: "text", text }],
+  });
+
+  it("ends an answer at the next prompt of the user, not at a notice of the host", () => {
+    const messages = [
+      user("1", "first"),
+      assistant("2", "a"),
+      user("3", "New skills are available", true),
+      assistant("4", "b"),
+      user("5", "<system-reminder>Go on</system-reminder>"),
+      assistant("6", "c"),
+      user("7", "second"),
+      assistant("8", "d"),
+    ];
+
+    expect(getPromptResponse(messages, "1")?.textResponses).toEqual(["a", "b", "c"]);
+    expect(getPromptResponse(messages, "7")?.textResponses).toEqual(["d"]);
+  });
+
+  it("ends an answer at injected prompts when those are recorded as prompts", () => {
+    const messages = [
+      user("1", "first"),
+      assistant("2", "a"),
+      user("3", "New skills are available", true),
+      assistant("4", "b"),
+      user("5", "<system-reminder>Go on</system-reminder>"),
+      assistant("6", "c"),
+    ];
+    const original = CONFIG.chatMessage.filterInjectedPrompts;
+    CONFIG.chatMessage.filterInjectedPrompts = false;
+    try {
+      expect(getPromptResponse(messages, "1")?.textResponses).toEqual(["a", "b"]);
+      expect(getPromptResponse(messages, "5")?.textResponses).toEqual(["c"]);
+    } finally {
+      CONFIG.chatMessage.filterInjectedPrompts = original;
+    }
+  });
+
+  it("reads a background result as a tool outcome, but not as an answer of its own", () => {
+    const result = user(
+      "3",
+      '<background-result kind="shell">\n2 tests failed\n</background-result>',
+      true
+    );
+    const answer = getPromptResponse(
+      [user("1", "test it"), assistant("2", "Started"), result],
+      "1"
+    );
+
+    expect(answer?.toolCalls).toHaveLength(1);
+    expect(answer?.toolCalls[0]).toMatchObject({ name: "background result", status: "completed" });
+    expect(answer?.toolCalls[0]?.output).toContain("2 tests failed");
+    expect(getPromptResponse([user("1", "test it"), result], "1")).toBeUndefined();
   });
 });

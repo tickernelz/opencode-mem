@@ -118,6 +118,12 @@ Troubleshooting:
   replay reuses the prior memory, including soft-deleted records, instead of inserting or
   resurrecting it. This does not claim distributed exactly-once semantics for optional
   semantic update/supersede operations or every multi-process crash interleaving.
+- Work that goes on after a capture without a new prompt, for example after a background
+  result, is captured at the next idle: the whole answer is summarized again and the same
+  memory is rewritten. A memory that was pinned or trashed in the meantime stays as it is.
+  The last capture of a session is remembered only while the plugin runs, and its prompt has
+  to be in the live transcript: after a plugin reload, or once a compaction removed the
+  prompt, the earlier memory is kept unchanged. Saved evidence does not include such work.
 - If auto-capture reports that a provider is not connected, confirm the provider name with `opencode providers list` and configure that provider in opencode first.
 - If a proxy or custom provider returns plain text instead of structured/tool output, choose another model/provider or use one of the manual provider modes above.
 - `openai-chat`: For models that reject `temperature`, add `"memoryTemperature": false` when using manual API configuration.

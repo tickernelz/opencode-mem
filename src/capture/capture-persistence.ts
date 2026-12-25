@@ -1,5 +1,6 @@
 import type { MemPluginInput } from "../host/mem-host.js";
 import { randomUUID } from "node:crypto";
+import type { MemoryType } from "../types/index.js";
 import { log, serializeError } from "../shared/logger.js";
 import { CONFIG } from "../config.js";
 import { loadOpencodeProvider } from "../ai/opencode-provider-loader.js";
@@ -97,6 +98,42 @@ export async function persistAutoCaptureMemory(
     },
     new Set(candidates.map((c) => c.id))
   );
+}
+
+/** Rewrites the memory of an earlier capture, unless it was pinned or moved to the trash since. */
+export async function updateCapturedMemory(
+  memoryId: string,
+  summaryWithTags: string,
+  type: string,
+  tags: string[],
+  containerTag: string,
+  metadata: Record<string, unknown>
+): Promise<{ success: boolean; id?: string; error?: string; action: string }> {
+  // Unlike a new capture, a continuation must never fall back to adding a memory.
+  const existing = await memoryClient.getMemoryById(memoryId);
+  if (!existing.success && existing.error !== "Memory not found") {
+    return { success: false, action: "update", error: existing.error };
+  }
+  if (
+    !existing.success ||
+    existing.memory.isPinned ||
+    existing.memory.containerTag !== containerTag
+  ) {
+    return { success: true, action: "skip" };
+  }
+  const result = await memoryClient.updateMemory(memoryId, {
+    content: summaryWithTags,
+    type: type as MemoryType,
+    tags,
+    metadataPatch: {
+      source: "auto-capture",
+      updatedByCapture: true,
+      promptId: metadata.promptId,
+      sessionID: metadata.sessionID,
+      captureTimestamp: metadata.captureTimestamp,
+    },
+  });
+  return { ...result, id: memoryId, action: "update" };
 }
 
 async function decideUpdateOnCapture(

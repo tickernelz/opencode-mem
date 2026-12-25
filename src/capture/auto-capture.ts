@@ -12,7 +12,7 @@ import {
   getPromptResponse,
 } from "./capture-context.js";
 import { generateSummary } from "./capture-summary.js";
-import { persistAutoCaptureMemory } from "./capture-persistence.js";
+import { persistAutoCaptureMemory, updateCapturedMemory } from "./capture-persistence.js";
 
 export {
   buildMarkdownContext,
@@ -27,7 +27,27 @@ interface CaptureHost {
   messages?: any[];
 }
 
+interface LastCapture {
+  directory: string;
+  prompt: UserPrompt;
+  /** null when the summary was skipped, which also deleted the prompt. */
+  memoryId: string | null;
+  answerSize: number;
+}
+
 const RETRY_BASE_DELAY_MS = 2000;
+const MAX_LAST_CAPTURES = 200;
+
+// Work can go on after a capture without a new prompt, e.g. when a background command reports
+// back. The last capture of each session is kept so that the next idle can summarize the longer
+// answer as a whole.
+const lastCaptures = new Map<string, LastCapture>();
+
+function rememberCapture(sessionID: string, capture: LastCapture): void {
+  lastCaptures.delete(sessionID);
+  lastCaptures.set(sessionID, capture);
+  if (lastCaptures.size > MAX_LAST_CAPTURES) lastCaptures.delete(lastCaptures.keys().next().value!);
+}
 
 // Serializes captures across sessions. Replacing the old module-wide boolean
 // (which silently dropped any session whose idle fired while another capture
@@ -79,12 +99,47 @@ export function awaitCaptureDrain(): Promise<void> {
   return captureChain;
 }
 
+async function continueLastCapture(
+  ctx: MemPluginInput,
+  sessionID: string,
+  directory: string
+): Promise<void> {
+  const last = lastCaptures.get(sessionID);
+  if (!last || last.directory !== directory || !CONFIG.autoCaptureProviderStatus.ready) return;
+
+  const response = await ctx.client.session
+    .messages({ path: { id: sessionID } })
+    .catch(() => undefined);
+  const messages = response?.data;
+  if (!Array.isArray(messages)) return;
+  const content = getPromptResponse(messages, last.prompt.messageId);
+  if (!content || content.size <= last.answerSize) return;
+
+  let prompt: UserPrompt | null = last.prompt;
+  if (!last.memoryId) {
+    // Put the deleted prompt back, so that it gets a normal capture.
+    const { messageId, providerId, modelId } = prompt;
+    await userPromptManager.savePrompt(sessionID, messageId, directory, prompt.content);
+    if (providerId && modelId) {
+      await userPromptManager.setPromptModel(messageId, providerId, modelId);
+    }
+    prompt = await userPromptManager.getPendingPromptForMessage(sessionID, messageId, directory);
+    if (!prompt) return;
+  }
+  const maxRetries = CONFIG.autoCaptureMaxRetries ?? CAPTURE_DEFAULTS.autoCaptureMaxRetries;
+  const host: CaptureHost = { unavailable: false, messages };
+  await capturePrompt(ctx, sessionID, directory, prompt, maxRetries, host, false, last.memoryId);
+}
+
 async function runAutoCapture(
   ctx: MemPluginInput,
   sessionID: string,
   directory: string,
   preferSavedEvidence = false
 ): Promise<void> {
+  if (preferSavedEvidence) lastCaptures.delete(sessionID);
+  else await continueLastCapture(ctx, sessionID, directory);
+
   const prompts = await userPromptManager.getUncapturedPromptsForSession(sessionID);
   if (prompts.length === 0) {
     return;
@@ -125,6 +180,7 @@ function buildEvidenceContext(prompt: UserPrompt, savedEvidence: string): string
   );
 }
 
+/** With a memoryId the prompt was captured before: that memory is rewritten, without a new claim. */
 async function capturePrompt(
   ctx: MemPluginInput,
   sessionID: string,
@@ -132,7 +188,8 @@ async function capturePrompt(
   prompt: UserPrompt,
   maxRetries: number,
   host: CaptureHost,
-  preferSavedEvidence = false
+  preferSavedEvidence = false,
+  memoryId: string | null = null
 ): Promise<void> {
   let claimedPromptId: string | null = null;
   let attempt = prompt.capture_attempts || 0;
@@ -144,10 +201,12 @@ async function capturePrompt(
       ? await userPromptManager.getCaptureEvidence(prompt.id, directory)
       : null;
     if (host.unavailable && !savedEvidence) return;
-    if (!(await userPromptManager.claimPrompt(prompt.id))) {
-      return;
+    if (!memoryId) {
+      if (!(await userPromptManager.claimPrompt(prompt.id))) {
+        return;
+      }
+      claimedPromptId = prompt.id;
     }
-    claimedPromptId = prompt.id;
 
     while (attempt < maxRetries) {
       attempt++;
@@ -159,6 +218,7 @@ async function capturePrompt(
         phase = "context";
         const tags = getTags(directory);
         let context: string | undefined;
+        let answerSize: number | undefined;
         let missingError: unknown;
         if (!preferSavedEvidence && !host.unavailable) {
           try {
@@ -174,11 +234,13 @@ async function capturePrompt(
               if (!content) return;
               host.messages = response.data;
             }
+            answerSize = content.size;
             context = buildMarkdownContext(
               prompt.content,
               content.textResponses,
               content.toolCalls,
-              await getLatestProjectMemory(tags.project.tag),
+              // The latest memory would be the one that is about to be rewritten.
+              memoryId ? null : await getLatestProjectMemory(tags.project.tag),
               getAutoCaptureMarkdownBudget()
             );
           } catch (error) {
@@ -232,8 +294,11 @@ async function capturePrompt(
             sessionID,
             type: summaryResult?.type,
           });
-          await userPromptManager.deletePrompt(prompt.id);
+          if (!memoryId) await userPromptManager.deletePrompt(prompt.id);
           claimedPromptId = null;
+          if (answerSize !== undefined) {
+            rememberCapture(sessionID, { directory, prompt, memoryId, answerSize });
+          }
           return;
         }
 
@@ -258,22 +323,41 @@ async function capturePrompt(
           gitRepoUrl: tags.project.gitRepoUrl,
         };
 
-        const result = await persistAutoCaptureMemory(
-          ctx,
-          directory,
-          sessionID,
-          prompt,
-          summaryWithTags,
-          summaryResult.type,
-          summaryResult.tags || [],
-          tags.project.tag,
-          persistMeta
-        );
+        const result = memoryId
+          ? await updateCapturedMemory(
+              memoryId,
+              summaryWithTags,
+              summaryResult.type,
+              summaryResult.tags || [],
+              tags.project.tag,
+              persistMeta
+            )
+          : await persistAutoCaptureMemory(
+              ctx,
+              directory,
+              sessionID,
+              prompt,
+              summaryWithTags,
+              summaryResult.type,
+              summaryResult.tags || [],
+              tags.project.tag,
+              persistMeta
+            );
 
         if (result.success) {
-          await userPromptManager.linkMemoryToPrompt(prompt.id, result.id!);
-          await userPromptManager.markAsCaptured(prompt.id);
+          if (result.action === "skip") {
+            lastCaptures.delete(sessionID);
+            return;
+          }
+          if (!memoryId) {
+            await userPromptManager.linkMemoryToPrompt(prompt.id, result.id!);
+            await userPromptManager.markAsCaptured(prompt.id);
+          }
           claimedPromptId = null;
+          // update-on-capture may have rewritten the memory of another prompt: leave that one alone.
+          if (answerSize !== undefined && (memoryId || result.action !== "update")) {
+            rememberCapture(sessionID, { directory, prompt, memoryId: result.id!, answerSize });
+          }
           log("Auto-capture memory persisted", {
             promptId: prompt.id,
             sessionID,
@@ -316,7 +400,7 @@ async function capturePrompt(
       } catch (error) {
         host.messages = undefined;
         savedEvidence = null;
-        await userPromptManager.recordFailedAttempt(prompt.id);
+        if (!memoryId) await userPromptManager.recordFailedAttempt(prompt.id);
 
         if (attempt < maxRetries) {
           log(`Auto-capture warning (attempt ${attempt}/${maxRetries})`, {
