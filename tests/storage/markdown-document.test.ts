@@ -118,6 +118,28 @@ Body
     });
   });
 
+  it("distinguishes YAML comments from hashes and quotes in block tags", () => {
+    const raw = String.raw`---
+tags: # list
+  - wiki # note
+  - # empty
+  - C#
+  - "a # b" # note
+  - 'it''s'
+  - "say \"hi\""
+  - 1.10
+---
+Body`;
+    expect(parseMemoryMarkdown(raw).frontmatter.tags).toEqual([
+      "wiki",
+      "C#",
+      "a # b",
+      "it's",
+      'say "hi"',
+      "1.10",
+    ]);
+  });
+
   it("treats files without frontmatter as body-only", () => {
     const raw = "Just a plain note.\n\nSecond paragraph.";
     const parsed = parseMemoryMarkdown(raw);
