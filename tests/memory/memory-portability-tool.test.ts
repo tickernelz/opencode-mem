@@ -65,6 +65,8 @@ mock.module(${JSON.stringify(clientUrl)}, () => ({
       calls.import = { directory, inputPath, dryRun };
       return { success: true, dryRun: Boolean(dryRun), imported: 0 };
     },
+    deleteMemory: async (memoryId) =>
+      memoryId === "mem_1" ? { success: true } : { success: false, error: "Memory not found" },
     close() {},
   },
 }));
@@ -170,6 +172,17 @@ describe("memory portability tool modes", () => {
       dryRun: true,
     });
   }, 15000);
+
+  it("reports why forget failed instead of claiming the memory was removed", () => {
+    expect(runTool({ mode: "forget", memoryId: "mem_1" }).result).toEqual({
+      success: true,
+      message: "Memory removed",
+    });
+    expect(runTool({ mode: "forget", memoryId: "mem_typo" }).result).toEqual({
+      success: false,
+      error: "Memory not found",
+    });
+  });
 
   it("list-shards uses storage ready without embedding warmup", () => {
     const listed = runTool({ mode: "list-shards" });
