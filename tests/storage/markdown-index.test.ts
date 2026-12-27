@@ -94,4 +94,20 @@ assert.equal(result.unchanged, 11);
 assert.deepEqual(calls, [["project", ""], ["user", ""]]);
 `);
   });
+
+  it("indexes the tags of a note written by another editor, also when it was indexed without them", () => {
+    scenario(String.raw`
+const { mkdirSync } = await import("node:fs");
+mkdirSync(CONFIG.markdownPath);
+writeFileSync(filePath("wiki"), '---\nid: "wiki"\ncontainerTag: "' + tag + '"\ntags:\n  - wiki\n  - project/alpha\n---\n\nExternal');
+assert.equal((await reconcileMarkdownVault()).upserted, 1);
+const {db, row} = await indexed("wiki");
+assert.equal(row.tags, "wiki,project/alpha");
+assert.equal((await reconcileMarkdownVault()).unchanged, 1);
+await db.run("UPDATE memories SET tags = NULL, tags_vector = NULL");
+assert.equal((await reconcileMarkdownVault()).upserted, 1);
+assert.equal((await indexed("wiki")).row.tags, "wiki,project/alpha");
+assert.equal((await reconcileMarkdownVault()).unchanged, 1);
+`);
+  });
 });

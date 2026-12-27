@@ -85,6 +85,19 @@ function parseYamlScalar(raw: string): string | number | boolean {
   return trimmed;
 }
 
+function parseBlockTag(raw: string): string {
+  // A hash inside a quoted scalar or a word is part of the tag, not a comment.
+  if (raw.startsWith("#")) return "";
+  const quoted = /^("(?:[^"\\]|\\.)*"|'(?:[^']|'')*')(?:\s+#.*)?$/.exec(raw);
+  if (quoted) {
+    const value = quoted[1]!;
+    return value.startsWith("'")
+      ? value.slice(1, -1).replaceAll("''", "'").trim()
+      : String(parseYamlScalar(value)).trim();
+  }
+  return raw.replace(/\s+#.*$/, "").trim();
+}
+
 function parseTagsValue(raw: string): string[] {
   const trimmed = raw.trim();
   if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
@@ -141,9 +154,20 @@ export function parseMemoryMarkdown(raw: string): ParsedMemoryMarkdown {
   const yamlBlock = match[1] ?? "";
   const bodyRaw = match[2] ?? "";
   const frontmatter: MemoryMarkdownFrontmatter = {};
+  // Set while reading the "- item" lines below a bare "tags:", as Obsidian writes them.
+  let blockTags: string[] | undefined;
   for (const line of yamlBlock.split(/\r?\n/)) {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith("#")) continue;
+    if (blockTags) {
+      const item = /^-(?:\s+(.*))?$/.exec(trimmed);
+      if (item) {
+        const tag = parseBlockTag(item[1] ?? "");
+        if (tag) blockTags.push(tag);
+        continue;
+      }
+      blockTags = undefined;
+    }
     const colon = trimmed.indexOf(":");
     if (colon <= 0) continue;
     const key = trimmed.slice(0, colon).trim();
@@ -151,7 +175,12 @@ export function parseMemoryMarkdown(raw: string): ParsedMemoryMarkdown {
     if (!key) continue;
 
     if (key === "tags") {
-      frontmatter.tags = parseTagsValue(valueRaw);
+      if (!valueRaw || valueRaw.startsWith("#")) {
+        blockTags = [];
+        frontmatter.tags = blockTags;
+      } else {
+        frontmatter.tags = parseTagsValue(valueRaw);
+      }
       continue;
     }
     if (key === "createdAt" || key === "updatedAt") {
