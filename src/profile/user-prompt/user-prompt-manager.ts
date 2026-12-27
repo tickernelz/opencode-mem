@@ -1,5 +1,6 @@
 import { CAPTURE_DEFAULTS } from "../../capture/constants.js";
 import { isIdxDeleteMismatchError } from "../../storage/turso/error-classifiers.js";
+import { escapeLikePattern } from "../../storage/turso/vector-utils.js";
 import { CONFIG } from "../../config.js";
 import type { SqlValue } from "../../storage/turso/turso-db.js";
 import { log } from "../../shared/logger.js";
@@ -369,8 +370,8 @@ export class UserPromptManager extends PromptCaptureStore {
     limit: number = 20
   ): Promise<UserPrompt[]> {
     const db = await this.ready();
-    const params: SqlValue[] = [`%${query}%`];
-    let sql = `SELECT * FROM user_prompts WHERE content LIKE ? AND captured = 1`;
+    const params: SqlValue[] = [`%${escapeLikePattern(query)}%`];
+    let sql = `SELECT * FROM user_prompts WHERE content LIKE ? ESCAPE '\\' AND captured = 1`;
     if (projectPath) {
       sql += ` AND REPLACE(project_path, '\\', '/') = ?`;
       params.push(projectPath.replace(/\\/g, "/"));
