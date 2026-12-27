@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { askConfirm } from "$lib/confirm.svelte";
+  import DialogActions from "$lib/components/ui/dialog-actions.svelte";
   import {
     loadDraftHistory,
     type ManagedSkillDraft,
@@ -26,31 +26,13 @@
   let edit = $state<{ description: string; content: string } | null>(null);
   let history = $state<Promise<ManagedSkillDraft[]> | null>(null);
   let busy = $state(false);
+  let pending = $state<"publish" | "delete" | null>(null);
   const publishLabel = $derived(i18n.t(draft.deleted ? "draft-publish-delete" : "draft-publish"));
 
   async function apply(change: Parameters<SkillsStore["updateDraft"]>[1]) {
     if (busy) return;
     busy = true;
     try {
-      if (change.action === "publish" || change.action === "delete") {
-        const publishing = change.action === "publish";
-        const label = publishing ? publishLabel : i18n.t("btn-delete");
-        const confirmed = await askConfirm({
-          title: label,
-          detail: i18n.t(
-            !publishing
-              ? "draft-confirm-delete"
-              : draft.deleted
-                ? "draft-confirm-remove"
-                : "draft-confirm-publish",
-            { id: draft.id, revision: draft.revision }
-          ),
-          confirmLabel: label,
-          cancelLabel: i18n.t("btn-cancel"),
-          tone: publishing && !draft.deleted ? "default" : "danger",
-        });
-        if (!confirmed) return;
-      }
       if (await onUpdate(draft.id, change)) onClose();
     } finally {
       busy = false;
@@ -77,7 +59,18 @@
     if (!open) onClose();
   }}
 >
-  {#if edit}
+  {#if pending}
+    <p>
+      {i18n.t(
+        pending === "delete"
+          ? "draft-confirm-delete"
+          : draft.deleted
+            ? "draft-confirm-remove"
+            : "draft-confirm-publish",
+        { id: draft.id, revision: draft.revision }
+      )}
+    </p>
+  {:else if edit}
     <div class={STACK_FORM}>
       <FormField
         id="draft-description"
@@ -125,12 +118,24 @@
   {/if}
   {#snippet footer()}
     <div class={cn("flex flex-wrap justify-end", GAP)}>
-      {#if edit}
+      {#if pending}
+        <DialogActions
+          onCancel={() => {
+            if (!busy) pending = null;
+          }}
+          cancelLabel={i18n.t("btn-cancel")}
+          primaryLabel={pending === "delete" ? i18n.t("btn-delete") : publishLabel}
+          primaryVariant={pending === "delete" || draft.deleted ? "destructive" : "default"}
+          onPrimary={() => {
+            if (pending) void apply({ action: pending, revision: draft.revision });
+          }}
+        />
+      {:else if edit}
         <Button variant="outline" disabled={busy} onclick={() => (edit = null)}>
           {i18n.t("btn-cancel")}
         </Button>
         <Button
-          disabled={busy || !edit.content.trim()}
+          disabled={busy || !edit.description.trim() || !edit.content.trim()}
           onclick={() => edit && apply({ action: "edit", revision: draft.revision, ...edit })}
         >
           {i18n.t("btn-save")}
@@ -144,11 +149,7 @@
           >
             {i18n.t("skill-edit")}
           </Button>
-          <Button
-            variant="destructive"
-            disabled={busy}
-            onclick={() => apply({ action: "delete", revision: draft.revision })}
-          >
+          <Button variant="destructive" disabled={busy} onclick={() => (pending = "delete")}>
             {i18n.t("btn-delete")}
           </Button>
         {/if}
@@ -156,7 +157,7 @@
           <Button
             variant={draft.deleted ? "destructive" : "default"}
             disabled={busy}
-            onclick={() => apply({ action: "publish", revision: draft.revision })}
+            onclick={() => (pending = "publish")}
           >
             {publishLabel}
           </Button>

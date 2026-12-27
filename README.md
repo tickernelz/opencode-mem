@@ -355,6 +355,8 @@ Profile context limits are set by `userProfileInjectPreferences` (default `5`), 
 
 ### [Update-on-capture (optional)](docs/configuration.md#update-on-capture-optional)
 
+### [Agent-managed skills](docs/configuration.md#agent-managed-skills)
+
 ### [Dreaming (optional memory consolidation)](docs/configuration.md#dreaming-optional-memory-consolidation)
 
 ### [Choosing / configuring embeddings](docs/configuration.md#choosing--configuring-embeddings)
