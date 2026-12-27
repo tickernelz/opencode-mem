@@ -1,6 +1,8 @@
 <script lang="ts">
   import ScrollText from "@lucide/svelte/icons/scroll-text";
-  import type { SkillItem } from "$lib/stores/skills.svelte";
+  import type { ManagedSkillDraft, SkillsStore } from "$lib/stores/skills.svelte";
+  import Button from "$lib/components/ui/button.svelte";
+  import SkillReviewDialog from "./SkillReviewDialog.svelte";
   import Badge from "$lib/components/ui/badge.svelte";
   import EmptyState from "$lib/components/ui/empty-state.svelte";
   import MemoryActions from "$lib/components/explorer/MemoryActions.svelte";
@@ -10,20 +12,52 @@
   import { CARD_PAD, GAP, GAP_TIGHT, STACK, STACK_TIGHT, SURFACE_CARD } from "$lib/ui/styles";
   import { cn } from "$lib/utils";
 
-  type Props = {
-    skills?: SkillItem[];
-    filtered?: SkillItem[];
-    loading?: boolean;
-    onEdit?: (skill: SkillItem) => void;
-    onDelete?: (id: string) => void;
-  };
-
-  let { skills = [], filtered = skills, loading = false, onEdit, onDelete }: Props = $props();
+  let { store }: { store: SkillsStore } = $props();
+  let review = $state<ManagedSkillDraft | null>(null);
+  const { skills, filteredSkills: filtered, loading, drafts, draftsFailed } = $derived(store);
+  const byId = $derived(new Map(drafts.map((draft) => [draft.id, draft])));
+  const query = $derived(store.searchInput.trim().toLowerCase());
+  const visible = $derived(
+    drafts.filter((draft) => `${draft.id} ${draft.description}`.toLowerCase().includes(query))
+  );
 
   const i18n = useI18n();
 </script>
 
+{#snippet reviewButton(draft: ManagedSkillDraft)}
+  <Button size="sm" variant="outline" disabled={loading} onclick={() => (review = draft)}>
+    {i18n.t("draft-review")}
+  </Button>
+{/snippet}
+
 <div class={cn(STACK, "min-h-32")}>
+  <section class={STACK_TIGHT}>
+    <h2 class="font-semibold">{i18n.t("draft-section")}</h2>
+    {#if draftsFailed}
+      <Button variant="outline" disabled={loading} onclick={store.loadSkills}>
+        {i18n.t("draft-retry")}
+      </Button>
+    {:else if !visible.length}
+      <EmptyState>{i18n.t(loading ? "loading-init" : "draft-empty")}</EmptyState>
+    {/if}
+    {#each visible as draft (draft.id)}
+      <div class={cn(SURFACE_CARD, CARD_PAD, STACK_TIGHT)}>
+        <div class={cn("flex flex-wrap items-center", GAP)}>
+          <h3 class={cn(CARD_TITLE, "wrap-anywhere")}>{draft.id}</h3>
+          <Badge variant="outline">#{draft.revision} · {draft.source}</Badge>
+          {#if draft.deleted}<Badge variant="secondary">{i18n.t("draft-deleted")}</Badge>{/if}
+          {#if draft.publishedRevision !== null}
+            <Badge variant="secondary">
+              {i18n.t("draft-published", { revision: draft.publishedRevision })}
+            </Badge>
+          {/if}
+          {@render reviewButton(draft)}
+        </div>
+        <p class="text-sm wrap-anywhere">{draft.description}</p>
+      </div>
+    {/each}
+  </section>
+  <h2 class="font-semibold">{i18n.t("tab-skills")}</h2>
   {#if loading && skills.length === 0}
     <EmptyState>{i18n.t("loading-init")}</EmptyState>
   {:else if skills.length === 0}
@@ -49,16 +83,16 @@
                 <Badge variant="outline" class="shrink-0 text-[10px]">auto</Badge>
               {/if}
             </div>
-            <MemoryActions
-              id={skill.id}
-              showPin={false}
-              onEdit={onEdit
-                ? (_id) => {
-                    onEdit(skill);
-                  }
-                : undefined}
-              onDelete={onDelete ? (id) => onDelete(id) : undefined}
-            />
+            {#if byId.has(skill.id)}
+              {@render reviewButton(byId.get(skill.id)!)}
+            {:else if !(skill.id.startsWith("agent-") && (loading || draftsFailed))}
+              <MemoryActions
+                id={skill.id}
+                showPin={false}
+                onEdit={() => store.openEdit(skill)}
+                onDelete={store.deleteSkill}
+              />
+            {/if}
           </div>
           {#if skill.description}
             <p class="text-sm">{skill.description}</p>
@@ -71,3 +105,7 @@
     </div>
   {/if}
 </div>
+
+{#if review}
+  <SkillReviewDialog draft={review} onUpdate={store.updateDraft} onClose={() => (review = null)} />
+{/if}

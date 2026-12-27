@@ -83,6 +83,10 @@ describe("V2 skills bridge helpers", () => {
       enabled: false,
     });
 
+    const tools: string[] = [];
+    const { CONFIG } = await import("../../src/config.js");
+    const previous = CONFIG.agentSkills;
+    CONFIG.agentSkills = true;
     const registry = new Map<string, any>();
     let reloadCount = 0;
     const hooks = new Map<string, (event: any) => Promise<void>>();
@@ -94,7 +98,11 @@ describe("V2 skills bridge helpers", () => {
       },
       tool: {
         transform: async (callback: (editor: any) => void) => {
-          callback({ add() {} });
+          callback({
+            add(tool: { name: string }) {
+              tools.push(tool.name);
+            },
+          });
         },
       },
       skill: {
@@ -147,6 +155,8 @@ describe("V2 skills bridge helpers", () => {
       dispose: async () => {},
     });
 
+    CONFIG.agentSkills = previous;
+    expect(tools).toEqual(["memory", "skill_memory"]);
     expect([...registry.keys()].sort()).toEqual(["code-review"]);
     const registered = registry.get("code-review");
     expect(registered.name).toBe("Code Review");

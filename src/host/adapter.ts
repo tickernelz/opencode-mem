@@ -1,6 +1,8 @@
 import { isAbsolute, resolve } from "node:path";
 import type { Context } from "@opencode/plugin/promise/plugin";
 import { memoryToolDescription, type MemoryRuntime } from "../index.js";
+import { CONFIG } from "../config.js";
+import { skillMemoryTool } from "../skills/agent-skills.js";
 import { backupModes } from "../runtime/backup-tool.js";
 import { log } from "../shared/logger.js";
 import { onSkillsChanged, skillsManager } from "../skills/skills-manager.js";
@@ -97,7 +99,12 @@ export async function registerMemoryPlugin(ctx: Context, runtime: MemoryRuntime)
 
     await ctx.skill.transform((editor) => {
       for (const id of registeredSkillIds) {
-        if (!nextIds.has(id) && editor.get(id)) {
+        if (
+          !nextIds.has(id) &&
+          editor.get(id) &&
+          (!id.startsWith("agent-") ||
+            editor.get(id)?.path === resolve(skillsManager.skillPath(id)))
+        ) {
           editor.remove(id);
         }
       }
@@ -115,6 +122,9 @@ export async function registerMemoryPlugin(ctx: Context, runtime: MemoryRuntime)
         } as any;
 
         if (editor.get(skill.id)) {
+          // Never replace a same-named native skill with a managed procedure.
+          if (skill.id.startsWith("agent-") && editor.get(skill.id)?.path !== absolutePath)
+            continue;
           editor.update(skill.id, (entry) => {
             entry.name = payload.name;
             entry.description = payload.description;
@@ -166,6 +176,10 @@ export async function registerMemoryPlugin(ctx: Context, runtime: MemoryRuntime)
         ) as any,
     } as any)
   );
+
+  if (CONFIG.agentSkills) {
+    await ctx.tool.transform((editor) => editor.add(skillMemoryTool as any));
+  }
 
   const refreshSkills = async () => {
     try {

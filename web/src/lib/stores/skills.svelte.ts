@@ -16,6 +16,29 @@ export type SkillItem = {
   updatedAt: string;
 };
 
+export type ManagedSkillDraft = {
+  id: string;
+  description: string;
+  content: string;
+  revision: number;
+  deleted: boolean;
+  publishedRevision: number | null;
+  source: "agent" | "dreaming" | "user";
+};
+
+const draftsUrl = "/api/v2/skill-drafts";
+
+export async function loadDraftHistory(id: string) {
+  const result = await fetchAPI<{ items: ManagedSkillDraft[] }>(
+    `${draftsUrl}/${encodeURIComponent(id)}/history`
+  );
+  if (!result.success || !result.data) {
+    await toastApiResult(result, { failKey: "toast-skill-load-failed" });
+    return [];
+  }
+  return result.data.items;
+}
+
 export type SkillDraft = {
   name: string;
   description: string;
@@ -36,6 +59,8 @@ function emptyDraft(): SkillDraft {
 
 export function createSkillsStore() {
   let skills = $state<SkillItem[]>([]);
+  let drafts = $state<ManagedSkillDraft[]>([]);
+  let draftsFailed = $state(false);
   let loading = $state(false);
   let dialogOpen = $state(false);
   let editingId = $state<string | null>(null);
@@ -55,8 +80,13 @@ export function createSkillsStore() {
 
   async function loadSkills() {
     loading = true;
-    const result = await fetchAPI<{ items: SkillItem[] }>("/api/v2/skills");
+    const [result, managed] = await Promise.all([
+      fetchAPI<{ items: SkillItem[] }>("/api/v2/skills"),
+      fetchAPI<{ items: ManagedSkillDraft[] }>(draftsUrl),
+    ]);
     loading = false;
+    draftsFailed = !managed.success || !managed.data;
+    drafts = managed.success && managed.data ? managed.data.items : [];
     if (!result.success || !result.data) {
       await toastApiResult(result, { failKey: "toast-skill-load-failed" });
       return;
@@ -64,6 +94,23 @@ export function createSkillsStore() {
     skills = [...result.data.items].sort(
       (a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)
     );
+  }
+
+  async function updateDraft(
+    id: string,
+    change:
+      | { action: "restore" | "delete" | "publish"; revision: number }
+      | { action: "edit"; revision: number; description: string; content: string }
+  ) {
+    const result = await fetchAPI(`${draftsUrl}/${encodeURIComponent(id)}`, {
+      method: "POST",
+      body: JSON.stringify(change),
+    });
+    return toastApiResult(result, {
+      successKey: "toast-skill-save-success",
+      failKey: "toast-skill-save-failed",
+      onSuccess: loadSkills,
+    });
   }
 
   function openCreate() {
@@ -157,6 +204,13 @@ export function createSkillsStore() {
     get skills() {
       return skills;
     },
+    get drafts() {
+      return drafts;
+    },
+    get draftsFailed() {
+      return draftsFailed;
+    },
+    updateDraft,
     get filteredSkills() {
       return filteredSkills;
     },

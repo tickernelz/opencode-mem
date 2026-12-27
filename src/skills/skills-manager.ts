@@ -74,7 +74,7 @@ export class SkillsManager {
     this.db = db;
   }
 
-  private async getDb(): Promise<TursoDb> {
+  async getDb(): Promise<TursoDb> {
     await this.initialize();
     // Connection manager is authoritative: boot migrators may close/replace
     // skills.db underneath a cached TursoDb handle (encryption/engine rewrite).
@@ -118,6 +118,20 @@ export class SkillsManager {
   private async removeSkillFile(id: string): Promise<void> {
     const dir = dirname(this.skillPath(id));
     await rm(dir, { recursive: true, force: true });
+  }
+
+  async refreshPublished(id: string): Promise<void> {
+    const skill = await this.get(id);
+    if (skill?.enabled) await this.writeSkillFile(skill);
+    else await this.removeSkillFile(id);
+    notifySkillsChanged();
+  }
+
+  private async assertUnmanaged(id: string) {
+    const db = await this.getDb();
+    if (await db.get("SELECT 1 FROM skill_revisions WHERE id=? LIMIT 1", [id])) {
+      throw new Error("Use skill draft review for managed skills");
+    }
   }
 
   async list(options?: {
@@ -168,6 +182,7 @@ export class SkillsManager {
       throw new Error("Skill content is required");
     }
 
+    await this.assertUnmanaged(id);
     const existing = await this.get(id);
     if (existing) throw new Error(`Skill already exists: ${id}`);
 
@@ -198,6 +213,7 @@ export class SkillsManager {
   }
 
   async update(id: string, update: SkillUpdate): Promise<SkillRecord> {
+    await this.assertUnmanaged(id);
     const existing = await this.get(id);
     if (!existing) throw new Error(`Skill not found: ${id}`);
 
@@ -237,6 +253,7 @@ export class SkillsManager {
   }
 
   async delete(id: string): Promise<boolean> {
+    await this.assertUnmanaged(id);
     const existing = await this.get(id);
     if (!existing) return false;
     const db = await this.getDb();

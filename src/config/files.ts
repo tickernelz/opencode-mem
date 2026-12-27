@@ -37,6 +37,7 @@ export function loadConfigFromPaths(paths: string[]): FileConfig {
         const json = stripJsoncComments(content);
         const parsed = JSON.parse(json) as Record<string, unknown>;
         warnRemovedConfigKeys(parsed, path);
+
         return parsed as FileConfig;
       } catch {
         // ignore unreadable or invalid config files
@@ -90,6 +91,10 @@ const CONFIG_TEMPLATE = `{
 
   // Global only. Git sync disables automatic dreaming, not manual runs.
   "backup": { "enabled": false, "provider": "local", "git": { "autoApprove": false } },
+
+  // Global only. Dream proposals require agentSkills and are not published automatically.
+  "agentSkills": false,
+  "dreamSkills": false,
 
   // Background consolidation is opt-in. Manual runs remain available.
   "dreaming": { "enabled": false, "intervalHours": 24 },

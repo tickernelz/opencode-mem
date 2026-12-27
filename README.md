@@ -224,6 +224,8 @@ Rule of thumb: lasting always-on project instructions → `AGENTS.md`; growing w
 - Optional HTTP catalog for other OpenCode instances: `"skills": ["http://127.0.0.1:4747/skills/"]` (serves `/skills/index.json` and `/skills/<id>/<id>.md` — separate from the UI path).
 - REST: `GET/POST /api/v2/skills`, `GET/PUT/DELETE /api/v2/skills/:id`.
 
+**Agent-managed skills (opt-in):** Set `"agentSkills": true` in the global config and restart OpenCode. The `skill_memory` tool can propose reusable procedures, not publish them. Review, edit, publish or restore revisions in **Skills**. With `"dreamSkills": true`, successful Dreaming consolidations can also propose procedures. [Configuration and review workflow](docs/configuration.md#agent-managed-skills).
+
 ### Health stats
 
 The web UI's **Stats** tab (at `/stats`) shows memory-system health at a glance: totals per scope, per-shard memory counts with stale/missing-shard warnings and a same-tag duplication proxy, the active user-profile version, and a 14-day activity series (captures, skipped captures, profile/compaction injections, and errors bucketed by message) parsed from the plugin's own structured logs in `~/.opencode-mem/`. It is read-only — `GET /api/v2/stats` — and degrades per section if a database is unavailable, so it keeps reporting during incidents.
