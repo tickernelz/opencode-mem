@@ -10,6 +10,7 @@
     "fr": ".github/i18n/README.fr.md"
   },
   "untranslated": {
+    "Agent-managed skills": ["de", "zh", "ar", "tr", "nl", "fr"],
     "Backup & Sync": ["de", "zh", "ar", "tr", "nl", "fr"],
     "Backup & Sync (`backup`)": ["de", "zh", "ar", "tr", "nl", "fr"],
     "Memory credential redaction": ["de", "zh", "ar", "tr", "nl"]
@@ -108,6 +109,11 @@
       "slug": "configure/update-on-capture",
       "group": "Configure",
       "sections": ["Update-on-capture (optional)"]
+    },
+    {
+      "slug": "configure/agent-managed-skills",
+      "group": "Configure",
+      "sections": ["Agent-managed skills"]
     },
     {
       "slug": "configure/dreaming",

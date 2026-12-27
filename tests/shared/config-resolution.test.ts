@@ -61,6 +61,32 @@ describe("project-scoped config resolution", () => {
     expect(requestBody.stop).toEqual([",}", ",]"]);
   });
 
+  it.each([
+    [{}, false, false],
+    [{ dreamSkills: true }, false, false],
+    [{ agentSkills: "true", dreamSkills: true }, false, false],
+    [{ agentSkills: true }, true, false],
+    [{ agentSkills: true, dreamSkills: 1 }, true, false],
+    [{ agentSkills: true, dreamSkills: true }, true, true],
+  ] as const)(
+    "requires explicit global skill permissions: %j",
+    (global, agentSkills, dreamSkills) => {
+      files.exists().mockReturnValue(true);
+      files
+        .read()
+        .mockImplementation(
+          (p: unknown) =>
+            JSON.stringify(
+              normalizePath(p).includes(".opencode/opencode-mem")
+                ? { agentSkills: true, dreamSkills: true }
+                : global
+            ) as any
+        );
+      initConfig("/my/project");
+      expect(CONFIG).toMatchObject({ agentSkills, dreamSkills });
+    }
+  );
+
   it("keeps automatic cleanup policy under global configuration", () => {
     files.exists().mockReturnValue(true);
     files.read().mockImplementation((p: unknown) => {

@@ -113,10 +113,13 @@ export function buildConfig(fileConfig: FileConfig) {
     throw new Error('memoryBackend "markdown" requires markdownPath to be set');
   }
 
+  const agentSkills = fileConfig.agentSkills === true;
   const backup = normalizeBackup(fileConfig.backup);
   const syncing = backup.enabled && backup.provider === "git" && backup.git.mode === "sync";
   return {
     ...resolveTuning(fileConfig),
+    agentSkills,
+    dreamSkills: agentSkills && fileConfig.dreamSkills === true,
     backup,
     storagePath: expandPath(fileConfig.storagePath ?? DEFAULTS.storagePath),
     memoryBackend,

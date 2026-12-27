@@ -347,13 +347,7 @@
         {#await import("$lib/components/explorer/SkillsView.svelte")}
           {i18n.t("loading-init")}
         {:then { default: SkillsView }}
-          <SkillsView
-            skills={skills.skills}
-            filtered={skills.filteredSkills}
-            loading={skills.loading}
-            onEdit={skills.openEdit}
-            onDelete={skills.deleteSkill}
-          />
+          <SkillsView store={skills} />
         {:catch}
           {@render reloadView()}
         {/await}

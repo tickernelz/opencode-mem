@@ -11,6 +11,7 @@ import { tursoVectorSearch } from "../storage/turso/vector-search.js";
 import { formatTagsForEmbedding } from "../storage/turso/vector-utils.js";
 import { tryAcquireDreamingLock } from "./dreaming-lock.js";
 import { sanitizeMemoryContent } from "./privacy.js";
+import { dreamSkillsEnabled, maybeSubmitDreamSkill } from "./dreaming-skills.js";
 
 import {
   findNearDuplicateGroupsForDreaming,
@@ -157,7 +158,8 @@ export class DreamingService {
 
       for (const group of batch) {
         try {
-          const decision = await decideDreamingAction(group, directory);
+          const allowSkill = dreamSkillsEnabled();
+          const decision = await decideDreamingAction(group, directory, allowSkill);
 
           const memberIds = new Set([
             group.representative.id,
@@ -210,6 +212,7 @@ export class DreamingService {
           if (outcome.applied) {
             result.groupsMerged++;
             result.memoriesSoftDeleted += outcome.softDeleted;
+            if (allowSkill) await maybeSubmitDreamSkill(decision.skill, group, content);
           } else {
             result.groupsSkipped++;
           }

@@ -63,6 +63,8 @@ export const DEFAULTS: Required<
     defaultScope?: "project" | "all-projects";
   };
 } = {
+  agentSkills: false,
+  dreamSkills: false,
   backup: normalizeBackup(undefined),
   storagePath: join(DATA_DIR, "data"),
   memoryBackend: "database",

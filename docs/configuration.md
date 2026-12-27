@@ -139,6 +139,35 @@ Tip: with the default `Xenova/nomic-embed-text-v1`, `embeddingUseTaskPrefixes` i
 `embeddingUseTaskPrefixes: false`) so store and query vectors stay aligned. Optionally
 lower recall `similarityThreshold` if matches feel too strict.
 
+## Agent-managed skills
+
+In `~/.config/opencode/opencode-mem.jsonc` (both global-only, off by default), then restart OpenCode:
+
+```jsonc
+{
+  "agentSkills": true,
+  "dreamSkills": true, // optional; does not schedule Dreaming
+}
+```
+
+Use the native `skill` tool to load published procedures. Use `skill_memory` to propose changes:
+
+```ts
+skill_memory({ mode: "search", query: "mqtt" }); // or mode: "list"
+skill_memory({
+  mode: "create",
+  id: "agent-debug-mqtt",
+  description: "Diagnose intermittent MQTT disconnects",
+  content: "Check Wi-Fi signal, inspect keepalive settings, then verify reconnects.",
+});
+```
+
+Use `update` with the full replacement and latest `revision`, or `delete` with `id` and `revision`. List/search return up to 100 matching IDs and revision metadata, not unreviewed Markdown. IDs must start with `agent-` and use lowercase kebab case (64 characters total). Existing manual skills cannot be claimed. Identical writes reuse the revision; duplicate bodies under another active draft ID are rejected.
+
+In **Skills**, inspect the complete text before publishing: check for unsafe instructions, credentials and project details. Privacy filtering is best effort. Only publishing changes the shared catalog and `SKILL.md` (on demand, auto-invocation off). A proposed deletion also requires publication. Restore creates a new draft from history. Drafts and history persist in `skills.db` across projects sharing storage, even after deletion or disabling proposals; logical Skills backup exports live skills, not draft history.
+
+With both flags enabled, successful Dreaming merges, updates and supersedes may propose a procedure for the same review queue. This does not enable scheduled runs or cross-project grouping. No additional model call is made.
+
 ## Dreaming (optional memory consolidation)
 
 Opt-in background pass that finds **related** memories (similarity floor `0.75` by

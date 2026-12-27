@@ -185,6 +185,10 @@
     // "injectionMarkers": ["<my-plugin-banner>"],
   },
 
+  // Global only: propose shared skills for review. dreamSkills requires agentSkills.
+  "agentSkills": false,
+  "dreamSkills": false,
+
   // Opt-in background consolidation ("dreaming"): merge/update/supersede related
   // memories via LLM and soft-delete superseded rows into recoverable trash.
   "dreaming": {

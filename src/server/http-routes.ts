@@ -373,6 +373,12 @@ export async function routeRequest(req: Request, config: WebServerConfig): Promi
       return jsonResponse(result);
     }
 
+    if (path === "/api/v2/skill-drafts" || path.startsWith("/api/v2/skill-drafts/")) {
+      const { reviewRequest } = await import("../skills/skill-review.js");
+      const result = await reviewRequest(req, path);
+      return jsonResponse(result, result.success ? 200 : 400);
+    }
+
     if (path === "/api/v2/skills" && method === "GET") {
       const containerTag = url.searchParams.get("tag") || undefined;
       const enabledOnly = url.searchParams.get("enabledOnly") === "true";

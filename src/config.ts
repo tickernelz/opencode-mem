@@ -96,6 +96,8 @@ export function initConfig(directory: string, options?: { onlyIfChanged?: boolea
   assertProjectRemoteProviderConfigIsSafe(projectConfig);
   const projectOverrides = { ...projectConfig };
   delete projectOverrides.backup;
+  delete projectOverrides.agentSkills;
+  delete projectOverrides.dreamSkills;
   if (globalConfig.backup?.enabled === true) {
     delete projectOverrides.storagePath;
     delete projectOverrides.memoryBackend;

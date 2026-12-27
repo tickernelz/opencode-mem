@@ -357,6 +357,20 @@ export const SKILLS_MIGRATIONS: SchemaMigration[] = [
       { sql: `CREATE INDEX IF NOT EXISTS idx_skills_updated_at ON skills(updated_at DESC)` },
     ],
   },
+  {
+    version: 2,
+    description: "Reviewable agent skill revisions, separate from the live catalog",
+    statements: [
+      {
+        sql: `CREATE TABLE IF NOT EXISTS skill_revisions (
+      id TEXT NOT NULL, revision INTEGER NOT NULL, source TEXT NOT NULL,
+      description TEXT NOT NULL, content TEXT NOT NULL,
+      deleted INTEGER NOT NULL, published INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (id, revision)
+    )`,
+      },
+    ],
+  },
 ];
 
 export const AI_SESSIONS_MIGRATIONS: SchemaMigration[] = [

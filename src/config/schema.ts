@@ -30,6 +30,10 @@ export interface BackupConfig {
 }
 
 export interface OpenCodeMemConfig {
+  /** Global only. Allow agent-managed skill submissions. */
+  agentSkills?: boolean;
+  /** Global only. Allow dreaming to propose skills for review. Requires agentSkills. */
+  dreamSkills?: boolean;
   /** Global only. Project files cannot opt in or change backup destinations or scope. */
   backup?: {
     [K in keyof BackupConfig]?: BackupConfig[K] extends object

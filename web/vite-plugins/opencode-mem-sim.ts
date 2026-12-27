@@ -369,6 +369,11 @@ export function opencodeMemSimPlugin(simRoot: string): Plugin {
             return;
           }
 
+          if (pathname === "/api/v2/skill-drafts" && method === "GET") {
+            sendJson(res, 200, { success: true, data: { items: [] } });
+            return;
+          }
+
           if (pathname === "/api/v2/skills" && method === "GET") {
             const enabledOnly = url.searchParams.get("enabledOnly") === "true";
             const items = enabledOnly ? skills.filter((skill) => skill.enabled) : skills;
