@@ -11,26 +11,26 @@
     "check": "svelte-check --tsconfig ./tsconfig.app.json --threshold error"
   },
   "dependencies": {
-    "dompurify": "^3.5.1",
-    "marked": "^18.4.2"
+    "dompurify": "^3.5.2",
+    "marked": "^18.4.4"
   },
   "devDependencies": {
     "@fontsource-variable/jetbrains-mono": "^5.3.1",
-    "@lucide/svelte": "^1.94.0",
+    "@lucide/svelte": "^1.96.0",
     "@resvg/resvg-js": "^2.6.2",
-    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "@sveltejs/vite-plugin-svelte": "^7.4.0",
     "@tailwindcss/oxide": "4.3.5",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^26.6.12",
-    "bits-ui": "^2.24.1",
+    "bits-ui": "^2.24.3",
     "clsx": "^2.1.1",
-    "svelte": "^5.61.1",
-    "svelte-check": "^4.8.1",
+    "svelte": "^5.63.0",
+    "svelte-check": "^4.8.2",
     "tailwind-merge": "^3.7.3",
-    "tailwind-variants": "^4.1.0",
+    "tailwind-variants": "^4.2.0",
     "tailwindcss": "^4.3.5",
     "tw-animate-css": "^1.5.0",
     "typescript": "6.0.3",
-    "vite": "^8.4.4"
+    "vite": "^8.4.6"
   }
 }
