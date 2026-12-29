@@ -90,7 +90,7 @@ describe("handleSearch hybrid keyword and tag matching", () => {
 
       // Exceed the top-k vector scan (k = max(limit * 2, 32)) so orthogonal
       // keyword-only hits can only be recalled when queryText is forwarded.
-      for (let i = 0; i < 35; i++) {
+      for (let i = 0; i < 40; i++) {
         await tursoVectorSearch.insertVector(db, {
           id: `mem_filler_${i}`,
           content: `Unrelated background note ${i}.`,
@@ -100,6 +100,10 @@ describe("handleSearch hybrid keyword and tag matching", () => {
           updatedAt: now - 3000 - i,
         });
       }
+
+      // Filtered search requests 20 results and scans the nearest 40 vectors.
+      const nearest = await tursoVectorSearch.searchInShard(shard, queryVector, containerTag, 40);
+      expect(nearest.some((item) => item.id === "mem_kw_only")).toBe(false);
 
       embeddingService.warmup = async () => {};
       embeddingService.embedWithTimeout = async () => queryVector;
