@@ -3,6 +3,10 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+const childTimeoutMs = 20_000;
+// Let the child report its own timeout and leave time for Windows file cleanup.
+export const scenarioTimeoutMs = childTimeoutMs + 10_000;
+
 const source = (path: string) => JSON.stringify(new URL(`../../src/${path}`, import.meta.url).href);
 
 // Isolate real client/DB integration from the suite's process-wide module mocks.
@@ -84,7 +88,7 @@ try {
       env: { ...process.env, HOME: baseDir, USERPROFILE: baseDir, XDG_CONFIG_HOME: baseDir },
       stdout: "pipe",
       stderr: "pipe",
-      timeout: 20_000,
+      timeout: childTimeoutMs,
     });
     expect(result.exitCode, Buffer.from(result.stderr).toString()).toBe(0);
   } finally {

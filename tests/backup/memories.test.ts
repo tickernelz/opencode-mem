@@ -1,5 +1,7 @@
-import { test } from "bun:test";
-import { scenario } from "../storage/markdown-scenario.js";
+import { setDefaultTimeout, test } from "bun:test";
+import { scenario, scenarioTimeoutMs } from "../storage/markdown-scenario.js";
+
+setDefaultTimeout(scenarioTimeoutMs);
 
 const setup = `
 const {readMemories,validateMemory,applyMemory}=await import(${JSON.stringify(new URL("../../src/backup/memories.ts", import.meta.url).href)});
