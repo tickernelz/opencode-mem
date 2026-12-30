@@ -70,7 +70,7 @@ export async function handleSearch(
     if (filterTags.length > 0) {
       const seenMemoryKeys = new Set<string>();
       const promptById = new Map<string, any>();
-      for (const filterTag of filterTags) {
+      for (const filterTag of new Set(filterTags)) {
         const { scope, hash } = extractScopeFromTag(filterTag);
         const shards = await tursoShardManager.getAllShards(scope, hash);
         for (const shard of shards) {
@@ -93,6 +93,8 @@ export async function handleSearch(
           }
         }
         const projectPath = await getProjectPathFromTag(filterTag);
+        // An undefined path means global prompt search, not an empty project.
+        if (scope === "project" && !projectPath) continue;
         const prompts = await userPromptManager.searchPrompts(query, projectPath, pageSize * 2);
         for (const prompt of prompts) promptById.set(prompt.id, prompt);
       }

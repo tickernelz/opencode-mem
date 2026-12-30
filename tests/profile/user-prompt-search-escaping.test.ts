@@ -1,43 +1,26 @@
-import { afterAll, afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-
-const sandbox = mkdtempSync(join(tmpdir(), "opencode-mem-prompt-like-"));
-const originalHome = process.env.HOME;
-const originalUserProfile = process.env.USERPROFILE;
-process.env.HOME = sandbox;
-process.env.USERPROFILE = sandbox;
-
-const { UserPromptManager } = await import("../../src/profile/user-prompt/user-prompt-manager.js");
-
-afterAll(() => {
-  process.env.HOME = originalHome;
-  process.env.USERPROFILE = originalUserProfile;
-  try {
-    rmSync(sandbox, { recursive: true, force: true });
-  } catch {
-    // ignore
-  }
-});
+import { CONFIG } from "../../src/config.js";
+import { UserPromptManager } from "../../src/profile/user-prompt/user-prompt-manager.js";
+import { cleanupTursoTestDirectory } from "../storage/turso-test-utils.js";
 
 describe("UserPromptManager.searchPrompts LIKE escaping", () => {
-  let mgr: InstanceType<typeof UserPromptManager>;
-  let activeIds: string[];
+  let mgr: UserPromptManager;
+  let previousPath: string;
+  let sandbox: string;
 
   beforeEach(() => {
+    previousPath = CONFIG.storagePath;
+    sandbox = mkdtempSync(join(tmpdir(), "opencode-mem-prompt-like-"));
+    CONFIG.storagePath = sandbox;
     mgr = new UserPromptManager();
-    activeIds = [];
   });
 
   afterEach(async () => {
-    for (const id of activeIds) {
-      try {
-        await mgr.deletePrompt(id);
-      } catch {
-        // ignore
-      }
-    }
+    CONFIG.storagePath = previousPath;
+    await cleanupTursoTestDirectory(sandbox);
   });
 
   async function saveCaptured(content: string, projectPath = "/workspace/app") {
@@ -48,7 +31,6 @@ describe("UserPromptManager.searchPrompts LIKE escaping", () => {
       content
     );
     await mgr.markAsCaptured(id);
-    activeIds.push(id);
     return id;
   }
 

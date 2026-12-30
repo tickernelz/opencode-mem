@@ -107,7 +107,11 @@ describe("handleSearch hybrid keyword and tag matching", () => {
 
       embeddingService.warmup = async () => {};
       embeddingService.embedWithTimeout = async () => queryVector;
-      userPromptManager.searchPrompts = async () => [];
+      const promptQueries: string[] = [];
+      userPromptManager.searchPrompts = async (text) => {
+        promptQueries.push(text);
+        return [];
+      };
 
       for (const tagFilter of [containerTag, undefined]) {
         const ranked = await handleSearch("rate limit", tagFilter, 1, 10);
@@ -121,6 +125,8 @@ describe("handleSearch hybrid keyword and tag matching", () => {
         expect(recalled.success).toBe(true);
         expect(recalled.data?.items.some((item) => item.id === "mem_kw_only")).toBe(true);
       }
+      // The test shard has no project_path. Only unfiltered queries may search all prompts.
+      expect(promptQueries).toEqual(["rate limit", "unique-keyword-alpha"]);
     } finally {
       embeddingService.warmup = originalWarmup;
       embeddingService.embedWithTimeout = originalEmbedWithTimeout;
