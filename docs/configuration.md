@@ -84,6 +84,12 @@ These settings live under the `chatMessage` key in `~/.config/opencode/opencode-
 | `injectionMarkers`                                     | built-ins        | Extra markers identifying injected blocks; added to the built-in list, never replacing it.                                                                                                                                                                                                             |
 | `captureChildSessions`                                 | `false`          | Capture prompts from orchestrator child sessions (sessions with a `parentID`, e.g. OpenCode task/subagent children). Their "user" messages are written by the parent agent, not by you, so by default they are not stored, auto-captured, used for profile learning, or given injected memory context. |
 
+Set `chatMessage.cacheStableRecall` to `true` to keep changing recall out of the system prompt.
+Each new authored turn stores its formatted memories and profile **in plaintext in OpenCode message metadata**.
+The context hook appends a separate text part to that user message only in model requests, without changing your chat text.
+Tool calls and reloads reuse the snapshot. Older turns without metadata are not backfilled, and turns removed by compaction no longer contribute snapshots.
+This increases context usage. Deleting a memory does not erase existing snapshots; turning the option off (the default) stops replay and restores system injection.
+
 Chat recall applies session and age exclusions before each candidate limit. For short
 follow-ups such as “go ahead” or “dann mach das so”, it can include up to 512 characters
 from the closest substantive prompt among the previous four in the same session.

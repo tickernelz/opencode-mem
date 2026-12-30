@@ -180,6 +180,8 @@
     // stored, auto-captured, used for profile learning, or given memory
     // context. Enable only if you deliberately want those prompts memorized.
     "captureChildSessions": false,
+    // Persist recall (including profile) in OpenCode message metadata for prompt caching.
+    "cacheStableRecall": false,
     // Extra markers identifying injected blocks. These are ADDED to the
     // built-in list, never replace it.
     // "injectionMarkers": ["<my-plugin-banner>"],
