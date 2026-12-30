@@ -130,6 +130,7 @@ export const DEFAULTS: Required<
     filterInjectedPrompts: true,
     injectionMarkers: [...getDefaultInjectionMarkers()],
     captureChildSessions: false,
+    cacheStableRecall: false,
   },
   dreaming: {
     enabled: false,

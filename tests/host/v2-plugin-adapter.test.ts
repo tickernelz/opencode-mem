@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { CONFIG } from "../../src/config.js";
 import { registerMemoryPlugin } from "../../src/host/adapter.js";
 
 describe("OpenCode v2 plugin adapter", () => {
@@ -246,4 +247,91 @@ describe("OpenCode v2 plugin adapter", () => {
       })
     ).rejects.toThrow(/session\.hook is required/);
   });
+});
+
+it("replays fixed user snapshots across tool calls, reloads and compaction without reloading recall", async () => {
+  const hooks = new Map<string, (event: any) => Promise<void>>();
+  let loads = 0;
+  let enabled = true;
+  const start = () =>
+    registerMemoryPlugin(
+      {
+        tool: { transform: async () => {} },
+        event: { async *subscribe() {} },
+        session: {
+          hook: async (name: string, callback: (event: any) => Promise<void>) => {
+            hooks.set(name, callback);
+          },
+        },
+      } as any,
+      {
+        executeMemoryTool: async () => "{}",
+        handleChatParams: async () => {},
+        handleEvent: async () => {},
+        dispose: async () => {},
+        memoryContext: {
+          enabled: () => enabled,
+          refreshOnPrompt: () => true,
+          capturePrompt: async (_, output) => output.message.id !== "skip",
+          load: async () => "snapshot-" + ++loads,
+        },
+      }
+    );
+  async function prompt(text: string) {
+    const event = {
+      sessionID: "session",
+      messageID: text,
+      prompt: { text },
+      metadata: { other: 1 },
+    };
+    await hooks.get("prompt")!(event);
+    expect(event.prompt).toEqual({ text });
+    expect(event.metadata.other).toBe(1);
+    return { role: "user", content: [{ type: "text", text }], metadata: event.metadata };
+  }
+  async function request(messages: unknown[]) {
+    const event = {
+      sessionID: "session",
+      model: {},
+      messages: structuredClone(messages),
+      system: [],
+    };
+    await hooks.get("context")!(event);
+    expect(event.system).toEqual([]);
+    return event.messages;
+  }
+  const previous = CONFIG.chatMessage.cacheStableRecall;
+  let cleanup = await start();
+  try {
+    CONFIG.chatMessage.cacheStableRecall = true;
+    const first = await prompt("one");
+    const prefix = await request([first]);
+    expect(prefix[0]).toEqual({
+      ...first,
+      content: [...first.content, { type: "text", text: "snapshot-1" }],
+    });
+    const tool = { role: "tool", content: [], metadata: first.metadata };
+    expect(await request([...prefix, tool])).toEqual([...prefix, tool]);
+    const second = await prompt("two");
+    const history = [first, tool, second];
+    const expected = [
+      ...prefix,
+      tool,
+      { ...second, content: [...second.content, { type: "text", text: "snapshot-2" }] },
+    ];
+    expect(await request(history)).toEqual(expected);
+    await cleanup();
+    cleanup = await start();
+    expect(await request(history)).toEqual(expected);
+    expect(await request([second])).toEqual(expected.slice(-1));
+    enabled = false;
+    expect(await request(history)).toEqual(history);
+    enabled = true;
+    const skipped = await prompt("skip");
+    expect(await request([first, skipped])).toEqual([first, skipped]);
+    expect(loads).toBe(2);
+  } finally {
+    CONFIG.chatMessage.cacheStableRecall = previous;
+    await cleanup();
+  }
 });

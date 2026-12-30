@@ -150,7 +150,7 @@ describe("capture and model settings", () => {
     expect(CONFIG.autoCaptureProviderOrder).toBe("opencode-first");
   });
 
-  it("parses chatMessage.captureChildSessions from the global config", () => {
+  it("parses chatMessage.captureChildSessions and cacheStableRecall from the global config", () => {
     files
       .exists()
       .mockImplementation((p: unknown) =>
@@ -160,15 +160,17 @@ describe("capture and model settings", () => {
 
     readSpy.mockReturnValue(
       JSON.stringify({
-        chatMessage: { captureChildSessions: true },
+        chatMessage: { captureChildSessions: true, cacheStableRecall: true },
       }) as any
     );
     initConfig("/some/project");
     expect(CONFIG.chatMessage.captureChildSessions).toBe(true);
+    expect(CONFIG.chatMessage.cacheStableRecall).toBe(true);
 
     readSpy.mockReturnValue(JSON.stringify({ chatMessage: {} }) as any);
     initConfig("/some/project");
     expect(CONFIG.chatMessage.captureChildSessions).toBe(false);
+    expect(CONFIG.chatMessage.cacheStableRecall).toBe(false);
   });
 });
 

@@ -262,6 +262,7 @@ export interface OpenCodeMemConfig {
      * auto-capture / profile learning on the orchestrator's style.
      */
     captureChildSessions?: boolean;
+    cacheStableRecall?: boolean;
   };
   /**
    * Opt-in background memory consolidation ("dreaming"): merge near-duplicate
