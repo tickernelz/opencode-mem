@@ -1,5 +1,7 @@
-import { describe, it } from "bun:test";
-import { scenario } from "./markdown-scenario.js";
+import { describe, it, setDefaultTimeout } from "bun:test";
+import { scenario, scenarioTimeoutMs } from "./markdown-scenario.js";
+
+setDefaultTimeout(scenarioTimeoutMs);
 
 describe("Markdown index lifecycle", () => {
   it("keeps trash restorable and suppresses confirmed purges without deleting external files", () => {
@@ -35,7 +37,6 @@ assert.equal((await indexed("wiki")).row.content, "External edit");
 `);
   });
 
-  // Allow the isolated DB scenario its 20s timeout plus cleanup on slow Windows runners.
   it("rolls back same-shard insert failures and never retires the source on failed moves", () => {
     scenario(String.raw`
 const id = await addCapture();
@@ -61,7 +62,7 @@ for (const destination of [tag, "opencode_project_1234567890abcdef"]) {
   }
 }
 `);
-  }, 30_000);
+  });
 
   it("compensates a committed destination if the source is trashed during embedding", () => {
     scenario(String.raw`

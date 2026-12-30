@@ -1,5 +1,7 @@
-import { describe, it } from "bun:test";
-import { scenario } from "./markdown-scenario.js";
+import { describe, it, setDefaultTimeout } from "bun:test";
+import { scenario, scenarioTimeoutMs } from "./markdown-scenario.js";
+
+setDefaultTimeout(scenarioTimeoutMs);
 
 describe("markdown capture metadata", () => {
   it("preserves capture provenance and index-only state through writes and reconciliation", () => {
