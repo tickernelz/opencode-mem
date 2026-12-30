@@ -10,6 +10,8 @@ import { isCaptureEvidenceEvent } from "../capture/capture-evidence-events.js";
 import { getTags } from "../memory/tags.js";
 import { eventBelongsToLocation, normalizeHostEvent, toToolResult } from "./mem-host-client.js";
 
+const recallKey = "opencode-mem.recall.v1";
+
 const memoryInput = {
   type: "object",
   properties: {
@@ -206,6 +208,12 @@ export async function registerMemoryPlugin(ctx: Context, runtime: MemoryRuntime)
         return;
       }
       suppressed.delete(event.sessionID);
+      if (CONFIG.chatMessage.cacheStableRecall) {
+        contexts.delete(event.sessionID);
+        const text = await memoryContext.load(event.sessionID);
+        if (text) event.metadata = { ...event.metadata, [recallKey]: text };
+        return;
+      }
       // System parts exist only for one request, so retain loaded context
       // across user turns unless refreshOnPrompt asks for a new load.
       if (memoryContext.refreshOnPrompt()) contexts.delete(event.sessionID);
@@ -221,6 +229,21 @@ export async function registerMemoryPlugin(ctx: Context, runtime: MemoryRuntime)
   await ctx.session.hook("context", async (event) => {
     if (!memoryContext.enabled()) {
       contexts.clear();
+    } else if (CONFIG.chatMessage.cacheStableRecall) {
+      contexts.delete(event.sessionID);
+      if (!suppressed.has(event.sessionID)) {
+        for (const [index, message] of event.messages.entries()) {
+          if (message.role !== "user") continue;
+          const text = message.metadata?.[recallKey];
+          if (typeof text !== "string" || !text) continue;
+          const last = message.content.at(-1);
+          if (last?.type === "text" && last.text === text) continue;
+          event.messages[index] = {
+            ...message,
+            content: [...message.content, { type: "text", text }],
+          };
+        }
+      }
     } else if (!suppressed.has(event.sessionID) && !contexts.has(event.sessionID)) {
       try {
         // Rehydrate from the canonical memory store, without replaying the

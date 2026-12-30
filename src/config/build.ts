@@ -256,6 +256,7 @@ export function buildConfig(fileConfig: FileConfig) {
       injectionMarkers: normalizeInjectionMarkers(fileConfig.chatMessage?.injectionMarkers),
       captureChildSessions:
         fileConfig.chatMessage?.captureChildSessions ?? DEFAULTS.chatMessage.captureChildSessions,
+      cacheStableRecall: fileConfig.chatMessage?.cacheStableRecall === true,
     },
     dreaming: {
       enabled: !syncing && (fileConfig.dreaming?.enabled ?? DEFAULTS.dreaming.enabled),
