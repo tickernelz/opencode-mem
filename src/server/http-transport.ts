@@ -75,10 +75,25 @@ export function nodeIncomingHasBody(
 export async function serveFetch(opts: {
   port: number;
   hostname: string;
-  fetch: (req: Request) => Promise<Response>;
+  fetch: (req: Request, disableIdleTimeout?: () => void) => Promise<Response>;
 }): Promise<PortableServerHandle> {
   if (isBun) {
-    const bunHandle = Bun.serve(opts);
+    const idleTimeout = 10; // Bun's default, also restored before sending the response.
+    const bunHandle = Bun.serve({
+      ...opts,
+      idleTimeout,
+      async fetch(req, server) {
+        let suspended = false;
+        try {
+          return await opts.fetch(req, () => {
+            server.timeout(req, 0);
+            suspended = true;
+          });
+        } finally {
+          if (suspended && !req.signal.aborted) server.timeout(req, idleTimeout);
+        }
+      },
+    });
     bunHandle.unref();
     return { port: bunHandle.port ?? opts.port, stop: () => bunHandle.stop(true) };
   }

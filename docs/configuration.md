@@ -189,6 +189,10 @@ work when it is false (manual-only mode). Soft-deleted rows are hard-purged afte
 `dreaming.trashRetentionDays` during normal cleanup. The web UI also exposes **Trash**
 (restore).
 
+Manual Dreaming, Cleanup, and Deduplicate requests wait for the results. On Bun, the
+server suspends its idle timeout only while handling these authenticated POSTs. Client,
+proxy, and provider deadlines still apply. A disconnect does not necessarily stop a run.
+
 Enabled two-way Git sync (`backup.enabled: true`, `backup.provider: "git"`, `backup.git.mode: "sync"`) skips automatic dreaming even before the first upload is approved. Manual dreaming remains available. Local and one-way Git backups do not change the dreaming schedule.
 
 Dreaming requires a valid keep ID and explicit drop IDs for rewrites. It prepares the

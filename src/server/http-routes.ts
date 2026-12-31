@@ -47,7 +47,11 @@ import {
 import { type WebServerConfig } from "./web-server.js";
 import { serveStaticFile, contentTypeFor } from "./http-static.js";
 
-export async function routeRequest(req: Request, config: WebServerConfig): Promise<Response> {
+export async function routeRequest(
+  req: Request,
+  config: WebServerConfig,
+  disableIdleTimeout?: () => void
+): Promise<Response> {
   const url = new URL(req.url);
   const path = url.pathname;
   const method = req.method;
@@ -241,11 +245,13 @@ export async function routeRequest(req: Request, config: WebServerConfig): Promi
     }
 
     if (path === "/api/v2/cleanup" && method === "POST") {
+      disableIdleTimeout?.();
       const result = await handleRunCleanup();
       return jsonResponse(result);
     }
 
     if (path === "/api/v2/deduplicate" && method === "POST") {
+      disableIdleTimeout?.();
       const result = await handleRunDeduplication();
       return jsonResponse(result);
     }
@@ -256,6 +262,7 @@ export async function routeRequest(req: Request, config: WebServerConfig): Promi
     }
 
     if (path === "/api/v2/dreaming/run" && method === "POST") {
+      disableIdleTimeout?.();
       const result = await handleRunDreaming();
       if (!result.success && result.error === "already_running") {
         return jsonResponse(result, 409);
