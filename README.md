@@ -99,7 +99,7 @@ For the supported host platforms, see [Prerequisites](#prerequisites). For the l
 
 Full 2.x → 3.0 checklist (config removals, `/api/v2`, exports, Nomic prefixes): [docs/MIGRATION-3.0.md](https://github.com/tickernelz/opencode-mem/blob/40ba2ff/docs/MIGRATION-3.0.md).
 
-Plugin setup and provider registration do not wait for the storage handoff. If another process holds the database, memory requests, DB-backed skills, and the web UI may wait up to 10 seconds for the handoff before initialization continues.
+Plugin setup and provider registration do not wait for the storage handoff. If an older plugin installation still owns storage after 2 seconds, memory stays unavailable for that location rather than opening the database concurrently. Reload the location after the old installation closes, or restart the service if it never releases storage. If another process holds the database, memory requests, DB-backed skills, and the web UI may wait up to 10 seconds for the handoff before initialization continues.
 
 On macOS and Linux, multiple OpenCode sessions can share the same `storagePath` via Turso’s experimental `multiprocess_wal` (every process must use the same mode — restart all sessions after upgrading). On Windows the engine rejects that flag, so only one OpenCode session can own the memory databases at a time.
 

@@ -46,6 +46,15 @@ function runScenario(scenario: string) {
 }
 
 describe("provider connectivity snapshot refresh (late provider registration)", () => {
+  it("registers providers before the previous package generation releases Turso", () => {
+    const result = runScenario("handoff-generation");
+    expect([result.exitCode, result.stderr]).toEqual([0, ""]);
+    expect(result.parsed.refreshed).toBe(true);
+    expect(result.parsed.waiting).toBe(true);
+    expect(result.parsed.before).toEqual([]);
+    expect(result.parsed.after).toContain("tool");
+  }, 30_000);
+
   it("registers and refreshes providers while storage consumers wait for handoff", () => {
     const result = runScenario("handoff");
     expect([result.exitCode, result.stderr]).toEqual([0, ""]);

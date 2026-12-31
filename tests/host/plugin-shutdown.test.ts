@@ -101,6 +101,8 @@ describe("plugin shutdown", () => {
   it("deletes in-flight capture sessions before waiting for captures to drain", () => {
     const source = readFileSync(new URL("../../src/host/plugin.ts", import.meta.url), "utf-8");
 
-    expect(source).toMatch(/await client\.session\.deleteGenerated\(\);\s+await dispose\(\);/);
+    expect(source).toMatch(
+      /await client\.session\.deleteGenerated\(\);\s+\} finally \{\s+await dispose\(\);/
+    );
   });
 });

@@ -99,8 +99,10 @@ export async function startMemoryRuntime(ctx: MemoryRuntimeHost): Promise<Memory
   const pluginLifetime = new AbortController();
   let cleanedUp = false;
   const captureEvidence = new CaptureEvidenceRecorder(directory);
+  let storageInitialized = false;
+  let leaseHeld = false;
   const resumePendingCaptures = async () => {
-    if (cleanedUp || !isConfigured() || !CONFIG.autoCaptureEnabled) return;
+    if (!storageInitialized || cleanedUp || !isConfigured() || !CONFIG.autoCaptureEnabled) return;
     try {
       for (const sessionID of await userPromptManager.getPendingCaptureSessions(directory)) {
         if (cleanedUp) break;
@@ -125,7 +127,6 @@ export async function startMemoryRuntime(ctx: MemoryRuntimeHost): Promise<Memory
     CONFIG.webServerPort,
     CONFIG.storagePath
   );
-  await claimPluginTurso();
   await configureOpencodeHostTransport(ctx);
 
   const isDisposed = () => cleanedUp;
@@ -184,6 +185,10 @@ export async function startMemoryRuntime(ctx: MemoryRuntimeHost): Promise<Memory
   // Only DB consumers wait for the probe. Provider discovery and host registration
   // must finish even while another process holds the store (#575).
   const initializeStorage = async (): Promise<boolean> => {
+    // Host registration must not wait for another install to dispose (#610).
+    await claimPluginTurso();
+    leaseHeld = true;
+    if (cleanedUp) return false;
     if (isConfigured()) {
       await waitForExclusiveStorageAccess({ signal: pluginLifetime.signal });
       if (cleanedUp) return false;
@@ -241,6 +246,7 @@ export async function startMemoryRuntime(ctx: MemoryRuntimeHost): Promise<Memory
 
     if (cleanedUp) return false;
     if (CONFIG.webServerEnabled && tursoReadyForWeb) void startWebUI();
+    storageInitialized = true;
     void resumePendingCaptures();
     return true;
   };
@@ -262,6 +268,7 @@ export async function startMemoryRuntime(ctx: MemoryRuntimeHost): Promise<Memory
     // closing storage: abort only skips not-yet-started jobs.
     try {
       await storageReady;
+      if (!leaseHeld) return;
       await captureEvidence.drain();
       await awaitCaptureDrain();
       try {
@@ -273,7 +280,7 @@ export async function startMemoryRuntime(ctx: MemoryRuntimeHost): Promise<Memory
     } finally {
       // Always release the Turso lease / generation handoff even if earlier
       // teardown threw — otherwise the next hot-reload waits forever.
-      if (memoryClient) await memoryClient.close();
+      if (leaseHeld && memoryClient) await memoryClient.close();
     }
   };
 

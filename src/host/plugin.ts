@@ -126,8 +126,11 @@ const memoryPlugin: Plugin = {
       return async () => {
         detachBackup();
         // dispose() waits for in-flight captures, but the host can exit before they finish.
-        await client.session.deleteGenerated();
-        await dispose();
+        try {
+          await client.session.deleteGenerated();
+        } finally {
+          await dispose();
+        }
       };
     } catch (error) {
       // Memory is optional: keep the rest of the location's plugins (and its
