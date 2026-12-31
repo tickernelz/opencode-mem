@@ -293,8 +293,8 @@ export class WebServer {
     }
   }
 
-  private handleRequest(req: Request): Promise<Response> {
-    return routeRequest(req, this.config);
+  private handleRequest(req: Request, disableIdleTimeout?: () => void): Promise<Response> {
+    return routeRequest(req, this.config, disableIdleTimeout);
   }
 }
 export async function startWebServer(config: WebServerConfig): Promise<WebServer> {
