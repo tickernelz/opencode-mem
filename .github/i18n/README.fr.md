@@ -96,7 +96,7 @@ OpenCode charge aussi automatiquement le compagnon `./tui` du paquet pour que le
 
 Préférez `opencode-mem@3` pour rester sur la ligne 3.x plutôt que `@latest` : OpenCode installe et recharge à chaud les plugins écrits `name@latest` (et les plages semver) au démarrage et environ toutes les 24 h, y compris d'un major à l'autre (`2.x` → `3.0`). Ce chemin hôte **ne lit pas** `autoUpdate` dans `opencode-mem.jsonc`. Restez en 2.x avec `opencode-mem@2` ou `opencode-mem@latest-2`. Une version exacte (p. ex. `opencode-mem@3.0.4`) n'est pas installée automatiquement par OpenCode.
 
-À part, avec `autoUpdate: true` (défaut) sous un wrapper OpenCode `@latest` / plage, le plugin vide ce cache pour une release npm **du même major** et demande un redémarrage. Ce réglage ne maintient pas `@latest` sur un ancien major. Les pins exacts comme `opencode-mem@3.0.4` ne sont pas non plus vidés par le plugin. Pour DiskANN, utilisez d’abord `opencode-mem@3.1.1` — voir [docs/MIGRATION-3.0.md](https://github.com/tickernelz/opencode-mem/blob/40ba2ff/docs/MIGRATION-3.0.md).
+Avec `autoUpdate: true` (par défaut), dans les wrappers OpenCode compatibles (`@latest` ou plage de versions), le plugin se limite à consulter npm et à vous signaler les nouvelles versions. Il ignore les versions exactes comme `opencode-mem@3.0.4`. Il ne vide jamais le cache et n’installe aucune mise à jour. OpenCode gère les mises à jour. Pour DiskANN, utilisez d’abord `opencode-mem@3.1.1` — voir [docs/MIGRATION-3.0.md](https://github.com/tickernelz/opencode-mem/blob/40ba2ff/docs/MIGRATION-3.0.md).
 
 ### Contexte mémoire automatique sur OpenCode v2
 
@@ -246,7 +246,7 @@ Options de premier niveau couramment ajustées :
 | `deduplicationEnabled` / `deduplicationSimilarityThreshold` | `true` / `0.9` | Détecte et retire les mémoires en double. |
 | `autoCleanupEnabled` / `autoCleanupRetentionDays` | `true` / `30` | Au plus une fois par jour, supprime les prompts plus vieux que la fenêtre de rétention et les mémoires non mises à jour dans cette fenêtre. Les mémoires épinglées sont conservées. |
 | `showAutoCaptureToasts` / `showUserProfileToasts` / `showErrorToasts` | `true` | Toasts pour l'auto-capture, les mises à jour du profil et les erreurs. |
-| `autoUpdate` | `true` | Vide le cache OpenCode pour une release npm same-major (n'empêche pas l'hôte de suivre `@latest` d'un major à l'autre). |
+| `autoUpdate` | `true` | Consulte npm et signale les nouvelles versions uniquement dans les wrappers OpenCode compatibles. Ignore les versions exactes. OpenCode gère les mises à jour. |
 
 Les limites de contexte du profil sont définies par `userProfileInjectPreferences` (défaut `5`), `userProfileInjectPatterns` (`5`) et `userProfileInjectWorkflows` (`3`). Elles contrôlent le nombre d'éléments injectés dans la conversation LLM, pas le nombre affiché dans l'interface web. Les clés `maxProfileItems` / `userProfileDisplay*` ont été retirées en 3.0 ; utilisez `userProfileInjectPreferences`, `userProfileInjectPatterns` et `userProfileInjectWorkflows`.
 

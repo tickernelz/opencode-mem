@@ -99,11 +99,11 @@ majörler dahil (`2.x` → `3.0`). Bu host yolu `opencode-mem.jsonc` içindeki
 `opencode-mem@latest-2`. Tam sürüm (örn. `opencode-mem@3.0.4`) OpenCode
 tarafından otomatik çekilmez.
 
-Ayrıca `autoUpdate: true` (varsayılan) ile OpenCode `@latest` / aralık
-sarmalayıcısı altındayken eklenti, daha yeni bir **same-major** npm sürümünde
-önbelleği temizler ve yeniden başlatmanızı ister. Bu anahtar `@latest`’i eski
-bir majörde tutmaz. `opencode-mem@3.0.4` gibi sabit sarmalayıcıları eklenti de
-temizlemez. DiskANN için önce `opencode-mem@3.1.1` kullanın —
+`autoUpdate: true` (varsayılan) ayarıyla eklenti, desteklenen OpenCode
+sarmalayıcılarında (`@latest` veya sürüm aralığı) yalnızca npm’i kontrol eder ve
+daha yeni bir sürüm varsa sizi bilgilendirir. `opencode-mem@3.0.4` gibi sabitlenmiş
+tam sürümleri atlar. Eklenti hiçbir zaman önbelleği temizlemez veya güncelleme
+yüklemez. Güncellemeleri OpenCode yönetir. DiskANN için önce `opencode-mem@3.1.1` kullanın —
 [docs/MIGRATION-3.0.md](https://github.com/tickernelz/opencode-mem/blob/40ba2ff/docs/MIGRATION-3.0.md).
 
 ### OpenCode v2’de otomatik bellek bağlamı
@@ -256,7 +256,7 @@ Sık ayarlanan üst düzey seçenekler:
 | `deduplicationEnabled` / `deduplicationSimilarityThreshold`           | `true` / `0.9`                  | Yinelenen bellekleri tespit eder ve kaldırır.                                                                                                   |
 | `autoCleanupEnabled` / `autoCleanupRetentionDays`                     | `true` / `30`                   | Günde en fazla bir kez, saklama süresinden eski istemleri ve bu süre içinde güncellenmemiş bellekleri siler. Sabitlenmiş bellekler korunur.                                   |
 | `showAutoCaptureToasts` / `showUserProfileToasts` / `showErrorToasts` | `true`                          | auto-capture, profil güncellemeleri ve hatalar için bildirimler.                                                                                |
-| `autoUpdate`                                                          | `true`                          | Daha yeni same-major npm sürümünde OpenCode önbelleğini temizler (`@latest` majör atlamasını host’ta durdurmaz).                                      |
+| `autoUpdate`                                                          | `true`                          | Yalnızca desteklenen OpenCode sarmalayıcılarında npm’i kontrol eder ve yeni sürümleri bildirir. Sabitlenmiş tam sürümleri atlar. Güncellemeleri OpenCode yönetir. |
 
 ### [Markdown vault backend (`memoryBackend`)](../../docs/tr/configuration.md#markdown-vault-backend-memorybackend)
 

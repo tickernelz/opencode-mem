@@ -98,10 +98,10 @@ opencode-mem **لا** يتطلب وحدة معالجة رسومات (GPU). تع�
 استخدم `opencode-mem@2` أو `opencode-mem@latest-2`. إصدار دقيق مثل
 `opencode-mem@3.0.4` لا يسحبه OpenCode تلقائيًا.
 
-وبشكل منفصل، مع `autoUpdate: true` (الافتراضي) تحت غلاف OpenCode `@latest` /
-نطاق، يمسح المكون الإضافي ذلك المخزن المؤقت عند إصدار npm أحدث **لنفس الإصدار
-الرئيسي** ويطلب إعادة التشغيل. هذا الخيار لا يُبقي `@latest` على إصدار رئيسي
-أقدم. الأغلفة الدقيقة مثل `opencode-mem@3.0.4` لا يمسحها المكون أيضًا. لفهارس DiskANN استخدم `opencode-mem@3.1.1` أولًا — انظر
+مع `autoUpdate: true` (الافتراضي)، يقتصر دور المكوّن الإضافي في أغلفة OpenCode
+المدعومة (`@latest` أو نطاق إصدارات) على التحقق من npm وإشعارك بوجود إصدار أحدث.
+يتخطى الإصدارات المثبّتة بدقة مثل `opencode-mem@3.0.4`. لا يمسح ذاكرة التخزين
+المؤقت ولا يثبّت التحديثات أبدًا. يتولى OpenCode إدارة التحديثات. لفهارس DiskANN استخدم `opencode-mem@3.1.1` أولًا — انظر
 [docs/MIGRATION-3.0.md](https://github.com/tickernelz/opencode-mem/blob/40ba2ff/docs/MIGRATION-3.0.md).
 
 ### سياق الذاكرة التلقائي على OpenCode v2
@@ -252,7 +252,7 @@ memory({ mode: "import", inputPath: "./memories.json" });
 | `deduplicationEnabled` / `deduplicationSimilarityThreshold`           | `true` / `0.9`                  | اكتشاف الذكريات المكررة وإزالتها.                                                                                    |
 | `autoCleanupEnabled` / `autoCleanupRetentionDays`                     | `true` / `30`                   | مرة واحدة يوميًا على الأكثر، حذف المطالبات الأقدم من فترة الاحتفاظ والذكريات التي لم تُحدَّث خلالها. الذكريات المثبّتة تُحفظ.               |
 | `showAutoCaptureToasts` / `showUserProfileToasts` / `showErrorToasts` | `true`                          | إشعارات منبثقة لـ auto-capture وتحديثات الملف الشخصي والأخطاء.                                                        |
-| `autoUpdate`                                                          | `true`                          | مسح مخزن OpenCode المؤقت لإصدار npm أحدث لنفس الإصدار الرئيسي (لا يمنع المضيف من اتباع `@latest` عبر الإصدارات الرئيسية).                                         |
+| `autoUpdate`                                                          | `true`                          | يتحقق من npm ويُشعرك بالإصدارات الأحدث في أغلفة OpenCode المدعومة فقط، ويتخطى الإصدارات المحددة بدقة. يدير OpenCode التحديثات.                                    |
 
 ### [خلفية Markdown vault (`memoryBackend`)](../../docs/ar/configuration.md#خلفية-markdown-vault-memorybackend)
 

@@ -9,7 +9,9 @@ export * from "./embedding-remote.js";
 import { EmbeddingSubprocessClient, shouldUseEmbeddingSubprocess } from "./embedding-subprocess.js";
 
 const TIMEOUT_MS = 30000;
-const GLOBAL_EMBEDDING_KEY = Symbol.for("opencode-mem.embedding.instance");
+// OpenCode evaluates an install once per location. Match its Turso lease identity,
+// but never reuse methods bound to another generation's lazy imports (#609).
+const GLOBAL_EMBEDDING_KEY = Symbol.for(`opencode-mem.embedding.instance:${import.meta.url}`);
 const MAX_CACHE_SIZE = 100;
 export type EmbeddingTask = "document" | "query";
 
@@ -110,10 +112,15 @@ export class EmbeddingService {
   private readonly useSubprocess = shouldUseEmbeddingSubprocess();
 
   static getInstance(): EmbeddingService {
-    if (!(globalThis as any)[GLOBAL_EMBEDDING_KEY]) {
-      (globalThis as any)[GLOBAL_EMBEDDING_KEY] = new EmbeddingService();
-    }
-    return (globalThis as any)[GLOBAL_EMBEDDING_KEY];
+    const host = globalThis as typeof globalThis & {
+      [GLOBAL_EMBEDDING_KEY]?: WeakRef<EmbeddingService>;
+    };
+    const existing = host[GLOBAL_EMBEDDING_KEY]?.deref();
+    if (existing) return existing;
+    const service = new EmbeddingService();
+    // The module export keeps the service alive while this install is loaded.
+    host[GLOBAL_EMBEDDING_KEY] = new WeakRef(service);
+    return service;
   }
 
   private clearIdleTimer(): void {
