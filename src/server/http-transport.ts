@@ -20,6 +20,7 @@ export interface PortableServerHandle {
 }
 
 const isBun = typeof (globalThis as { Bun?: unknown }).Bun !== "undefined";
+const BUN_MAX_HTTP_IDLE_TIMEOUT_SECONDS = 255;
 
 type NodeEventSource = {
   on(event: string, listener: (...args: any[]) => void): unknown;
@@ -78,7 +79,13 @@ export async function serveFetch(opts: {
   fetch: (req: Request) => Promise<Response>;
 }): Promise<PortableServerHandle> {
   if (isBun) {
-    const bunHandle = Bun.serve(opts);
+    // Bun defaults idleTimeout to 10s and caps it at 255s. Align it with the
+    // Node transport so body-less POSTs can wait for long-running handlers (#611).
+    const idleTimeout = Math.min(
+      BUN_MAX_HTTP_IDLE_TIMEOUT_SECONDS,
+      Math.ceil(resolveNodeHttpIdleTimeoutMs(CONFIG.userProfileCleanupTimeoutMs) / 1000)
+    );
+    const bunHandle = Bun.serve({ ...opts, idleTimeout });
     bunHandle.unref();
     return { port: bunHandle.port ?? opts.port, stop: () => bunHandle.stop(true) };
   }

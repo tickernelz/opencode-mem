@@ -1,5 +1,7 @@
 import { expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
+import { connect } from "node:net";
+import { serveFetch } from "../../src/server/http-transport.js";
 
 it("does not keep a Bun process alive for an idle listener", () => {
   const child = spawnSync(
@@ -50,3 +52,48 @@ it("waits for Node listening and rejects asynchronous bind errors", async () => 
   expect(child.stderr).toBe("");
   expect(child.status).toBe(0);
 }, 10000);
+
+it("keeps a body-less Bun POST alive past the default idle timeout (#611)", async () => {
+  const handle = await serveFetch({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: async () => {
+      await new Promise((resolve) => setTimeout(resolve, 14_000));
+      return new Response("ok");
+    },
+  });
+  try {
+    const response = await new Promise<string>((resolve, reject) => {
+      const socket = connect(handle.port, "127.0.0.1", () => {
+        socket.write(
+          "POST /api/v2/dreaming/run HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
+        );
+      });
+      let data = "";
+      let settled = false;
+      const settle = (value: string) => {
+        if (settled) return;
+        settled = true;
+        resolve(value);
+      };
+      socket.setEncoding("utf8");
+      socket.on("data", (chunk) => {
+        data += chunk;
+        const headerEnd = data.indexOf("\r\n\r\n");
+        if (headerEnd === -1) return;
+        const length = /content-length:\s*(\d+)/i.exec(data.slice(0, headerEnd));
+        const bodyStart = headerEnd + 4;
+        if (length && data.length >= bodyStart + Number(length[1])) {
+          socket.destroy();
+          settle(data);
+        }
+      });
+      socket.on("end", () => settle(data));
+      socket.on("error", reject);
+    });
+    expect(response).toMatch(/^HTTP\/1\.1 200/);
+    expect(response.endsWith("\r\n\r\nok")).toBe(true);
+  } finally {
+    handle.stop();
+  }
+}, 25_000);
