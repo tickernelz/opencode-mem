@@ -99,11 +99,11 @@ Majors hinweg (`2.x` → `3.0`). Dieser Host-Pfad liest **`autoUpdate` in
 `opencode-mem@latest-2`. Eine exakte Version (z. B. `opencode-mem@3.0.4`) lässt
 OpenCode die Installation in Ruhe.
 
-Unabhängig davon löscht das Plugin bei `autoUpdate: true` (Standard) unter einem
-OpenCode-`@latest`-/Range-Wrapper den Cache bei einem neueren **same-major**-Release
-und bittet um einen Neustart. Dieser Schalter hält einen `@latest`-Eintrag nicht
-auf einer älteren Major. Gepinnte Wrapper wie `opencode-mem@3.0.4` werden vom
-Plugin ebenfalls nicht geleert. Für DiskANN zuerst `opencode-mem@3.1.1` verwenden —
+Bei `autoUpdate: true` (Standard) prüft das Plugin in unterstützten OpenCode-Wrappern
+(`@latest` oder Versionsbereich) lediglich npm auf neuere Versionen und benachrichtigt
+dich, wenn eine verfügbar ist. Exakt festgelegte Versionen wie `opencode-mem@3.0.4`
+überspringt es. Das Plugin leert nie den Cache und installiert keine Updates.
+OpenCode verwaltet die Updates. Für DiskANN zuerst `opencode-mem@3.1.1` verwenden —
 siehe [docs/MIGRATION-3.0.md](https://github.com/tickernelz/opencode-mem/blob/40ba2ff/docs/MIGRATION-3.0.md).
 
 ### Automatischer Speicher-Kontext unter OpenCode v2
@@ -254,7 +254,7 @@ Häufig angepasste Top-Level-Optionen:
 | `deduplicationEnabled` / `deduplicationSimilarityThreshold`           | `true` / `0.9`                  | Erkennt und entfernt doppelte Memories.                                                                                                    |
 | `autoCleanupEnabled` / `autoCleanupRetentionDays`                     | `true` / `30`                   | Löscht höchstens einmal täglich Prompts, die älter als der Aufbewahrungszeitraum sind, und Memories, die innerhalb dieses Zeitraums nicht aktualisiert wurden. Angepinnte Memories bleiben erhalten. |
 | `showAutoCaptureToasts` / `showUserProfileToasts` / `showErrorToasts` | `true`                          | Toasts für auto-capture, Profil-Updates und Fehler.                                                                                        |
-| `autoUpdate`                                                          | `true`                          | Leert den OpenCode-Cache bei neuerem same-major-Release (hält `@latest` nicht auf einer älteren Major).                                      |
+| `autoUpdate`                                                          | `true`                          | Prüft npm nur in unterstützten OpenCode-Wrappern und meldet neuere Versionen. Überspringt exakte Pins. OpenCode verwaltet Updates.           |
 
 ### [Markdown-Vault-Backend (`memoryBackend`)](../../docs/de/configuration.md#markdown-vault-backend-memorybackend)
 

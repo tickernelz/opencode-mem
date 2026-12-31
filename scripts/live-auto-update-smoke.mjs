@@ -8,8 +8,9 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 
 const root = join(import.meta.dirname, "..");
-const { isVersionNewer, isAutoUpdatableSpec, updateRemoveDir, checkAutoUpdate, startAutoUpdate } =
-  await import(join(root, "src/shared/auto-update.ts"));
+const { isVersionNewer, isAutoUpdatableSpec, checkAutoUpdate, startAutoUpdate } = await import(
+  join(root, "src/shared/auto-update.ts")
+);
 
 assert.equal(isVersionNewer("2.27.0", "2.26.0"), true);
 assert.equal(isAutoUpdatableSpec("latest"), true);
@@ -28,9 +29,14 @@ writeFileSync(
   join(pkgDir, "package.json"),
   JSON.stringify({ name: "opencode-mem", version: "2.26.0" })
 );
-assert.equal(await updateRemoveDir(pkgDir, "opencode-mem"), wrapDir);
+const result = await checkAutoUpdate(AbortSignal.timeout(1000), {
+  findPackageDir: async () => pkgDir,
+  fetchLatestVersion: async () => "2.27.0",
+});
+assert.deepEqual(result, { available: true, current: "2.26.0", latest: "2.27.0" });
+assert.equal((await import("node:fs")).existsSync(join(pkgDir, "package.json")), true);
 rmSync(wrapper, { recursive: true, force: true });
-console.log("✔ updateRemoveDir @latest wrapper");
+console.log("✔ @latest wrapper preserved");
 
 const project = mkdtempSync(join(tmpdir(), "mem-au-project-"));
 const projectPkg = join(project, "node_modules", "opencode-mem");
@@ -43,12 +49,11 @@ writeFileSync(
   join(projectPkg, "package.json"),
   JSON.stringify({ name: "opencode-mem", version: "2.26.0" })
 );
-assert.equal(await updateRemoveDir(projectPkg, "opencode-mem"), undefined);
 const projectAlive = await checkAutoUpdate(AbortSignal.timeout(1000), {
   findPackageDir: async () => projectPkg,
   fetchLatestVersion: async () => "2.27.0",
 });
-assert.equal(projectAlive.updated, false);
+assert.equal(projectAlive.available, false);
 assert.equal((await import("node:fs")).existsSync(join(project, "package.json")), true);
 rmSync(project, { recursive: true, force: true });
 console.log("✔ project node_modules + caret-dep is not deleted");
@@ -56,32 +61,7 @@ console.log("✔ project node_modules + caret-dep is not deleted");
 const missing = await checkAutoUpdate(AbortSignal.timeout(1000), {
   findPackageDir: async () => undefined,
 });
-assert.equal(missing.updated, false);
-
-const updated = await checkAutoUpdate(AbortSignal.timeout(1000), {
-  findPackageDir: async () => {
-    const dir = mkdtempSync(join(tmpdir(), "mem-pkg-"));
-    writeFileSync(
-      join(dir, "package.json"),
-      JSON.stringify({ name: "opencode-mem", version: "2.26.0" })
-    );
-    return dir;
-  },
-  fetchLatestVersion: async () => "2.27.0",
-  updateRemoveDir: async () => "/tmp/opencode-mem@latest-fake",
-  removeDir: async () => {},
-});
-assert.equal(updated.updated, true);
-assert.equal(updated.latest, "2.27.0");
-console.log("✔ checkAutoUpdate updated:true path");
-
-const live = await checkAutoUpdate(AbortSignal.timeout(10_000));
-assert.equal(typeof live.updated, "boolean");
-console.log(
-  live.updated
-    ? `✔ live check would update ${live.current} → ${live.latest}`
-    : "✔ live workspace check (no wrapper remove)"
-);
+assert.equal(missing.available, false);
 
 const res = await fetch("https://registry.npmjs.org/opencode-mem/latest", {
   signal: AbortSignal.timeout(10_000),

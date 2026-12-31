@@ -98,10 +98,9 @@ OpenCode 也会自动加载该包的 `./tui` 配套组件，以便
 `opencode-mem@latest-2`。精确版本（例如 `opencode-mem@3.0.4`）则不会被
 OpenCode 自动拉取。
 
-另外，当插件装在 OpenCode 的 `@latest` / 范围包装下且 `autoUpdate: true`
-（默认）时，插件会在有更新的**同主版本** npm 发布时清除该缓存并提示重启。
-该开关不会把 `@latest` 钉在旧主版本上。精确包装如 `opencode-mem@3.0.4`
-也不会被插件清除。DiskANN 用户请先使用 `opencode-mem@3.1.1`——见
+启用 `autoUpdate: true`（默认）时，插件仅在符合条件的 OpenCode 包装器（`@latest`
+或版本范围）中检查 npm，发现新版本时通知你。插件会跳过 `opencode-mem@3.0.4`
+等锁定到精确版本的配置，绝不会清除缓存或安装更新。更新由 OpenCode 管理。DiskANN 用户请先使用 `opencode-mem@3.1.1`——见
 [docs/MIGRATION-3.0.md](https://github.com/tickernelz/opencode-mem/blob/40ba2ff/docs/MIGRATION-3.0.md)。
 
 ### OpenCode v2 上的自动记忆上下文
@@ -251,7 +250,7 @@ memory({ mode: "import", inputPath: "./memories.json" });
 | `deduplicationEnabled` / `deduplicationSimilarityThreshold`           | `true` / `0.9`                  | 检测并移除重复记忆。                                                                                   |
 | `autoCleanupEnabled` / `autoCleanupRetentionDays`                     | `true` / `30`                   | 每天最多一次，删除早于保留期的提示词，以及在保留期内未更新的记忆。已置顶的记忆会被保留。                                       |
 | `showAutoCaptureToasts` / `showUserProfileToasts` / `showErrorToasts` | `true`                          | auto-capture、画像更新与错误的提示通知。                                                               |
-| `autoUpdate`                                                          | `true`                          | 同主版本更新时清除 OpenCode 缓存安装（不会阻止主机跟随 `@latest` 跨主版本）。                                          |
+| `autoUpdate`                                                          | `true`                          | 仅在符合条件的 OpenCode 包装器中检查 npm 并通知新版本，跳过锁定的精确版本。更新由 OpenCode 管理。                              |
 
 ### [Markdown vault 后端（`memoryBackend`）](../../docs/zh/configuration.md#markdown-vault-后端memorybackend)
 

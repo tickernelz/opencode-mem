@@ -214,7 +214,11 @@ export interface OpenCodeMemConfig {
     | "aegis128l"
     | "aegis128x2"
     | "aegis128x4";
-  /** Automatically clear OpenCode's cached plugin install when a newer npm latest is available. */
+  /**
+   * Defaults to true. Only checks npm and notifies you of newer releases in eligible
+   * OpenCode wrappers (@latest or a version range). Skips exact pins and never
+   * clears the cache or installs updates. OpenCode manages updates independently.
+   */
   autoUpdate?: boolean;
   /**
    * Self-heal a store whose Turso WAL index is stale (a leftover `-tshm`/`-shm`,

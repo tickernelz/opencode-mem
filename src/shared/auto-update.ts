@@ -1,4 +1,4 @@
-import { readFile, rm } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { MemPluginInput } from "../host/mem-host.js";
@@ -7,14 +7,9 @@ import { log } from "./logger.js";
 type PackageJson = {
   name?: string;
   version?: string;
-  dependencies?: Record<string, string>;
 };
 
-type UpdateResult =
-  | { updated: true; name: string; current: string; latest: string }
-  | { updated: false; error: "remove_failed"; name: string; current: string; latest: string }
-  | { updated: false; skippedMajor: true; name: string; current: string; latest: string }
-  | { updated: false };
+type UpdateResult = { available: true; current: string; latest: string } | { available: false };
 
 const PACKAGE_NAME = "opencode-mem";
 
@@ -25,28 +20,17 @@ export function startAutoUpdate(ctx: MemPluginInput, enabled: boolean): void {
   const timeout = setTimeout(() => controller.abort(), 10_000);
   void checkAutoUpdate(controller.signal)
     .then((result) => {
-      if ("skippedMajor" in result && result.skippedMajor) {
-        setTimeout(() => {
-          void ctx.client.tui
-            .showToast({
-              body: {
-                title: "opencode-mem major update available",
-                message: `${result.latest} is available (you are on ${result.current}). Plugin auto-update stays on the same major — change the OpenCode plugin spec (for example opencode-mem@3) when you want that major.`,
-                variant: "info",
-                duration: 9000,
-              },
-            })
-            .catch(() => {});
-        }, 5000);
-        return;
-      }
-      if (!result.updated) return;
+      if (!result.available) return;
+      const major = !isSameMajor(result.latest, result.current);
+      log("Plugin update available", { current: result.current, latest: result.latest });
       setTimeout(() => {
         void ctx.client.tui
           .showToast({
             body: {
-              title: "opencode-mem update ready",
-              message: `Updated ${result.name} from ${result.current} to ${result.latest}. Restart OpenCode to finish.`,
+              title: major
+                ? "opencode-mem major update available"
+                : "opencode-mem update available",
+              message: `opencode-mem ${result.latest} is available (installed: ${result.current}). Manage plugin updates in OpenCode.`,
               variant: "info",
               duration: 7000,
             },
@@ -63,57 +47,30 @@ export function startAutoUpdate(ctx: MemPluginInput, enabled: boolean): void {
 export type AutoUpdateDeps = {
   findPackageDir?: (name: string) => Promise<string | undefined>;
   fetchLatestVersion?: (name: string, signal: AbortSignal) => Promise<string | undefined>;
-  updateRemoveDir?: (packageDir: string, name: string) => Promise<string | undefined>;
-  removeDir?: (path: string) => Promise<void>;
 };
 
+// OpenCode owns the cache. Running services may still lazy-load any generation (#609).
 export async function checkAutoUpdate(
   signal: AbortSignal,
   deps: AutoUpdateDeps = {}
 ): Promise<UpdateResult> {
-  const findDir = deps.findPackageDir ?? findPackageDir;
-  const fetchLatest = deps.fetchLatestVersion ?? fetchLatestVersion;
-  const resolveRemoveDir = deps.updateRemoveDir ?? updateRemoveDir;
-  const remove = deps.removeDir ?? ((path: string) => rm(path, { recursive: true, force: true }));
-
-  const packageDir = await findDir(PACKAGE_NAME);
-  if (!packageDir) return { updated: false };
+  const packageDir = await (deps.findPackageDir ?? findPackageDir)(PACKAGE_NAME);
+  if (!packageDir) return { available: false };
+  const spec = installSpec(packageDir);
+  if (!spec || !isAutoUpdatableSpec(spec)) return { available: false };
 
   const pkg = await readPackageJson(join(packageDir, "package.json"));
-  if (!pkg?.name || !pkg.version) return { updated: false };
-
-  const latest = await fetchLatest(pkg.name, signal);
-  if (!latest || !isVersionNewer(latest, pkg.version)) return { updated: false };
-
-  // Never auto-cross majors (e.g. 3.x → 4.0). The host may still follow
-  // opencode-mem@latest across majors; this gate only protects the plugin cache clear.
-  if (!isSameMajor(latest, pkg.version)) {
-    log("auto-update skipped major bump", { current: pkg.version, latest });
-    return {
-      updated: false,
-      skippedMajor: true,
-      name: pkg.name,
-      current: pkg.version,
-      latest,
-    };
+  if (pkg?.name !== PACKAGE_NAME || !pkg.version) return { available: false };
+  const latest = await (deps.fetchLatestVersion ?? fetchLatestVersion)(PACKAGE_NAME, signal);
+  if (!latest || !isVersionNewer(latest, pkg.version)) return { available: false };
+  if (
+    spec !== "latest" &&
+    spec !== "*" &&
+    (typeof Bun === "undefined" || !Bun.semver.satisfies(latest, spec))
+  ) {
+    return { available: false };
   }
-
-  const removeDir = await resolveRemoveDir(packageDir, pkg.name);
-  if (!removeDir) return { updated: false };
-
-  try {
-    await remove(removeDir);
-  } catch {
-    return {
-      updated: false,
-      error: "remove_failed",
-      name: pkg.name,
-      current: pkg.version,
-      latest,
-    };
-  }
-
-  return { updated: true, name: pkg.name, current: pkg.version, latest };
+  return { available: true, current: pkg.version, latest };
 }
 
 async function findPackageDir(name: string) {
@@ -128,50 +85,21 @@ async function findPackageDir(name: string) {
   }
 }
 
-export async function updateRemoveDir(packageDir: string, name: string) {
-  const packageParent = dirname(packageDir);
-  const nodeModulesDir = basename(packageParent).startsWith("@")
-    ? dirname(packageParent)
-    : packageParent;
-  if (basename(nodeModulesDir) !== "node_modules") return undefined;
-
-  // Only trust OpenCode wrapper basenames like `opencode-mem@latest`.
-  // Never fall back to package.json dependencies — that would delete a
-  // project root when the plugin lives under project/node_modules.
-  // OpenCode may nest installs under a timestamp dir:
-  //   ~/.cache/opencode/npm/opencode-mem@latest/<ts>/node_modules/opencode-mem
-  // Walk a few ancestors to find the `@latest` / range wrapper.
-  let dir = dirname(nodeModulesDir);
-  for (let depth = 0; depth < 4; depth++) {
-    const spec = wrapperSpec(dir, name);
-    if (spec && isAutoUpdatableSpec(spec)) return dir;
-
-    const parent = dirname(dir);
-    if (parent === dir) return undefined;
-    dir = parent;
-  }
-
-  return undefined;
-}
-
-function wrapperSpec(wrapperDir: string, name: string) {
-  if (name.startsWith("@")) {
-    const [scope, pkg] = name.split("/");
-    if (!scope || !pkg || basename(dirname(wrapperDir)) !== scope) return undefined;
-    const prefix = `${pkg}@`;
-    const base = basename(wrapperDir);
-    return base.startsWith(prefix) ? base.slice(prefix.length) : undefined;
-  }
-
-  const prefix = `${name}@`;
-  const base = basename(wrapperDir);
-  return base.startsWith(prefix) ? base.slice(prefix.length) : undefined;
+function installSpec(packageDir: string): string | undefined {
+  const modules = dirname(packageDir);
+  if (basename(modules) !== "node_modules") return undefined;
+  // OpenCode uses either a flat wrapper or a timestamped generation inside it.
+  const parent = dirname(modules);
+  const wrapper = basename(/^\d+$/.test(basename(parent)) ? dirname(parent) : parent);
+  const prefix = `${PACKAGE_NAME}@`;
+  return wrapper.startsWith(prefix) ? wrapper.slice(prefix.length) : undefined;
 }
 
 export function isAutoUpdatableSpec(spec: string) {
   const value = spec.trim();
   if (!value) return false;
   if (value === "latest" || value === "*") return true;
+  if (/^\d+(?:\.\d+)?(?:\.[xX*])?$/.test(value)) return true;
   if (/^[~^]/.test(value)) return true;
   if (/^(?:>=|>|<=|<)/.test(value)) return true;
   if (/\s+(?:\|\||-|[<>=])\s+/.test(value)) return true;
