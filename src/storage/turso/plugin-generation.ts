@@ -35,17 +35,36 @@ function generationGate(): PluginGenerationGate {
  * Wait for any prior package copy to finish closing storage, then become the
  * active generation. Call once when this module's lease goes 0→1.
  */
-export async function beginPluginGeneration(): Promise<void> {
+export async function beginPluginGeneration(timeoutMs = 2_000): Promise<void> {
   const gate = generationGate();
   const waitFor = gate.previous;
-  let resolve!: () => void;
-  // Publish our close promise before awaiting so a concurrent beginner waits on
-  // us, without stealing the previous holder's resolveCurrent.
-  gate.previous = new Promise<void>((r) => {
-    resolve = r;
+  let release!: () => void;
+  const slot = new Promise<void>((resolve) => {
+    release = resolve;
   });
-  await waitFor;
-  gate.resolveCurrent = resolve;
+  gate.previous = slot;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      waitFor,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () =>
+            reject(new Error(`Previous plugin generation still owns storage after ${timeoutMs}ms`)),
+          timeoutMs
+        );
+      }),
+    ]);
+    gate.resolveCurrent = release;
+  } catch (error) {
+    // Never unlock the current owner. Unlink a tail waiter, or let a queued
+    // successor proceed only once our predecessor has actually released.
+    if (gate.previous === slot) gate.previous = waitFor;
+    else void waitFor.then(release, release);
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** Signal that this package copy has closed its Turso pool (and related storage). */

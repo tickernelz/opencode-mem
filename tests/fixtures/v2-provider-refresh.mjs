@@ -229,6 +229,8 @@ const client = createMemHostClient(
   fakeCtx,
   blocked ? { events: { emit: async () => {} } } : undefined
 );
+const generation = await import(moduleUrl("storage/turso/plugin-generation"));
+if (scenario === "handoff-generation") await generation.beginPluginGeneration();
 const runtime = await startMemoryRuntime({ directory: "/workspace/project", client });
 
 /** Real adapter wiring; events stay gated until init has settled. */
@@ -270,10 +272,17 @@ if (blocked) {
   adapter.releaseGate();
   await adapter.drained;
   output.refreshed = await poll(() => opencodeProvider.isProviderConnected("newapi"));
-  const tool = scenario === "handoff" ? runtime.executeMemoryTool({ mode: "list" }, {}) : undefined;
+  const tool = ["handoff", "handoff-generation"].includes(scenario)
+    ? runtime.executeMemoryTool({ mode: "list" }, {})
+    : undefined;
   await new Promise((resolve) => setImmediate(resolve));
   output.before = [...starts];
   if (scenario === "handoff-dispose") await cleanup();
+  if (scenario === "handoff-generation") {
+    const refs = await import(moduleUrl("storage/turso/plugin-refs"));
+    output.waiting = refs.pluginTursoRefCount() === 0;
+    generation.endPluginGeneration();
+  }
   releaseStorage();
   await tool;
   if (tool) {

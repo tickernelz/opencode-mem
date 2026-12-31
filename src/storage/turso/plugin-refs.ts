@@ -49,11 +49,11 @@ function lease(): PluginTursoLease {
  * Claim a lease, waiting for any previous package copy to release storage when
  * this is the first live instance of this install.
  */
-export async function claimPluginTurso(): Promise<void> {
+export async function claimPluginTurso(timeoutMs?: number): Promise<void> {
   const current = lease();
   if (current.count === 0) {
     // A second location must join the first wait, not queue behind its own install.
-    current.pending ??= beginPluginGeneration();
+    current.pending ??= beginPluginGeneration(timeoutMs);
     try {
       await current.pending;
       current.generationHeld = true;
