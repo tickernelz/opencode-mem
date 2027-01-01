@@ -102,7 +102,13 @@ function parseTagsValue(raw: string): string[] {
   const trimmed = raw.trim();
   if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
     try {
-      const parsed = JSON.parse(trimmed.replace(/'/g, '"')) as unknown;
+      let parsed: unknown;
+      try {
+        // The writer uses JSON, where an apostrophe is a literal character.
+        parsed = JSON.parse(trimmed) as unknown;
+      } catch {
+        parsed = JSON.parse(trimmed.replace(/'/g, '"')) as unknown;
+      }
       if (Array.isArray(parsed)) {
         return parsed.map((t) => String(t).trim()).filter(Boolean);
       }
