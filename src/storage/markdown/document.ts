@@ -156,9 +156,12 @@ export function parseMemoryMarkdown(raw: string): ParsedMemoryMarkdown {
   const frontmatter: MemoryMarkdownFrontmatter = {};
   // Set while reading the "- item" lines below a bare "tags:", as Obsidian writes them.
   let blockTags: string[] | undefined;
+  let rootIndent: number | undefined;
   for (const line of yamlBlock.split(/\r?\n/)) {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith("#")) continue;
+    const indent = line.length - line.trimStart().length;
+    rootIndent ??= indent;
     if (blockTags) {
       const item = /^-(?:\s+(.*))?$/.exec(trimmed);
       if (item) {
@@ -168,6 +171,8 @@ export function parseMemoryMarkdown(raw: string): ParsedMemoryMarkdown {
       }
       blockTags = undefined;
     }
+    // Nested mappings, lists and multiline text belong to the preceding field.
+    if (indent > rootIndent || /^-(?:\s|$)/.test(trimmed)) continue;
     const colon = trimmed.indexOf(":");
     if (colon <= 0) continue;
     const key = trimmed.slice(0, colon).trim();
